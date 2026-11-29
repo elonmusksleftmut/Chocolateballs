@@ -1,0 +1,10 @@
+# Build first: node worker/build.mjs   then: npx wrangler deploy -c worker/wrangler.toml
+# Set the key once: npx wrangler secret put SUPABASE_KEY -c worker/wrangler.toml
+name = "null-light"
+main = "dist/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+routes = [{ pattern = "hexfield.org", custom_domain = true }]
+
+[vars]
+SUPABASE_URL = "https://lzcrnrpiourhdhfcuhbm.supabase.co"

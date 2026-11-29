@@ -22,15 +22,16 @@
 }
 [hidden]{display:none!important}
 html,body{height:100%}
-body{background:var(--void);color:var(--ink);font:14px/1.5 var(--body);overflow:hidden}
-.app{display:grid;grid-template-columns:minmax(0,1fr) 352px;height:100%}
+body{background:var(--void);color:var(--ink);font:14px/1.5 var(--body);overflow:hidden;margin:0}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100%}
 
 .stage{position:relative;min-width:0;min-height:0;display:grid;place-items:center;
   padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
 .table{position:relative;width:560px;height:560px;max-width:100%}
 .table canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.corner{position:absolute;font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);pointer-events:none}
+.corner{position:absolute;font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);pointer-events:none;white-space:nowrap}
 .corner.tl{left:0;top:-14px}.corner.tr{right:0;top:-14px}
+.corner.bl{left:0;bottom:-16px;color:var(--ink);letter-spacing:.06em;text-transform:none;font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 
 .viewer{position:absolute;inset:0;background:var(--void);display:flex;flex-direction:column;gap:10px;z-index:3}
 .viewer img{width:100%;flex:1;min-height:0;object-fit:contain;max-width:100%}
@@ -45,8 +46,9 @@ h1{font:700 30px/1.02 var(--display);letter-spacing:.06em;margin:0;text-transfor
   text-shadow:0 0 18px rgba(245,241,230,.25)}
 .lede{margin:12px 0 0;color:var(--dim);max-width:62ch;text-wrap:pretty}
 h2{font:600 10.5px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin:0 0 12px;
-  display:flex;justify-content:space-between;gap:8px}
+  display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 h2 span{color:var(--ink)}
+h3{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:18px 0 8px}
 
 .now .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .id{font:700 22px/1 var(--display);letter-spacing:.08em;color:var(--glow)}
@@ -54,20 +56,26 @@ h2 span{color:var(--ink)}
 .pill.echo{color:var(--echo)}
 .pill.ok{color:var(--ok)}
 .pill.bad{color:var(--void);background:var(--echo);border-color:var(--echo)}
-.shape{margin-top:10px;font-weight:600;font-size:15px}
+.stepnum{margin-top:14px;display:flex;align-items:baseline;gap:10px}
+.stepnum span{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.stepnum b{font:600 30px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--glow);letter-spacing:-.01em}
+.latest{margin-top:10px;border-left:2px solid var(--glow);padding-left:10px}
+.latest span{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.latest p{margin:5px 0 0;font:12.5px/1.45 var(--mono);color:var(--ink);overflow-wrap:anywhere}
+.shape{margin-top:14px;font-weight:600;font-size:15px}
 .meta{color:var(--dim);font:12px/1.4 var(--mono);margin-top:2px}
+.meta.shared{color:var(--ok)}
 
 .recipe{display:grid;gap:9px;margin:14px 0 0}
 .recipe div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:baseline}
 .recipe dt{font:600 10px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
-.recipe dd{margin:0;font-size:13.5px;font-weight:500}
+.recipe dd{margin:0;font-size:13.5px;font-weight:500;min-width:0}
 .recipe dd small{display:block;color:var(--dim);font-size:12px;font-weight:400}
-.swatches{display:inline-flex;gap:3px;vertical-align:middle;margin-left:8px}
-.swatches i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.swatches{display:flex;flex-wrap:wrap;gap:3px;margin-top:5px}
+.swatches i{width:11px;height:11px;border-radius:50%;display:inline-block}
 .bar{position:relative;height:6px;background:var(--rule);margin:16px 0 4px;border-radius:1px}
 .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--glow);box-shadow:0 0 10px rgba(245,241,230,.5);width:0}
-.bar b{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--echo)}
-.barlab{display:flex;justify-content:space-between;font:11px/1.3 var(--mono);color:var(--dim)}
+.barlab{display:flex;justify-content:space-between;gap:8px;font:11px/1.3 var(--mono);color:var(--dim)}
 
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;margin:16px 0 0}
 .stats div{min-width:0}
@@ -83,16 +91,17 @@ h2 span{color:var(--ink)}
 button{font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);background:transparent;
   border:1px solid var(--rule);border-radius:2px;padding:9px 12px;cursor:pointer}
 button:hover{border-color:var(--dim)}
-button[aria-pressed="true"]{background:var(--glow);color:var(--void);border-color:var(--glow)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button[aria-pressed="true"],button.primary{background:var(--glow);color:var(--void);border-color:var(--glow)}
 button.warn{color:var(--echo)}
 :focus-visible{outline:2px solid var(--glow);outline-offset:2px}
 
 .ctl{display:grid;gap:12px;margin-top:14px}
-.ctl label{display:grid;grid-template-columns:110px minmax(0,1fr) 56px;align-items:center;gap:10px;font-size:13px}
+.ctl label{display:grid;grid-template-columns:104px minmax(0,1fr) 56px;align-items:center;gap:10px;font-size:13px}
 .ctl output{font:12px/1 var(--mono);color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
 .ctl input[type=range]{width:100%;accent-color:var(--glow)}
-.ctl label.sel{grid-template-columns:110px minmax(0,1fr)}
-.ctl select{width:100%;min-width:0;font:12px/1.2 var(--mono);color:var(--ink);background:var(--void);border:1px solid var(--rule);border-radius:2px;padding:7px 8px}
+.ctl label.sel{grid-template-columns:104px minmax(0,1fr)}
+.ctl select,.ctl input[type=text]{width:100%;min-width:0;box-sizing:border-box;font:12px/1.2 var(--mono);color:var(--ink);background:var(--void);border:1px solid var(--rule);border-radius:2px;padding:7px 8px}
 .toggle{display:flex !important;grid-template-columns:none !important;gap:10px}
 .toggle input{accent-color:var(--glow);width:16px;height:16px;margin:0}
 .keys{font:11px/1.6 var(--mono);color:var(--dim);margin:12px 0 0}
@@ -104,17 +113,29 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .log li.echo span{color:var(--echo)}
 .log li.ok span{color:var(--ok)}
 
+.fields{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.fields li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;border:1px solid var(--rule);padding:9px 10px;border-radius:2px}
+.fields li.mine{border-color:var(--ok)}
+.fields b{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fields small{grid-column:1;font:11px/1.35 var(--mono);color:var(--dim);overflow-wrap:anywhere}
+.fields button{grid-row:1 / span 2;grid-column:2;padding:7px 10px}
+.board{margin:0;padding:0;list-style:none;display:grid;gap:4px;font:12px/1.4 var(--mono);counter-reset:r}
+.board li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;counter-increment:r}
+.board li::before{content:counter(r);color:var(--dim)}
+.board li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board li b{font-weight:600;font-variant-numeric:tabular-nums}
+
 .archive{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .archive button{padding:0;border:1px solid var(--rule);display:flex;flex-direction:column;text-transform:none;letter-spacing:0;background:var(--void)}
 .archive img{width:100%;aspect-ratio:1;display:block;max-width:100%}
-.archive span{display:block;padding:5px 6px;font:10.5px/1.2 var(--mono);color:var(--dim);text-align:left;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.archive span{display:block;padding:5px 6px;font:10.5px/1.2 var(--mono);color:var(--dim);text-align:left;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .archive span b{color:var(--ink);font-weight:600}
 .empty{color:var(--dim);font-size:12.5px;margin:0}
 
 @media (max-width:860px){
   body{overflow:auto}
   .app{display:block;height:auto}
-  .stage{padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 18px}
+  .stage{padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 26px}
   .panel{border-left:0;border-top:1px solid var(--rule);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 }
 </style>
@@ -123,7 +144,8 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <main class="stage" id="stage">
     <div class="table" id="table">
       <span class="corner tl" id="cornerL">N-001</span>
-      <span class="corner tr" id="cornerR">phase memory 128 × 128 × 12</span>
+      <span class="corner tr" id="cornerR">step 0</span>
+      <span class="corner bl" id="cornerB"></span>
       <canvas id="rim"></canvas>
       <canvas id="trail"></canvas>
       <canvas id="heads"></canvas>
@@ -137,51 +159,77 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <aside class="panel">
     <header>
       <h1>Null<br>Light</h1>
-      <p class="lede">A billiard table that remembers every line it draws. Light particles bounce freely until their next move would retrace a stored path; then they must turn. Each design draws a new recipe of table, palette, overlap blend and colour rule, favouring combinations the archive has not seen. A finished design that echoes an older one is rejected.</p>
+      <p class="lede">A billiard table that remembers every line it draws. Light particles bounce freely until their next move would retrace a stored path; then they must turn. A field keeps running on the same constraint memory until you skip it, so the latest move at step 100,000 is something the table has never done before.</p>
     </header>
 
     <section class="now" aria-live="polite">
       <div class="row"><span class="id" id="dId">N-001</span><span class="pill" id="dState">Drawing</span></div>
+      <div class="stepnum"><span>Step</span><b id="dStep">0</b></div>
+      <div class="latest"><span>Latest move</span><p id="dLatest">Starting.</p></div>
       <div class="shape" id="dShape">Circle</div>
       <div class="meta" id="dMeta">seed</div>
+      <div class="meta shared" id="dShared" hidden></div>
       <dl class="recipe">
         <div><dt>Palette</dt><dd id="dPal">–</dd></div>
         <div><dt>Overlap</dt><dd id="dBlend">–</dd></div>
         <div><dt>Colour rule</dt><dd id="dRule">–</dd></div>
       </dl>
-      <div class="bar"><i id="covBar"></i><b id="covMark"></b></div>
-      <div class="barlab"><span id="covTxt">0% of phase space</span><span id="covGoal">goal 35%</span></div>
+      <div class="bar"><i id="covBar"></i></div>
+      <div class="barlab"><span id="covTxt">depth 0.00 layers</span><span id="covGoal">deepest cell: layer 1</span></div>
       <dl class="stats">
         <div><dt>Refusals</dt><dd id="sRef">0</dd></div>
         <div><dt>Forced passes</dt><dd id="sForced">0</dd></div>
         <div><dt>Bounces</dt><dd id="sBounce">0</dd></div>
         <div><dt>Echo</dt><dd id="sEcho">none</dd></div>
+        <div><dt>Layers opened</dt><dd id="sLayers">0</dd></div>
+        <div><dt>Time on field</dt><dd id="sTime">0s</dd></div>
       </dl>
     </section>
 
     <section class="mem">
-      <h2>Phase memory <span id="memPct">0 / 0</span></h2>
+      <h2>Phase memory <span id="memPct">0</span></h2>
       <canvas id="memmap" width="128" height="128"></canvas>
-      <p class="cap">Each cell holds 12 headings. A particle may enter a cell only on a heading that cell has never seen; otherwise it turns to the nearest unused one. Brighter cells have fewer headings left, white cells are spent, and each cell is tinted by the colour that last lit it.</p>
+      <p class="cap">128 × 128 cells, 12 headings each. A particle may enter a cell only on a heading that cell has not used in its current layer; otherwise it turns to the nearest unused one. When a cell has used all 12, it opens a new layer, so a heading only repeats after every other heading has had its turn. Brightness shows how full the current layer is; tint shows the colour that last lit the cell.</p>
     </section>
 
     <section>
       <h2>Controls</h2>
       <div class="btns">
         <button id="bPlay" type="button">Pause</button>
-        <button id="bNew" type="button">New design</button>
+        <button id="bNew" type="button">Skip field</button>
         <button id="bMem" type="button" aria-pressed="false">Memory overlay</button>
       </div>
       <div class="ctl">
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rule</label>
         <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="6" step="1" value="3"><output id="oSpeed">4×</output></label>
-        <label for="rCount">Particles <input type="range" id="rCount" min="1" max="24" step="1" value="7"><output id="oCount">7</output></label>
-        <label for="rGoal">Fill goal <input type="range" id="rGoal" min="10" max="70" step="5" value="35"><output id="oGoal">35%</output></label>
+        <label for="rCount">Particles <input type="range" id="rCount" min="1" max="36" step="1" value="12"><output id="oCount">12</output></label>
+        <label class="sel" for="sGlow">Afterglow <select id="sGlow"></select></label>
         <label class="sel" for="sPal">Palette <select id="sPal"></select></label>
         <label class="sel" for="sBlend">Overlap blend <select id="sBlend"></select></label>
         <label class="sel" for="sRule">Colour rule <select id="sRule"></select></label>
       </div>
-      <p class="keys"><kbd>Space</kbd> pause · <kbd>N</kbd> new design · <kbd>M</kbd> memory · <kbd>R</kbd> rule. Particles, palette, blend and colour rule apply to the next design. Auto picks the least-used option.</p>
+      <p class="keys"><kbd>Space</kbd> pause · <kbd>S</kbd> skip · <kbd>M</kbd> memory · <kbd>R</kbd> rule. Afterglow only fades the picture; the constraint memory is never forgotten. Particles, palette, blend and colour rule apply to the next field. Auto picks the least-used option.</p>
+    </section>
+
+    <section id="shared">
+      <h2>Shared fields <span id="netState">checking</span></h2>
+      <p class="cap" id="netNote" style="margin:0">Looking for the shared field server.</p>
+      <div id="netBody" hidden>
+        <div class="ctl">
+          <label class="sel" for="handle">Your name <input type="text" id="handle" maxlength="32" placeholder="Name on the board" autocomplete="nickname"></label>
+          <label class="sel" for="fieldName">Field name <input type="text" id="fieldName" maxlength="60" placeholder="Name this field"></label>
+        </div>
+        <div class="btns" style="margin-top:12px">
+          <button id="bShare" type="button" class="primary">Share this field</button>
+          <button id="bTake" type="button" hidden>Take over</button>
+          <button id="bLeave" type="button" hidden>Leave field</button>
+        </div>
+        <p class="cap" id="myRun"></p>
+        <h3>Open fields</h3>
+        <ul class="fields" id="fieldList"></ul>
+        <h3 id="boardTitle">Board · steps contributed</h3>
+        <ol class="board" id="board"></ol>
+      </div>
     </section>
 
     <section>
@@ -193,7 +241,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <h2>Archive <span id="arcCount">0</span></h2>
       <p class="cap" id="arcRecipes" style="margin:0 0 12px">0 recipes explored</p>
       <div class="archive" id="archive"></div>
-      <p class="empty" id="arcEmpty">Finished designs land here. Tap one to view it full size. The archive stays in this browser, so new designs must differ from everything you have seen here before.</p>
+      <p class="empty" id="arcEmpty">Skipped fields land here. Tap one to view it full size. The archive stays in this browser, and new fields must differ from everything in it.</p>
       <div class="btns" style="margin-top:12px"><button id="bErase" type="button" class="warn">Erase archive</button></div>
     </section>
   </aside>
@@ -208,13 +256,16 @@ const D = 12;             // undirected heading bins (15° each)
 const BINW = Math.PI / D;
 const WB = 96;            // wall position bins for bounce memory
 const MB = 12, MD = 6;    // fingerprint: 12x12 macro cells x 6 heading bins
+const NC = 12;            // colours per palette (one bit each in memory)
 const PR = 0.0035;        // particle radius (world units, table spans 0..1)
 const BALL = 0.009;       // collision radius between particles
 const V = 0.16;           // particle speed, world units per second
-const DT = 1 / 60;        // one sub-step
+const DT = 1 / 60;        // one step
 const ECHO_LIMIT = 0.4;   // correlation above this counts as a repeat design
 const SPEEDS = [0.5, 1, 2, 4, 8, 12, 16];
 const STORE = "nullLight.v1";
+const IMG_SIZE = 1024;    // resolution of the saved picture of a field
+const CHECKPOINT_MS = 45000;
 
 const $ = id => document.getElementById(id);
 const trail = $("trail"), rim = $("rim"), heads = $("heads"), memc = $("memmap");
@@ -222,22 +273,32 @@ const tctx = trail.getContext("2d"), rctx = rim.getContext("2d"), hctx = heads.g
 const mimg = mctx.createImageData(G, G);
 
 // ---------- recipe ingredients ----------
-// palettes: [hue, saturation %, lightness %] per colour group (max 8 groups, one bit each in memory)
+const wrapH = h => ((h % 360) + 360) % 360;
+const SHADE = [0, 10, -10, 18, -16, 6];
+// stretch a few base colours to 12 by stepping lightness and nudging hue
+function grow(base) {
+  const out = [];
+  for (let i = 0; i < NC; i++) {
+    const [h, s, l] = base[i % base.length], t = Math.floor(i / base.length);
+    out.push([h + (t ? (t % 2 ? 7 : -7) * Math.ceil(t / 2) : 0), Math.max(40, s - (t > 2 ? 12 : 0)), Math.min(88, Math.max(38, l + SHADE[t % SHADE.length]))]);
+  }
+  return out;
+}
+const twelve = f => Array.from({ length: NC }, (_, i) => f(i));
 const PALETTES = [
-  { key: "analog", name: "Analogous", make: h => [0, 1, 2, 3].map(i => [h + (i / 3 - 0.5) * 90, 92, 62]) },
-  { key: "comp", name: "Complementary", make: h => [[h, 95, 62], [h + 180, 95, 62]] },
-  { key: "split", name: "Split complement", make: h => [[h, 95, 62], [h + 150, 90, 64], [h + 210, 90, 64]] },
-  { key: "triad", name: "Triad", make: h => [[h, 95, 62], [h + 120, 95, 62], [h + 240, 95, 62]] },
-  { key: "tetrad", name: "Tetrad", make: h => [0, 90, 180, 270].map(d => [h + d, 90, 63]) },
-  { key: "spectrum", name: "Spectrum", make: h => Array.from({ length: 7 }, (_, i) => [h + i * 360 / 7, 95, 62]) },
-  { key: "mono", name: "Monochrome", make: h => [[h, 85, 45], [h, 90, 62], [h, 70, 82]] },
-  { key: "ember", name: "Ember", make: (h, r) => { const j = r() * 14 - 7; return [[2 + j, 95, 55], [18 + j, 100, 58], [34 + j, 100, 60], [48 + j, 100, 68]]; } },
-  { key: "glacier", name: "Glacier", make: (h, r) => { const j = r() * 20 - 10; return [[175 + j, 85, 62], [195 + j, 90, 68], [215 + j, 85, 72], [235 + j, 70, 82]]; } },
-  { key: "neon", name: "Neon", make: (h, r) => { const j = r() * 30 - 15; return [[305 + j, 100, 62], [185 + j, 100, 55], [95 + j, 100, 55]]; } },
-  { key: "pastel", name: "Pastel", make: h => Array.from({ length: 5 }, (_, i) => [h + i * 72, 75, 80]) },
-  { key: "bone", name: "Bone and ink", make: h => [[40, 35, 88], [40, 25, 70], [h, 95, 60]] },
+  { key: "analog", name: "Analogous", make: h => twelve(i => [h + (i / 11 - 0.5) * 110, 92, i % 2 ? 56 : 68]) },
+  { key: "comp", name: "Complementary", make: h => grow([[h, 95, 62], [h + 180, 95, 62]]) },
+  { key: "split", name: "Split complement", make: h => grow([[h, 95, 62], [h + 150, 90, 64], [h + 210, 90, 64]]) },
+  { key: "triad", name: "Triad", make: h => grow([[h, 95, 62], [h + 120, 95, 62], [h + 240, 95, 62]]) },
+  { key: "tetrad", name: "Tetrad", make: h => grow([0, 90, 180, 270].map(d => [h + d, 90, 63])) },
+  { key: "spectrum", name: "Spectrum", make: h => twelve(i => [h + i * 30, 95, i % 2 ? 58 : 66]) },
+  { key: "mono", name: "Monochrome", make: h => twelve(i => [h + (i % 3 - 1) * 4, 60 + (i % 4) * 10, 36 + i * 4.5]) },
+  { key: "ember", name: "Ember", make: (h, r) => { const j = r() * 10 - 5; return twelve(i => [j + i * 5, 95 - (i % 3) * 5, 50 + (i % 4) * 7]); } },
+  { key: "glacier", name: "Glacier", make: (h, r) => { const j = r() * 16 - 8; return twelve(i => [160 + j + i * 8, 80, 58 + (i % 4) * 7]); } },
+  { key: "neon", name: "Neon", make: (h, r) => { const j = r() * 30 - 15; return grow([[305 + j, 100, 62], [185 + j, 100, 55], [95 + j, 100, 55], [55 + j, 100, 58]]); } },
+  { key: "pastel", name: "Pastel", make: h => twelve(i => [h + i * 30, 72, i % 2 ? 74 : 80]) },
+  { key: "bone", name: "Bone and ink", make: h => grow([[40, 35, 88], [40, 22, 70], [h, 95, 60], [h + 30, 90, 64]]) },
 ];
-// overlap blends: how a new stroke combines with light already on the table
 const BLENDS = [
   { key: "add", op: "lighter", a: 0.38, name: "Additive", note: "overlaps glow brighter" },
   { key: "screen", op: "screen", a: 0.5, name: "Screen", note: "overlaps brighten softly" },
@@ -252,7 +313,6 @@ const BLENDS = [
   { key: "under", op: "destination-over", a: 0.6, name: "Underlay", note: "old light stays on top" },
   { key: "mult", op: "multiply", a: 0.75, name: "Multiply", note: "crossings sink into shadow" },
 ];
-// colour rules: how colour takes part in the no-repeat memory
 const RULES = [
   { key: "shared", name: "Shared memory", note: "any colour's light blocks every colour" },
   { key: "own", name: "Own lane", note: "each colour avoids only its own light" },
@@ -260,33 +320,47 @@ const RULES = [
   { key: "dye", name: "Dye", note: "a blocked particle may take the blocking colour" },
   { key: "swap", name: "Swap", note: "colliding particles trade colours" },
 ];
+const GLOWS = [
+  { key: "perm", name: "Permanent", half: 0 },
+  { key: "long", name: "Long (100k-step half-life)", half: 100000 },
+  { key: "mid", name: "Medium (30k-step half-life)", half: 30000 },
+  { key: "short", name: "Short (8k-step half-life)", half: 8000 },
+];
 
 // ---------- state ----------
-const states = new Uint8Array(G * G * D);   // bitmask of colour groups that lit each cell x heading
-const cellUsed = new Uint8Array(G * G);
-const cellOwner = new Uint8Array(G * G);
+const masks = new Uint16Array(G * G * D);   // colour groups that used each cell x heading in the cell's current layer
+const layer = new Uint16Array(G * G);       // current layer of each cell
+const used = new Uint8Array(G * G);         // headings used in the current layer
+const owner = new Uint8Array(G * G);        // colour that last lit the cell
 const inside = new Uint8Array(G * G);
 const wallMem = new Uint8Array(WB * D);
+const fpCounts = new Float32Array(MB * MB * MD);
+const macroOf = new Uint16Array(G * G), macroCap = new Float32Array(MB * MB);
 const forcedRing = new Uint8Array(400);
 let ringPos = 0, ringSum = 0, ringFill = 0;
-let reachable = 1, visited = 0;
+let reachable = 1;
 let S = 0, W = 0, dpr = 1;
-let table = null, parts = [], kinks = [], rng = Math.random, design = null;
+let table = null, parts = [], kinks = [], rng = Math.random, F = null;
 let archive = [], designCount = 0, rejectedCount = 0, lastShape = "";
 let running = true, strict = true, overlay = false;
-let speed = 4, nextCount = 7, goal = 0.35;
+let speed = 4, nextCount = 12, glow = GLOWS[2];
 let lockPal = "", lockBlend = "", lockRule = "";
 let phase = "draw", fadeFrames = 0, frameNo = 0, acc = 0;
 let echo = { v: 0, id: null }, lastJolt = -99;
 
+for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) macroOf[cy * G + cx] = Math.floor(cy * MB / G) * MB + Math.floor(cx * MB / G);
+
 // ---------- utils ----------
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-function hsl2rgb(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
+function hsl2rgb(h, s, l) { h = wrapH(h) / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
 const box = (x, y, hx, hy) => { const qx = Math.abs(x) - hx, qy = Math.abs(y) - hy; return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0); };
 const pad = n => String(n).padStart(3, "0");
-const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
+const commas = n => Math.floor(n).toLocaleString("en-US");
+const dur = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}h ${m}m` : m ? `${m}m ${x}s` : `${x}s`; };
 function orientBin(vx, vy) { let a = Math.atan2(vy, vx); if (a < 0) a += Math.PI; const b = Math.floor(a / BINW); return b >= D ? D - 1 : b; }
 function cellOf(x, y) { let cx = Math.floor(x * G), cy = Math.floor(y * G); cx = cx < 0 ? 0 : cx >= G ? G - 1 : cx; cy = cy < 0 ? 0 : cy >= G ? G - 1 : cy; return cy * G + cx; }
+function bitCount(m) { let n = 0; while (m) { m &= m - 1; n++; } return n; }
 
 // ---------- tables (signed distance: negative inside the playing area) ----------
 const SHAPES = [
@@ -298,10 +372,10 @@ const SHAPES = [
   { key: "ellipse", make: r => { const a = 0.465, b = 0.24 + r() * 0.18; return { name: "Ellipse", note: "integrable, caustics", f: (x, y) => (Math.hypot(x / a, y / b) - 1) * Math.min(a, b) }; } },
   { key: "peanut", make: r => { const s = 0.13 + r() * 0.09, rr = 0.465 - s; return { name: "Peanut", note: "concave neck", f: (x, y) => Math.min(Math.hypot(x - s, y) - rr, Math.hypot(x + s, y) - rr) }; } },
 ];
-
 const TOTAL_RECIPES = SHAPES.length * PALETTES.length * BLENDS.length * RULES.length;
 const comboKey = c => `${c.shape}|${c.pal}|${c.blend}|${c.rule}`;
 const pickOf = (list, r) => list[Math.floor(r() * list.length)].key;
+
 // sample candidate recipes and keep the one that overlaps least with what the archive already holds
 function chooseCombo(r) {
   let best = null, bestScore = Infinity;
@@ -319,8 +393,10 @@ function chooseCombo(r) {
   return best;
 }
 
-function makeTable(r, key) {
-  const pick = SHAPES.find(s => s.key === key);
+// the table is rebuilt from the recipe alone, so any browser can reload a shared field exactly
+function makeTable(recipe) {
+  const r = mulberry32(recipe.seed ^ 0x9e3779b9);
+  const pick = SHAPES.find(s => s.key === recipe.shape);
   const t = pick.make(r);
   const th = r() * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
   const base = (x, y) => t.f(c * x + s * y, -s * x + c * y);
@@ -341,79 +417,99 @@ function normal(x, y) {
   const l = Math.hypot(nx, ny) || 1; return [nx / l, ny / l];
 }
 
-// ---------- design lifecycle ----------
-function newDesign() {
-  designCount++;
+// ---------- field lifecycle ----------
+function newRecipe() {
   const seed = (Math.random() * 4294967296) >>> 0;
-  rng = mulberry32(seed);
-  const combo = chooseCombo(rng);
-  table = makeTable(rng, combo.shape);
+  const r = mulberry32(seed);
+  const combo = chooseCombo(r);
+  return { seed, ...combo, hueBase: Math.round(((designCount + 1) * 137.508 + r() * 40) % 360), count: nextCount };
+}
+
+// set up a field from a recipe; with restore=true the caller fills memory and particles afterwards
+function startField(recipe, opts = {}) {
+  table = makeTable(recipe);
   lastShape = table.key;
-  states.fill(0); cellUsed.fill(0); cellOwner.fill(0); wallMem.fill(0); forcedRing.fill(0);
-  ringPos = ringSum = ringFill = 0; visited = 0;
+  masks.fill(0); layer.fill(0); used.fill(0); owner.fill(0); wallMem.fill(0); fpCounts.fill(0); macroCap.fill(0);
+  forcedRing.fill(0); ringPos = ringSum = ringFill = 0;
   let n = 0;
   for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) {
     const i = cy * G + cx, v = table.sdf((cx + 0.5) / G, (cy + 0.5) / G) < -PR ? 1 : 0;
-    inside[i] = v; n += v;
+    inside[i] = v; n += v; if (v) macroCap[macroOf[i]]++;
   }
-  reachable = n * D;
-  const hueBase = (designCount * 137.508 + rng() * 40) % 360;
-  const pal = PALETTES.find(p => p.key === combo.pal), blend = BLENDS.find(b => b.key === combo.blend), rule = RULES.find(x => x.key === combo.rule);
-  const colors = pal.make(hueBase, rng).slice(0, 8).map(([h, s, l]) => {
-    h = ((h % 360) + 360) % 360;
+  reachable = Math.max(1, n * D);
+  const pal = PALETTES.find(p => p.key === recipe.pal), blend = BLENDS.find(b => b.key === recipe.blend), rule = RULES.find(x => x.key === recipe.rule);
+  const colors = pal.make(recipe.hueBase, mulberry32(recipe.seed + 7)).slice(0, NC).map(([h, s, l]) => {
+    h = wrapH(h);
     return { h, s, l, rgb: hsl2rgb(h, s / 100, l / 100), css: `hsl(${h.toFixed(1)},${s}%,${l}%)`, stroke: `hsla(${h.toFixed(1)},${s}%,${l}%,${blend.a})` };
   });
-  design = { id: "N-" + pad(designCount), seed: seed.toString(16).padStart(8, "0"), hueBase, combo, pal, blend, rule, colors,
-    refusals: 0, forced: 0, bounces: 0, uniqueBounces: 0, t: 0, jolts: 0, dyes: 0, swaps: 0 };
+  F = { id: opts.id || "N-" + pad(designCount), recipe, pal, blend, rule, colors, step: 0, marks: 0, layerOpens: 0, maxLayer: 0,
+    refusals: 0, forced: 0, bounces: 0, uniqueBounces: 0, jolts: 0, dyes: 0, swaps: 0, time: 0, decay: 0,
+    latest: { step: 0, text: "The field is empty. Every heading in every cell is open." }, shared: null };
+  rng = mulberry32(recipe.seed + 29);
   parts = [];
-  const count = nextCount;
-  for (let i = 0; i < count; i++) {
-    let x, y, ok = false;
-    for (let k = 0; k < 500 && !ok; k++) {
-      x = 0.05 + rng() * 0.9; y = 0.05 + rng() * 0.9;
-      ok = table.sdf(x, y) < -0.04 && parts.every(p => Math.hypot(p.x - x, p.y - y) > 3 * BALL);
+  if (!opts.restore) {
+    const r = mulberry32(recipe.seed + 13);
+    for (let i = 0; i < recipe.count; i++) {
+      let x, y, ok = false;
+      for (let k = 0; k < 500 && !ok; k++) {
+        x = 0.05 + r() * 0.9; y = 0.05 + r() * 0.9;
+        ok = table.sdf(x, y) < -0.04 && parts.every(p => Math.hypot(p.x - x, p.y - y) > 3 * BALL);
+      }
+      const a = r() * Math.PI * 2;
+      parts.push(makeParticle(i, x, y, Math.cos(a) * V, Math.sin(a) * V, r() < 0.5 ? 1 : -1, i % colors.length));
     }
-    const a = rng() * Math.PI * 2;
-    parts.push({ x, y, vx: Math.cos(a) * V, vy: Math.sin(a) * V, spin: rng() < 0.5 ? 1 : -1, cell: -1,
-      g: i % colors.length, pts: [x * W, y * W] });
   }
   kinks = []; echo = { v: 0, id: null }; lastJolt = -99;
   tctx.clearRect(0, 0, W, W);
   renderRim();
   phase = "draw";
   setState("Drawing", "");
-  $("dId").textContent = design.id; $("cornerL").textContent = design.id;
-  $("dShape").textContent = table.name + (table.pegs ? ` · ${table.pegs} peg${table.pegs > 1 ? "s" : ""}` : "") + ` · ${count} particle${count > 1 ? "s" : ""}`;
-  $("dMeta").textContent = `seed ${design.seed} · ${table.note}`;
-  const sw = document.createElement("span"); sw.className = "swatches";
-  for (const c of colors) { const i = document.createElement("i"); i.style.background = c.css; sw.append(i); }
-  $("dPal").textContent = pal.name; $("dPal").append(sw);
-  $("dBlend").innerHTML = "<span></span><small></small>"; $("dBlend").firstChild.textContent = blend.name; $("dBlend").lastChild.textContent = blend.note;
-  $("dRule").innerHTML = "<span></span><small></small>"; $("dRule").firstChild.textContent = rule.name; $("dRule").lastChild.textContent = rule.note;
-  const seen = archive.some(e => e.combo && comboKey(e.combo) === comboKey(combo));
-  if (seen) log(design.id, "recipe repeats an archived one, so the path rules must carry it", "echo");
-  log(design.id,`started on ${/^[aeiou]/i.test(table.name) ? "an" : "a"} ${table.name.toLowerCase()}`, "");
+  fieldLabels();
+}
+function makeParticle(i, x, y, vx, vy, spin, g) { return { i, x, y, vx, vy, spin, g, cell: -1, pts: [x * W, y * W] }; }
+
+function newField() {
+  designCount++;
+  startField(newRecipe());
+  log(F.id, `started on ${/^[aeiou]/i.test(table.name) ? "an" : "a"} ${table.name.toLowerCase()}`, "");
+  if (archive.some(e => e.combo && comboKey(e.combo) === comboKey(F.recipe))) log(F.id, "recipe repeats an archived one, so the path rules must carry it", "echo");
 }
 
-function endDesign(reason) {
-  if (phase !== "draw") return;
-  const cov = visited / reachable;
+function fieldLabels() {
+  const { pal, blend, rule, colors, recipe } = F;
+  $("dId").textContent = F.id; $("cornerL").textContent = F.id;
+  $("dShape").textContent = table.name + (table.pegs ? ` · ${table.pegs} peg${table.pegs > 1 ? "s" : ""}` : "") + ` · ${recipe.count} particle${recipe.count > 1 ? "s" : ""}`;
+  $("dMeta").textContent = `seed ${recipe.seed.toString(16).padStart(8, "0")} · ${table.note}`;
+  const sw = document.createElement("span"); sw.className = "swatches";
+  for (const c of colors) { const i = document.createElement("i"); i.style.background = c.css; i.title = c.css; sw.append(i); }
+  $("dPal").textContent = `${pal.name} · ${colors.length} colours`; $("dPal").append(sw);
+  $("dBlend").innerHTML = "<span></span><small></small>"; $("dBlend").firstChild.textContent = blend.name; $("dBlend").lastChild.textContent = blend.note;
+  $("dRule").innerHTML = "<span></span><small></small>"; $("dRule").firstChild.textContent = rule.name; $("dRule").lastChild.textContent = rule.note;
+  if (!$("fieldName").value || $("fieldName").dataset.auto === "1") { $("fieldName").value = `${table.name} ${pal.name}`; $("fieldName").dataset.auto = "1"; }
+}
+
+// skip: archive the field (unless it echoes an older one) and start a fresh one
+function skipField(reason) {
+  if (phase !== "draw" || F.shared) return;
+  const cov = F.marks / reachable;
   phase = "fade"; fadeFrames = 0;
-  if (cov < 0.04) { setState("Skipped", "echo"); log(design.id, "skipped before it had a shape", "echo"); return; }
+  idb.del("solo");
+  if (cov < 0.04) { setState("Skipped", "echo"); log(F.id, "skipped before it had a shape", "echo"); return; }
   const fp = fingerprint();
   const near = nearest(fp);
   if (near.v > ECHO_LIMIT) {
     rejectedCount++;
     setState("Rejected", "bad");
-    log(design.id, `rejected: ${Math.round(near.v * 100)}% echo of ${near.id}`, "echo");
+    log(F.id, `rejected: ${Math.round(near.v * 100)}% echo of ${near.id}`, "echo");
   } else {
-    const entry = { id: design.id, shape: table.name, seed: design.seed, cov: Math.round(cov * 100), ref: design.refusals, fp,
-      combo: design.combo, recipe: `${design.pal.name} · ${design.blend.name} · ${design.rule.name}`,
+    const entry = { id: F.id, shape: table.name, seed: F.recipe.seed.toString(16), cov: Math.round(cov * 100), ref: F.refusals, steps: F.step, fp,
+      combo: { shape: F.recipe.shape, pal: F.recipe.pal, blend: F.recipe.blend, rule: F.recipe.rule },
+      recipe: `${F.pal.name} · ${F.blend.name} · ${F.rule.name}`,
       img: snapshot(240, 0.8), view: snapshot(Math.min(W, 900), 0.9) };
     archive.push(entry);
     addThumb(entry, true);
     setState("Archived", "ok");
-    log(design.id, `archived · ${reason}` + (near.id ? ` · nearest ${near.id} at ${Math.round(Math.max(0, near.v) * 100)}%` : ""), "ok");
+    log(F.id, `archived at step ${commas(F.step)} · ${reason}` + (near.id ? ` · nearest ${near.id} at ${Math.round(Math.max(0, near.v) * 100)}%` : ""), "ok");
   }
   save();
 }
@@ -432,13 +528,26 @@ function pushForced(v) {
   ringSum += v - forcedRing[ringPos]; forcedRing[ringPos] = v;
   ringPos = (ringPos + 1) % forcedRing.length; if (ringFill < forcedRing.length) ringFill++;
 }
-function mark(c, b, g) { const k = c * D + b; if (!states[k]) { cellUsed[c]++; visited++; } states[k] |= 1 << g; cellOwner[c] = g; }
-function bitCount(m) { let n = 0; while (m) { m &= m - 1; n++; } return n; }
+const cellName = c => `${c % G},${Math.floor(c / G)}`;
+function said(text) { F.latest = { step: F.step, text }; }
+
+function mark(c, b, g) {
+  const k = c * D + b;
+  if (!masks[k]) { used[c]++; F.marks++; fpCounts[macroOf[c] * MD + (b >> 1)]++; }
+  masks[k] |= 1 << g; owner[c] = g;
+  if (used[c] >= D) {
+    // every heading in this cell is spent: open the next layer
+    for (let j = 0; j < D; j++) masks[c * D + j] = 0;
+    used[c] = 0; layer[c]++; F.layerOpens++;
+    if (layer[c] > F.maxLayer) { F.maxLayer = layer[c]; said(`cell ${cellName(c)} spent all 12 headings first and opened layer ${layer[c] + 1}, the deepest yet`); }
+    else said(`cell ${cellName(c)} spent all 12 headings and opened layer ${layer[c] + 1}`);
+  }
+}
 // is this cell x heading closed to colour group g under the current colour rule?
 function blocked(k, g) {
-  const m = states[k];
+  const m = masks[k];
   if (!m || !strict) return false;
-  const r = design.rule.key;
+  const r = F.rule.key;
   if (r === "own") return ((m >> g) & 1) === 1;
   if (r === "pairs") return ((m >> g) & 1) === 1 || bitCount(m) >= 2;
   return true;
@@ -451,8 +560,8 @@ function enterCell(P, c) {
   let b = orientBin(P.vx, P.vy);
   const k0 = c * D + b;
   if (blocked(k0, P.g)) {
-    const m0 = states[k0];
-    let done = false;
+    const m0 = masks[k0];
+    let done = false, turned = 0;
     for (let k = 1; k <= D / 2 && !done; k++) {
       for (let side = 0; side < 2 && !done; side++) {
         const s = side === 0 ? P.spin : -P.spin;
@@ -463,15 +572,17 @@ function enterCell(P, c) {
         if (table.sdf(tx, ty) > -PR) continue;
         const c2 = cellOf(tx, ty), b2 = orientBin(rx, ry);
         if (blocked(c2 * D + b2, P.g)) continue;
-        P.vx = rx; P.vy = ry; c = c2; b = b2; done = true;
+        P.vx = rx; P.vy = ry; c = c2; b = b2; done = true; turned = a;
       }
     }
-    if (done) { design.refusals++; kinks.push(P.x * W, P.y * W); pushForced(0); }
-    else { design.forced++; pushForced(1); }
-    if (design.rule.key === "dye" && rng() < 0.5) {
+    if (done) {
+      F.refusals++; kinks.push(P.x * W, P.y * W); pushForced(0);
+      said(`particle ${P.i + 1} refused a used heading in cell ${cellName(c)} and turned ${Math.round(Math.abs(turned) * 180 / Math.PI)}° ${turned > 0 ? "clockwise" : "anticlockwise"}`);
+    } else { F.forced++; pushForced(1); said(`particle ${P.i + 1} found every way out of cell ${cellName(c)} spent and passed through`); }
+    if (F.rule.key === "dye" && rng() < 0.5) {
       const opts = [];
-      for (let g = 0; g < 8; g++) if (((m0 >> g) & 1) && g !== P.g && g < design.colors.length) opts.push(g);
-      if (opts.length) { recolor(P, opts[Math.floor(rng() * opts.length)]); design.dyes++; }
+      for (let g = 0; g < F.colors.length; g++) if (((m0 >> g) & 1) && g !== P.g) opts.push(g);
+      if (opts.length) { const g = opts[Math.floor(rng() * opts.length)]; recolor(P, g); F.dyes++; said(`particle ${P.i + 1} was blocked by colour ${g + 1} and took it on`); }
     }
   } else pushForced(0);
   mark(c, b, P.g);
@@ -488,13 +599,13 @@ function bounce(P) {
   const vn = P.vx * nx + P.vy * ny;
   if (vn <= 0) return;
   P.vx -= 2 * vn * nx; P.vy -= 2 * vn * ny;
-  design.bounces++;
+  F.bounces++;
   const wb = Math.floor((Math.atan2(P.y - 0.5, P.x - 0.5) + Math.PI) / (2 * Math.PI) * WB) % WB;
   let b = orientBin(P.vx, P.vy);
   if (strict && wallMem[wb * D + b]) {
     // this exact bounce happened before: pick the nearest unused outgoing heading that still points inward
-    for (let k = 1; k <= D / 2; k++) {
-      let hit = false;
+    let hit = false;
+    for (let k = 1; k <= D / 2 && !hit; k++) {
       for (const s of [P.spin, -P.spin]) {
         const a = s * k * BINW, ca = Math.cos(a), sa = Math.sin(a);
         const rx = P.vx * ca - P.vy * sa, ry = P.vx * sa + P.vy * ca;
@@ -503,10 +614,10 @@ function bounce(P) {
         if (wallMem[wb * D + b2]) continue;
         P.vx = rx; P.vy = ry; b = b2; hit = true; break;
       }
-      if (hit) break;
     }
+    if (!hit) { for (let j = 0; j < D; j++) wallMem[wb * D + j] = 0; said(`wall spot ${wb} had used every bounce angle, so its bounce memory opened a new layer`); }
   }
-  if (!wallMem[wb * D + b]) { wallMem[wb * D + b] = 1; design.uniqueBounces++; }
+  if (!wallMem[wb * D + b]) { wallMem[wb * D + b] = 1; F.uniqueBounces++; }
 }
 
 function collideBalls() {
@@ -518,7 +629,7 @@ function collideBalls() {
     const u = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny;
     if (u > 0) {
       A.vx -= u * nx; A.vy -= u * ny; B.vx += u * nx; B.vy += u * ny;
-      if (design.rule.key === "swap" && A.g !== B.g) { const ga = A.g; recolor(A, B.g); recolor(B, ga); design.swaps++; }
+      if (F.rule.key === "swap" && A.g !== B.g) { const ga = A.g; recolor(A, B.g); recolor(B, ga); F.swaps++; said(`particles ${A.i + 1} and ${B.i + 1} collided and traded colours`); }
     }
     const push = (min - d) / 2;
     A.x -= nx * push; A.y -= ny * push; B.x += nx * push; B.y += ny * push;
@@ -536,22 +647,18 @@ function simStep() {
     P.pts.push(P.x * W, P.y * W);
   }
   if (parts.length > 1) collideBalls();
-  design.t += DT;
+  F.step++;
 }
 
 // ---------- fingerprints and echo ----------
 function fingerprint() {
-  const cnt = new Float32Array(MB * MB * MD), cap = new Float32Array(MB * MB);
-  for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) {
-    const i = cy * G + cx; if (!inside[i]) continue;
-    const m = Math.floor(cy * MB / G) * MB + Math.floor(cx * MB / G);
-    cap[m]++;
-    if (!cellUsed[i]) continue;
-    for (let b = 0; b < D; b++) if (states[i * D + b]) cnt[m * MD + (b >> 1)]++;
+  const fp = new Float32Array(MB * MB * MD); let mx = 0;
+  for (let m = 0; m < MB * MB; m++) for (let o = 0; o < MD; o++) {
+    const i = m * MD + o;
+    if (macroCap[m] < 4) { fp[i] = -1; continue; }
+    fp[i] = fpCounts[i] / macroCap[m]; if (fp[i] > mx) mx = fp[i];
   }
-  const fp = new Float32Array(MB * MB * MD);
-  for (let m = 0; m < MB * MB; m++) for (let o = 0; o < MD; o++)
-    fp[m * MD + o] = cap[m] < 4 ? -1 : Math.round(cnt[m * MD + o] / (cap[m] * 2) * 62) / 62;
+  if (mx > 0) for (let i = 0; i < fp.length; i++) if (fp[i] >= 0) fp[i] /= mx;
   return fp;
 }
 function correlate(a, b) {
@@ -567,27 +674,25 @@ function nearest(fp) {
   for (const e of archive) { const v = correlate(fp, e.fp); if (v > best.v) best = { v, id: e.id }; }
   return best;
 }
-function encodeFp(fp) { const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; let s = ""; for (const v of fp) s += A[v < 0 ? 63 : Math.round(v * 62)]; return s; }
-function decodeFp(s) { const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const fp = new Float32Array(s.length); for (let i = 0; i < s.length; i++) { const k = A.indexOf(s[i]); fp[i] = k === 63 ? -1 : k / 62; } return fp; }
+const B64A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function encodeFp(fp) { let s = ""; for (const v of fp) s += B64A[v < 0 ? 63 : Math.round(Math.min(1, v) * 62)]; return s; }
+function decodeFp(s) { const fp = new Float32Array(s.length); for (let i = 0; i < s.length; i++) { const k = B64A.indexOf(s[i]); fp[i] = k === 63 ? -1 : k / 62; } return fp; }
 
 function liveChecks() {
-  const cov = visited / reachable;
-  if (archive.length && cov > 0.04 && frameNo % 30 === 0) {
-    echo = nearest(fingerprint());
-    if (strict && echo.v > ECHO_LIMIT && cov > 0.06 && design.t - lastJolt > 8) {
-      // the design is drifting toward an archived one: knock every particle onto a fresh heading
-      lastJolt = design.t; design.jolts++;
-      for (const P of parts) {
-        const a = (1 + Math.floor(rng() * (D - 1))) * BINW * (rng() < 0.5 ? 1 : -1), ca = Math.cos(a), sa = Math.sin(a);
-        const vx = P.vx * ca - P.vy * sa; P.vy = P.vx * sa + P.vy * ca; P.vx = vx; P.spin = -P.spin;
-      }
-      setState("Echo jolt", "echo");
-      log(design.id, `${Math.round(echo.v * 100)}% like ${echo.id}, particles jolted`, "echo");
-    } else if (design.t - lastJolt > 3 && $("dState").textContent === "Echo jolt") setState("Drawing", "");
-  }
-  if (cov >= goal) endDesign(`filled ${Math.round(cov * 100)}%`);
-  else if (ringFill === forcedRing.length && ringSum / ringFill > 0.7) endDesign("no unused headings left");
-  else if (design.t > 600) endDesign("time limit");
+  const cov = F.marks / reachable;
+  if (!archive.length || cov < 0.04 || frameNo % 30 !== 0) return;
+  echo = nearest(fingerprint());
+  if (strict && echo.v > ECHO_LIMIT && cov > 0.06 && F.time - lastJolt > 8) {
+    // the field is drifting toward an archived design: knock every particle onto a fresh heading
+    lastJolt = F.time; F.jolts++;
+    for (const P of parts) {
+      const a = (1 + Math.floor(rng() * (D - 1))) * BINW * (rng() < 0.5 ? 1 : -1), ca = Math.cos(a), sa = Math.sin(a);
+      const vx = P.vx * ca - P.vy * sa; P.vy = P.vx * sa + P.vy * ca; P.vx = vx; P.spin = -P.spin;
+    }
+    setState("Echo jolt", "echo");
+    said(`the field looked ${Math.round(echo.v * 100)}% like ${echo.id}, so every particle was knocked onto a new heading`);
+    log(F.id, `${Math.round(echo.v * 100)}% like ${echo.id}, particles jolted`, "echo");
+  } else if (F.time - lastJolt > 3 && $("dState").textContent === "Echo jolt") setState("Drawing", "");
 }
 
 // ---------- drawing ----------
@@ -600,22 +705,20 @@ function renderRim() {
     const s = table.sdf((x + 0.5) / R, (y + 0.5) / R), o = (y * R + x) * 4;
     const edge = Math.max(0, 1 - Math.abs(s) / lw);
     if (s < 0 || edge > 0) {
-      const fill = s < 0 ? 0.045 : 0;
       d[o] = 225; d[o + 1] = 228; d[o + 2] = 245;
-      d[o + 3] = Math.round(255 * Math.min(1, fill + edge * 0.55));
+      d[o + 3] = Math.round(255 * Math.min(1, (s < 0 ? 0.045 : 0) + edge * 0.55));
     }
   }
   ox.putImageData(img, 0, 0);
   rctx.clearRect(0, 0, W, W);
-  rctx.imageSmoothingEnabled = true;
   rctx.drawImage(off, 0, 0, W, W);
 }
 
 function strokeParticle(P) {
   const p = P.pts; if (p.length < 4) return;
-  tctx.globalCompositeOperation = design.blend.op;
+  tctx.globalCompositeOperation = F.blend.op;
   tctx.lineWidth = 1.05 * dpr; tctx.lineJoin = "round"; tctx.lineCap = "round";
-  tctx.strokeStyle = design.colors[P.g].stroke; tctx.beginPath(); tctx.moveTo(p[0], p[1]);
+  tctx.strokeStyle = F.colors[P.g].stroke; tctx.beginPath(); tctx.moveTo(p[0], p[1]);
   for (let i = 2; i < p.length; i += 2) tctx.lineTo(p[i], p[i + 1]);
   tctx.stroke();
   tctx.globalCompositeOperation = "source-over";
@@ -631,15 +734,26 @@ function flushTrails() {
   }
   tctx.globalCompositeOperation = "source-over";
 }
+// afterglow: fade the picture in steps big enough to register on 8-bit pixels
+function afterglow(steps) {
+  if (!glow.half) return;
+  const every = glow.half * 0.06 / Math.LN2;
+  F.decay += steps;
+  let k = 0; while (F.decay >= every) { F.decay -= every; k++; }
+  if (!k) return;
+  tctx.globalCompositeOperation = "destination-out";
+  tctx.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; tctx.fillRect(0, 0, W, W);
+  tctx.globalCompositeOperation = "source-over";
+}
 
 function drawHeads() {
   hctx.clearRect(0, 0, W, W);
   if (overlay) { hctx.save(); hctx.globalAlpha = 0.6; hctx.imageSmoothingEnabled = false; hctx.drawImage(memc, 0, 0, W, W); hctx.restore(); }
-  if (phase !== "draw") return;
+  if (phase !== "draw" || isWatching()) return;
   hctx.globalCompositeOperation = "lighter";
   const r = 8 * dpr;
   for (const P of parts) {
-    const col = design.colors[P.g], x = P.x * W, y = P.y * W, g = hctx.createRadialGradient(x, y, 0, x, y, r);
+    const col = F.colors[P.g], x = P.x * W, y = P.y * W, g = hctx.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, "rgba(255,255,255,0.95)");
     g.addColorStop(0.22, `hsla(${col.h},${col.s}%,${Math.min(80, col.l + 4)}%,0.75)`);
     g.addColorStop(1, `hsla(${col.h},${col.s}%,${col.l}%,0)`);
@@ -649,35 +763,271 @@ function drawHeads() {
 }
 
 function updateMemMap() {
-  const d = mimg.data, cols = design.colors;
+  const d = mimg.data, cols = F.colors;
   for (let i = 0; i < G * G; i++) {
     const o = i * 4; d[o + 3] = 255;
     if (!inside[i]) { d[o] = 5; d[o + 1] = 6; d[o + 2] = 10; continue; }
-    const t = cellUsed[i] / D, [mr, mg, mb] = cols[cellOwner[i]].rgb;
-    if (t === 0) { d[o] = 18; d[o + 1] = 21; d[o + 2] = 33; }
-    else if (t < 0.5) { const u = t / 0.5; d[o] = 18 + (mr - 18) * u; d[o + 1] = 21 + (mg - 21) * u; d[o + 2] = 33 + (mb - 33) * u; }
+    const t = used[i] / D, [mr, mg, mb] = cols[owner[i] % cols.length].rgb, deep = Math.min(1, layer[i] * 0.12);
+    if (t === 0 && !layer[i]) { d[o] = 18; d[o + 1] = 21; d[o + 2] = 33; }
+    else if (t < 0.5) { const u = Math.max(t / 0.5, deep * 0.5); d[o] = 18 + (mr - 18) * u; d[o + 1] = 21 + (mg - 21) * u; d[o + 2] = 33 + (mb - 33) * u; }
     else { const u = (t - 0.5) / 0.5; d[o] = mr + (245 - mr) * u; d[o + 1] = mg + (241 - mg) * u; d[o + 2] = mb + (230 - mb) * u; }
   }
   mctx.putImageData(mimg, 0, 0);
 }
 
 function updateHud() {
-  const cov = visited / reachable;
-  $("covBar").style.width = Math.min(100, cov / 0.7 * 100) + "%";
-  $("covMark").style.left = (goal / 0.7 * 100) + "%";
-  $("covTxt").textContent = `${(cov * 100).toFixed(1)}% of phase space`;
-  $("covGoal").textContent = `goal ${Math.round(goal * 100)}%`;
-  const extra = design.rule.key === "dye" ? ` <small>${fmt(design.dyes)} dyed</small>` : design.rule.key === "swap" ? ` <small>${fmt(design.swaps)} swaps</small>` : "";
-  $("sRef").innerHTML = fmt(design.refusals) + extra;
-  $("sForced").innerHTML = `${fmt(design.forced)} <small>${ringFill ? Math.round(ringSum / ringFill * 100) : 0}% recent</small>`;
-  $("sBounce").innerHTML = `${fmt(design.uniqueBounces)} <small>unique of ${fmt(design.bounces)}</small>`;
+  const depth = F.marks / reachable;
+  $("dStep").textContent = commas(F.step);
+  $("cornerR").textContent = `step ${commas(F.step)}`;
+  $("dLatest").textContent = `step ${commas(F.latest.step)} · ${F.latest.text}`;
+  $("cornerB").textContent = F.latest.text;
+  $("covBar").style.width = ((depth % 1) * 100) + "%";
+  $("covTxt").textContent = `depth ${depth.toFixed(2)} layers`;
+  $("covGoal").textContent = `deepest cell: layer ${F.maxLayer + 1}`;
+  const extra = F.rule.key === "dye" ? ` <small>${fmt(F.dyes)} dyed</small>` : F.rule.key === "swap" ? ` <small>${fmt(F.swaps)} swaps</small>` : "";
+  $("sRef").innerHTML = fmt(F.refusals) + extra;
+  $("sForced").innerHTML = `${fmt(F.forced)} <small>${ringFill ? Math.round(ringSum / ringFill * 100) : 0}% recent</small>`;
+  $("sBounce").innerHTML = `${fmt(F.uniqueBounces)} <small>unique of ${fmt(F.bounces)}</small>`;
+  $("sLayers").textContent = fmt(F.layerOpens);
+  $("sTime").textContent = dur(F.time);
   const e = $("sEcho");
   if (!archive.length) e.innerHTML = `none <small>archive empty</small>`;
   else if (echo.id) e.innerHTML = `${Math.max(0, Math.round(echo.v * 100))}% <small>${echo.id}</small>`;
   else e.innerHTML = `– <small>measuring</small>`;
   e.classList.toggle("hot", echo.v > ECHO_LIMIT);
-  $("memPct").textContent = `${fmt(visited)} / ${fmt(reachable)} states`;
+  $("memPct").textContent = `${fmt(F.marks)} entries · ${fmt(reachable)} per layer`;
 }
+
+// ---------- saving a field (memory + picture) ----------
+const memArrays = () => [masks, layer, used, owner, wallMem, fpCounts];
+async function zip(u8, inflate) {
+  const stream = new Blob([u8]).stream().pipeThrough(inflate ? new DecompressionStream("gzip") : new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function toB64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function fromB64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+async function packState() {
+  const head = new TextEncoder().encode(JSON.stringify({
+    v: 2, id: F.id, recipe: F.recipe, step: F.step, marks: F.marks, layerOpens: F.layerOpens, maxLayer: F.maxLayer,
+    refusals: F.refusals, forced: F.forced, bounces: F.bounces, uniqueBounces: F.uniqueBounces, jolts: F.jolts, dyes: F.dyes, swaps: F.swaps,
+    time: F.time, latest: F.latest, parts: parts.map(p => [p.x, p.y, p.vx, p.vy, p.spin, p.g]) }));
+  let total = 4 + head.length; for (const a of memArrays()) total += a.byteLength;
+  const buf = new Uint8Array(total);
+  new DataView(buf.buffer).setUint32(0, head.length); buf.set(head, 4);
+  let o = 4 + head.length;
+  for (const a of memArrays()) { buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o); o += a.byteLength; }
+  return toB64(await zip(buf));
+}
+async function unpackState(b64) {
+  const buf = await zip(fromB64(b64), true);
+  const hl = new DataView(buf.buffer).getUint32(0);
+  const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hl)));
+  const blobs = []; let o = 4 + hl;
+  for (const a of memArrays()) { blobs.push(buf.slice(o, o + a.byteLength)); o += a.byteLength; }
+  return { head, blobs };
+}
+function applyState({ head, blobs }) {
+  startField(head.recipe, { id: head.id, restore: true });
+  memArrays().forEach((a, i) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(blobs[i]));
+  for (const k of ["step", "marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "time", "latest"]) if (head[k] !== undefined) F[k] = head[k];
+  parts = head.parts.map((p, i) => makeParticle(i, p[0], p[1], p[2], p[3], p[4], p[5]));
+  const n = parseInt(String(head.id).replace(/\D/g, ""), 10); if (n > designCount) designCount = n;
+}
+function trailImage(size, q) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, size, size); x.drawImage(trail, 0, 0, size, size);
+  return c.toDataURL("image/jpeg", q);
+}
+// the picture is stored on black; turn black back into transparency so blends keep working on top of it
+function loadTrail(url) {
+  return new Promise(res => {
+    if (!url) return res(false);
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement("canvas"); c.width = c.height = W;
+      const x = c.getContext("2d"); x.drawImage(im, 0, 0, W, W);
+      const id = x.getImageData(0, 0, W, W), d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const m = Math.max(d[i], d[i + 1], d[i + 2]);
+        if (m < 4) { d[i + 3] = 0; continue; }
+        const k = 255 / m; d[i] = Math.min(255, d[i] * k); d[i + 1] = Math.min(255, d[i + 1] * k); d[i + 2] = Math.min(255, d[i + 2] * k); d[i + 3] = m;
+      }
+      tctx.clearRect(0, 0, W, W); tctx.putImageData(id, 0, 0); res(true);
+    };
+    im.onerror = () => res(false);
+    im.src = url;
+  });
+}
+
+// IndexedDB keeps the solo field across reloads
+const idb = {
+  db: null,
+  open() { if (this.db) return this.db; this.db = new Promise((res, rej) => { const r = indexedDB.open("nullLight", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
+  async get(k) { try { const db = await this.open(); return await new Promise(res => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } },
+  async set(k, v) { try { const db = await this.open(); await new Promise(res => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} },
+  async del(k) { try { const db = await this.open(); await new Promise(res => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").delete(k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} },
+};
+let soloSavedStep = -1, saving = false;
+async function autosave() {
+  if (saving || F.shared || phase !== "draw" || F.step === soloSavedStep) return;
+  saving = true;
+  try { const state = await packState(); await idb.set("solo", { state, image: trailImage(IMG_SIZE, 0.9) }); soloSavedStep = F.step; } catch (e) {}
+  saving = false;
+}
+
+// ---------- shared fields (Supabase through the hexfield.org worker) ----------
+const net = { online: false, runner: "", handle: "", list: [], busy: false };
+try { net.runner = sessionStorage.getItem("nl.runner") || ""; } catch (e) {}
+if (!net.runner) { net.runner = (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ Math.random() * 16 >> c / 4).toString(16))); try { sessionStorage.setItem("nl.runner", net.runner); } catch (e) {} }
+try { net.handle = localStorage.getItem("nl.handle") || ""; } catch (e) {}
+const isWatching = () => F && F.shared && F.shared.role === "watcher";
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+  if (!r.ok) throw new Error((j && (j.message || j.error)) || `server said ${r.status}`);
+  return j;
+}
+function needHandle() {
+  const h = $("handle").value.trim();
+  if (!h) { $("myRun").textContent = "Add your name first, so the board knows whose steps these are."; $("handle").focus(); return null; }
+  net.handle = h; try { localStorage.setItem("nl.handle", h); } catch (e) {}
+  return h;
+}
+async function netCheck() {
+  try {
+    net.list = await api("nl_fields?select=id,name,step,holder_handle,lease_until,created_by,latest_move,updated_at&order=updated_at.desc&limit=12") || [];
+    if (!net.online) { net.online = true; $("netBody").hidden = false; }
+    $("netState").textContent = "online";
+    $("netNote").textContent = "Share a field and your group can watch it grow, then take turns running it. One person runs a field at a time. Progress saves every 45 seconds, and the board counts the steps each person adds.";
+    renderFields(); renderBoard();
+  } catch (e) {
+    net.online = false; $("netBody").hidden = true;
+    $("netState").textContent = "offline";
+    $("netNote").textContent = location.hostname.endsWith("hexfield.org")
+      ? `The shared field server did not answer (${e.message}). Solo fields still work; try again in a minute.`
+      : "Shared fields run at hexfield.org. Here you can still run solo fields, which save in this browser.";
+  }
+}
+function leaseFree(row) { return !row.holder_handle || !row.lease_until || new Date(row.lease_until) < new Date(); }
+function renderFields() {
+  const ul = $("fieldList"); ul.innerHTML = "";
+  if (!net.list.length) { ul.innerHTML = `<li><small>No shared fields yet. Share this one to start.</small></li>`; return; }
+  for (const row of net.list) {
+    const li = document.createElement("li"); if (F.shared && F.shared.fieldId === row.id) li.className = "mine";
+    const b = document.createElement("b"); b.textContent = row.name;
+    const s = document.createElement("small");
+    s.textContent = `step ${commas(row.step)} · ${leaseFree(row) ? "free to run" : "running: " + row.holder_handle} · by ${row.created_by}`;
+    const btn = document.createElement("button"); btn.type = "button";
+    btn.textContent = F.shared && F.shared.fieldId === row.id ? "Open" : "Join";
+    btn.disabled = !!(F.shared && F.shared.fieldId === row.id);
+    btn.addEventListener("click", () => joinField(row.id));
+    li.append(b, btn, s); ul.append(li);
+  }
+}
+async function renderBoard() {
+  try {
+    const rows = await api("rpc/nl_leaderboard", { p_field: F.shared ? F.shared.fieldId : null }) || [];
+    $("boardTitle").textContent = F.shared ? `Board · ${F.shared.name}` : "Board · all fields";
+    const ol = $("board"); ol.innerHTML = "";
+    if (!rows.length) { ol.innerHTML = `<li><span>No steps on the board yet.</span><b></b></li>`; return; }
+    for (const r of rows) { const li = document.createElement("li"); li.innerHTML = "<span></span><b></b>"; li.firstChild.textContent = r.handle; li.lastChild.textContent = commas(r.steps); ol.append(li); }
+  } catch (e) {}
+}
+function sharedUI() {
+  const sh = F.shared;
+  $("bShare").hidden = !!sh; $("bLeave").hidden = !sh;
+  $("bTake").hidden = !(sh && sh.role === "watcher");
+  $("bNew").disabled = !!sh; $("bNew").title = sh ? "Leave the shared field to skip" : "";
+  const el = $("dShared"); el.hidden = !sh;
+  if (sh) el.textContent = sh.role === "runner" ? `shared field "${sh.name}" · you are running it` : `shared field "${sh.name}" · watching ${sh.holder || "nobody"}`;
+  if (sh && sh.role === "runner") $("myRun").textContent = `Your run: ${dur(sh.myTime)} · ${commas(F.step - sh.joinStep)} steps added.`;
+  else if (sh) $("myRun").textContent = sh.holder ? `${sh.holder} is running this field. The picture refreshes when they save.` : "Nobody is running this field. Take over to continue it.";
+  else $("myRun").textContent = "";
+}
+async function shareField() {
+  const handle = needHandle(); if (!handle || net.busy) return;
+  net.busy = true; $("bShare").disabled = true;
+  try {
+    const name = ($("fieldName").value.trim() || `${table.name} ${F.pal.name}`).slice(0, 60);
+    const id = await api("rpc/nl_create_field", { p_name: name, p_recipe: F.recipe, p_handle: handle, p_runner: net.runner, p_state: await packState(), p_image: trailImage(IMG_SIZE, 0.88), p_step: F.step });
+    F.shared = { fieldId: id, name, role: "runner", ckStep: F.step, ckAt: Date.now(), joinStep: F.step, myTime: 0, holder: handle };
+    idb.del("solo");
+    log(F.id, `shared as "${name}"`, "ok");
+    sharedUI(); netCheck();
+  } catch (e) { $("myRun").textContent = `Could not share: ${e.message}`; }
+  net.busy = false; $("bShare").disabled = false;
+}
+async function joinField(id) {
+  const handle = needHandle(); if (!handle || net.busy) return;
+  net.busy = true;
+  try {
+    if (F.shared && F.shared.role === "runner") await checkpoint(true);
+    else if (!F.shared && phase === "draw") await autosave();
+    const rows = await api(`nl_fields?id=eq.${encodeURIComponent(id)}&select=id,name,step,state,image,holder_handle,lease_until,latest_move,updated_at`);
+    const row = rows && rows[0]; if (!row) throw new Error("that field is gone");
+    applyState(await unpackState(row.state));
+    F.step = row.step;
+    await loadTrail(row.image);
+    F.shared = { fieldId: row.id, name: row.name, role: "watcher", ckStep: F.step, ckAt: Date.now(), joinStep: F.step, myTime: 0, holder: leaseFree(row) ? "" : row.holder_handle, seen: row.updated_at };
+    if (row.latest_move) F.latest = { step: row.step, text: row.latest_move };
+    const c = await api("rpc/nl_claim", { p_field: row.id, p_runner: net.runner, p_handle: handle });
+    if (c && c.ok) { F.shared.role = "runner"; F.shared.holder = handle; log(F.id, `joined "${row.name}" at step ${commas(row.step)} and took the run`, "ok"); }
+    else { F.shared.holder = c && c.holder; log(F.id, `watching "${row.name}" while ${F.shared.holder} runs it`, ""); }
+    sharedUI(); renderFields(); renderBoard(); updateHud();
+  } catch (e) { $("myRun").textContent = `Could not join: ${e.message}`; }
+  net.busy = false;
+}
+async function checkpoint(final) {
+  const sh = F.shared; if (!sh || sh.role !== "runner" || sh.saving) return;
+  sh.saving = true;
+  try {
+    const stepAt = F.step, added = stepAt - sh.ckStep;
+    const ok =await api("rpc/nl_checkpoint", { p_field: sh.fieldId, p_runner: net.runner, p_steps_added: added, p_state: await packState(),
+      p_image: trailImage(IMG_SIZE, 0.88), p_thumb: trailImage(160, 0.75), p_move: `step ${commas(F.latest.step)} · ${F.latest.text}`.slice(0, 200) });
+    if (ok) { sh.ckStep = stepAt; sh.ckAt = Date.now(); if (!final) renderBoard(); }
+    else { sh.role = "watcher"; sh.holder = ""; log(F.id, "lost the run (the lease ran out); take over to continue", "echo"); sharedUI(); }
+  } catch (e) { log(F.id, `save failed: ${e.message}`, "echo"); sh.ckAt = Date.now() - CHECKPOINT_MS + 10000; }
+  sh.saving = false;
+}
+async function leaveField() {
+  const sh = F.shared; if (!sh) return;
+  if (sh.role === "runner") { await checkpoint(true); try { await api("rpc/nl_release", { p_field: sh.fieldId, p_runner: net.runner }); } catch (e) {} }
+  log(F.id, `left "${sh.name}"`, "");
+  F.shared = null; sharedUI();
+  const saved = await idb.get("solo");
+  if (saved) { try { applyState(await unpackState(saved.state)); await loadTrail(saved.image); log(F.id, `back on your solo field at step ${commas(F.step)}`, ""); } catch (e) { newField(); } }
+  else newField();
+  renderFields(); renderBoard(); updateHud();
+}
+async function watchTick() {
+  const sh = F.shared; if (!sh || sh.role !== "watcher") return;
+  try {
+    const rows = await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=step,holder_handle,lease_until,latest_move,updated_at`);
+    const row = rows && rows[0]; if (!row) return;
+    sh.holder = leaseFree(row) ? "" : row.holder_handle;
+    if (row.updated_at !== sh.seen) {
+      sh.seen = row.updated_at;
+      const img = await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=image`);
+      if (img && img[0]) await loadTrail(img[0].image);
+      F.step = row.step; if (row.latest_move) F.latest = { step: row.step, text: row.latest_move.replace(/^step [\d,]+ · /, "") };
+    }
+    sharedUI(); updateHud();
+  } catch (e) {}
+}
+setInterval(() => {
+  if (!F) return;
+  if (F.shared && F.shared.role === "runner" && Date.now() - F.shared.ckAt > CHECKPOINT_MS) checkpoint(false);
+  if (!F.shared) autosave();
+}, 5000);
+setInterval(watchTick, 15000);
+setInterval(() => { if (!F || !F.shared) netCheck(); else renderFields(); }, 30000);
+setInterval(() => { if (F && F.shared && net.online) netCheck(); }, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "hidden" || !F) return;
+  if (F.shared && F.shared.role === "runner") { checkpoint(true).then(() => api("rpc/nl_release", { p_field: F.shared.fieldId, p_runner: net.runner }).catch(() => {})); F.shared.role = "watcher"; F.shared.holder = ""; sharedUI(); }
+  else if (!F.shared) autosave();
+});
 
 // ---------- panel ----------
 function setState(text, cls) { const p = $("dState"); p.textContent = text; p.className = "pill" + (cls ? " " + cls : ""); }
@@ -705,14 +1055,14 @@ function archiveCounts() {
 function renderArchive() { $("archive").innerHTML = ""; for (const e of archive) addThumb(e, true); archiveCounts(); }
 function openViewer(e) {
   $("viewImg").src = e.view || e.img;
-  $("viewCap").textContent = `${e.id} · ${e.shape}${e.recipe ? " · " + e.recipe : ""} · ${e.cov}% filled · ${fmt(e.ref)} refusals · seed ${e.seed}`;
+  $("viewCap").textContent = `${e.id} · ${e.shape}${e.recipe ? " · " + e.recipe : ""}${e.steps ? " · " + commas(e.steps) + " steps" : ""} · ${fmt(e.ref)} refusals · seed ${e.seed}`;
   $("viewer").hidden = false; $("viewClose").focus();
 }
 function closeViewer() { $("viewer").hidden = true; }
 
 function save() {
   const data = { count: designCount, rejected: rejectedCount,
-    entries: archive.map(e => ({ id: e.id, shape: e.shape, seed: e.seed, cov: e.cov, ref: e.ref, combo: e.combo, recipe: e.recipe, fp: encodeFp(e.fp), img: e.img })) };
+    entries: archive.map(e => ({ id: e.id, shape: e.shape, seed: e.seed, cov: e.cov, ref: e.ref, steps: e.steps, combo: e.combo, recipe: e.recipe, fp: encodeFp(e.fp), img: e.img })) };
   for (let drop = 0; drop < 40; drop++) {
     try { localStorage.setItem(STORE, JSON.stringify(data)); return; }
     catch (err) { const old = data.entries.find(x => x.img); if (!old) return; old.img = ""; }
@@ -755,45 +1105,56 @@ window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; frameNo++;
-  if (running) {
+  if (running && F && !isWatching()) {
     if (phase === "draw") {
       acc += dt * 60 * speed;
       const n = Math.min(400, Math.floor(acc)); acc -= n;
       for (let i = 0; i < n; i++) simStep();
+      F.time += dt; if (F.shared) F.shared.myTime += dt;
       flushTrails();
+      afterglow(n);
       liveChecks();
     } else {
       fadeFrames++;
       tctx.globalCompositeOperation = "destination-out"; tctx.fillStyle = "rgba(0,0,0,0.09)"; tctx.fillRect(0, 0, W, W);
       tctx.globalCompositeOperation = "source-over";
-      if (fadeFrames > 50) newDesign();
+      if (fadeFrames > 50) newField();
     }
   }
-  drawHeads();
-  if (frameNo % 6 === 0) { updateMemMap(); updateHud(); }
+  if (F) {
+    drawHeads();
+    if (frameNo % 6 === 0) { updateMemMap(); updateHud(); }
+    if (frameNo % 60 === 0 && F.shared) sharedUI();
+  }
   requestAnimationFrame(frame);
 }
 
 // ---------- controls ----------
 function setRunning(v) { running = v; $("bPlay").textContent = v ? "Pause" : "Play"; }
 function setOverlay(v) { overlay = v; $("bMem").setAttribute("aria-pressed", String(v)); }
-function setStrict(v) { strict = v; $("cRule").checked = v; log(design.id, v ? "no-repeat rule on" : "no-repeat rule off: plain billiards", v ? "ok" : "echo"); }
+function setStrict(v) { strict = v; $("cRule").checked = v; log(F.id, v ? "no-repeat rule on" : "no-repeat rule off: plain billiards", v ? "ok" : "echo"); }
 $("bPlay").addEventListener("click", () => setRunning(!running));
-$("bNew").addEventListener("click", () => endDesign("ended by hand"));
+$("bNew").addEventListener("click", () => skipField("skipped by hand"));
 $("bMem").addEventListener("click", () => setOverlay(!overlay));
 $("cRule").addEventListener("change", e => setStrict(e.target.checked));
 $("rSpeed").addEventListener("input", e => { speed = SPEEDS[+e.target.value]; $("oSpeed").textContent = speed + "×"; });
 $("rCount").addEventListener("input", e => { nextCount = +e.target.value; $("oCount").textContent = nextCount; });
-$("rGoal").addEventListener("input", e => { goal = +e.target.value / 100; $("oGoal").textContent = e.target.value + "%"; });
-function fillSelect(id, list, set) {
-  const s = $(id);
-  s.innerHTML = `<option value="">Auto (least used)</option>`;
-  for (const x of list) { const o = document.createElement("option"); o.value = x.key; o.textContent = x.note ? `${x.name}: ${x.note}` : x.name; s.append(o); }
+function fillSelect(id, list, set, auto, label) {
+  const s = $(id); s.innerHTML = "";
+  if (auto) s.innerHTML = `<option value="">Auto (least used)</option>`;
+  for (const x of list) { const o = document.createElement("option"); o.value = x.key; o.textContent = label(x); s.append(o); }
   s.addEventListener("change", () => set(s.value));
 }
-fillSelect("sPal", PALETTES, v => { lockPal = v; });
-fillSelect("sBlend", BLENDS, v => { lockBlend = v; });
-fillSelect("sRule", RULES, v => { lockRule = v; });
+fillSelect("sPal", PALETTES, v => { lockPal = v; }, true, x => x.name);
+fillSelect("sBlend", BLENDS, v => { lockBlend = v; }, true, x => `${x.name}: ${x.note}`);
+fillSelect("sRule", RULES, v => { lockRule = v; }, true, x => `${x.name}: ${x.note}`);
+fillSelect("sGlow", GLOWS, v => { glow = GLOWS.find(g => g.key === v); }, false, x => x.name);
+$("sGlow").value = glow.key;
+$("handle").value = net.handle;
+$("fieldName").addEventListener("input", () => { $("fieldName").dataset.auto = "0"; });
+$("bShare").addEventListener("click", shareField);
+$("bLeave").addEventListener("click", leaveField);
+$("bTake").addEventListener("click", () => F.shared && joinField(F.shared.fieldId));
 $("viewClose").addEventListener("click", closeViewer);
 let eraseArmed = 0;
 $("bErase").addEventListener("click", () => {
@@ -801,28 +1162,43 @@ $("bErase").addEventListener("click", () => {
   if (!eraseArmed) { b.textContent = "Click again to erase"; eraseArmed = setTimeout(() => { eraseArmed = 0; b.textContent = "Erase archive"; }, 3000); return; }
   clearTimeout(eraseArmed); eraseArmed = 0; b.textContent = "Erase archive";
   archive = []; rejectedCount = 0; renderArchive(); save(); echo = { v: 0, id: null };
-  log(design.id, "archive erased", "echo");
+  log(F.id, "archive erased", "echo");
 });
 document.addEventListener("keydown", e => {
-  if (e.target.closest && e.target.closest("input,button") && (e.key === " " || e.key === "Enter")) return;
+  if (e.target.closest && e.target.closest("input,button,select,textarea")) { if (e.key === " " || e.key === "Enter" || e.target.matches("input[type=text]")) return; }
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); setRunning(!running); }
-  else if (k === "n") endDesign("ended by hand");
+  else if (k === "s" || k === "n") skipField("skipped by hand");
   else if (k === "m") setOverlay(!overlay);
   else if (k === "r") setStrict(!strict);
   else if (k === "escape") closeViewer();
 });
 
 // ---------- boot ----------
-load();
-renderArchive();
-resize();
-newDesign();
-for (let i = 0; i < 900; i++) { simStep(); if (i % 30 === 29) flushTrails(); }
-flushTrails();
-updateMemMap(); updateHud();
-if (matchMedia("(prefers-reduced-motion: reduce)").matches) setRunning(false);
-window.__nullLight = { stats: () => ({ id: design.id, shape: table.name, recipe: `${design.pal.name} / ${design.blend.name} / ${design.rule.name}`, dyes: design.dyes, swaps: design.swaps,cov: visited / reachable, refusals: design.refusals, forced: design.forced, echo, archive: archive.length, rejected: rejectedCount, phase }), setSpeed: v => { speed = v; } };
-requestAnimationFrame(frame);
+(async () => {
+  load();
+  renderArchive();
+  resize();
+  let resumed = false;
+  const saved = await idb.get("solo");
+  if (saved && saved.state) {
+    try { applyState(await unpackState(saved.state)); await loadTrail(saved.image); resumed = true; soloSavedStep = F.step; log(F.id, `resumed at step ${commas(F.step)}`, "ok"); }
+    catch (e) { resumed = false; }
+  }
+  if (!resumed) {
+    newField();
+    for (let i = 0; i < 900; i++) { simStep(); if (i % 30 === 29) flushTrails(); }
+    flushTrails();
+  }
+  updateMemMap(); updateHud(); sharedUI();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) setRunning(false);
+  window.__nullLight = {
+    stats: () => ({ id: F.id, step: F.step, shape: table.name, recipe: `${F.pal.name} / ${F.blend.name} / ${F.rule.name}`, colours: F.colors.length, depth: F.marks / reachable,
+      layerOpens: F.layerOpens, maxLayer: F.maxLayer, refusals: F.refusals, forced: F.forced, recentForced: ringFill ? ringSum / ringFill : 0, latest: F.latest, phase, archive: archive.length }),
+    setSpeed: v => { speed = v; }, autosave, packState, unpackState, applyState, checkpoint: () => checkpoint(false),
+  };
+  requestAnimationFrame(frame);
+  netCheck();
+})();
 })();
 </script>
