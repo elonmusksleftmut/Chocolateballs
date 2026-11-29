@@ -1,0 +1,695 @@
+<title>Null Light</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syncopate:wght@700&family=JetBrains+Mono:wght@400;600&family=Inter+Tight:wght@400;500;600&display=swap">
+<style>
+/* Layout: a square light table on the left, a narrow instrument panel on the right; they stack on phones.
+   Deliberately single-theme: this is light drawn on a void, so it stays dark in both host themes. */
+:root{
+  color-scheme:dark;
+  --void:#05060a;
+  --panel:#0a0c13;
+  --rule:#1b1f2d;
+  --ink:#e3e5ef;
+  --dim:#7d8399;
+  --glow:#f5f1e6;
+  --echo:#ff8a74;
+  --ok:#8fdcb9;
+  --display:"Syncopate","Arial Black",system-ui,sans-serif;
+  --body:"Inter Tight",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--void);color:var(--ink);font:14px/1.5 var(--body);overflow:hidden}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 352px;height:100%}
+
+.stage{position:relative;min-width:0;min-height:0;display:grid;place-items:center;
+  padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
+.table{position:relative;width:560px;height:560px;max-width:100%}
+.table canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.corner{position:absolute;font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);pointer-events:none}
+.corner.tl{left:0;top:-14px}.corner.tr{right:0;top:-14px}
+
+.viewer{position:absolute;inset:0;background:var(--void);display:flex;flex-direction:column;gap:10px;z-index:3}
+.viewer img{width:100%;flex:1;min-height:0;object-fit:contain;max-width:100%}
+.viewer .vbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.viewer p{margin:0;font:12px/1.4 var(--mono);color:var(--ink)}
+
+.panel{background:var(--panel);border-left:1px solid var(--rule);overflow-y:auto;min-width:0;
+  display:flex;flex-direction:column;gap:26px;
+  padding-block:26px;padding-left:22px;padding-right:max(22px,env(safe-area-inset-right,0px))}
+
+h1{font:700 30px/1.02 var(--display);letter-spacing:.06em;margin:0;text-transform:uppercase;color:var(--glow);
+  text-shadow:0 0 18px rgba(245,241,230,.25)}
+.lede{margin:12px 0 0;color:var(--dim);max-width:62ch;text-wrap:pretty}
+h2{font:600 10.5px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin:0 0 12px;
+  display:flex;justify-content:space-between;gap:8px}
+h2 span{color:var(--ink)}
+
+.now .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.id{font:700 22px/1 var(--display);letter-spacing:.08em;color:var(--glow)}
+.pill{font:600 10px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;padding:6px 9px;border:1px solid currentColor;border-radius:999px;color:var(--glow);white-space:nowrap}
+.pill.echo{color:var(--echo)}
+.pill.ok{color:var(--ok)}
+.pill.bad{color:var(--void);background:var(--echo);border-color:var(--echo)}
+.shape{margin-top:10px;font-weight:600;font-size:15px}
+.meta{color:var(--dim);font:12px/1.4 var(--mono);margin-top:2px}
+
+.bar{position:relative;height:6px;background:var(--rule);margin:16px 0 4px;border-radius:1px}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--glow);box-shadow:0 0 10px rgba(245,241,230,.5);width:0}
+.bar b{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--echo)}
+.barlab{display:flex;justify-content:space-between;font:11px/1.3 var(--mono);color:var(--dim)}
+
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;margin:16px 0 0}
+.stats div{min-width:0}
+.stats dt{font:600 10px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.stats dd{margin:4px 0 0;font:600 18px/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
+.stats dd small{font-size:11px;color:var(--dim);font-weight:400}
+.stats dd.hot{color:var(--echo)}
+
+.mem canvas{width:100%;max-width:300px;aspect-ratio:1;image-rendering:pixelated;display:block;border:1px solid var(--rule);background:var(--void)}
+.cap{color:var(--dim);font-size:12.5px;margin:10px 0 0;max-width:62ch}
+
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);background:transparent;
+  border:1px solid var(--rule);border-radius:2px;padding:9px 12px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button[aria-pressed="true"]{background:var(--glow);color:var(--void);border-color:var(--glow)}
+button.warn{color:var(--echo)}
+:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+
+.ctl{display:grid;gap:12px;margin-top:14px}
+.ctl label{display:grid;grid-template-columns:110px minmax(0,1fr) 56px;align-items:center;gap:10px;font-size:13px}
+.ctl output{font:12px/1 var(--mono);color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.ctl input[type=range]{width:100%;accent-color:var(--glow)}
+.toggle{display:flex !important;grid-template-columns:none !important;gap:10px}
+.toggle input{accent-color:var(--glow);width:16px;height:16px;margin:0}
+.keys{font:11px/1.6 var(--mono);color:var(--dim);margin:12px 0 0}
+kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px;padding:0 4px}
+
+.log{list-style:none;margin:0;padding:0;display:grid;gap:6px;font:12px/1.4 var(--mono)}
+.log li{color:var(--dim);display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px}
+.log li b{font-weight:600;color:var(--ink)}
+.log li.echo span{color:var(--echo)}
+.log li.ok span{color:var(--ok)}
+
+.archive{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.archive button{padding:0;border:1px solid var(--rule);display:flex;flex-direction:column;text-transform:none;letter-spacing:0;background:var(--void)}
+.archive img{width:100%;aspect-ratio:1;display:block;max-width:100%}
+.archive span{display:block;padding:5px 6px;font:10.5px/1.2 var(--mono);color:var(--dim);text-align:left;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.archive span b{color:var(--ink);font-weight:600}
+.empty{color:var(--dim);font-size:12.5px;margin:0}
+
+@media (max-width:860px){
+  body{overflow:auto}
+  .app{display:block;height:auto}
+  .stage{padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 18px}
+  .panel{border-left:0;border-top:1px solid var(--rule);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+}
+</style>
+
+<div class="app">
+  <main class="stage" id="stage">
+    <div class="table" id="table">
+      <span class="corner tl" id="cornerL">N-001</span>
+      <span class="corner tr" id="cornerR">phase memory 128 × 128 × 12</span>
+      <canvas id="rim"></canvas>
+      <canvas id="trail"></canvas>
+      <canvas id="heads"></canvas>
+      <div class="viewer" id="viewer" hidden>
+        <img id="viewImg" alt="Archived design">
+        <div class="vbar"><p id="viewCap"></p><button id="viewClose" type="button">Back to live</button></div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="panel">
+    <header>
+      <h1>Null<br>Light</h1>
+      <p class="lede">A billiard table that remembers every line it draws. Light particles bounce freely until their next move would retrace a stored path; then they must turn. Every finished design is checked against the archive, and one that echoes an older design is rejected.</p>
+    </header>
+
+    <section class="now" aria-live="polite">
+      <div class="row"><span class="id" id="dId">N-001</span><span class="pill" id="dState">Drawing</span></div>
+      <div class="shape" id="dShape">Circle</div>
+      <div class="meta" id="dMeta">seed</div>
+      <div class="bar"><i id="covBar"></i><b id="covMark"></b></div>
+      <div class="barlab"><span id="covTxt">0% of phase space</span><span id="covGoal">goal 35%</span></div>
+      <dl class="stats">
+        <div><dt>Refusals</dt><dd id="sRef">0</dd></div>
+        <div><dt>Forced passes</dt><dd id="sForced">0</dd></div>
+        <div><dt>Bounces</dt><dd id="sBounce">0</dd></div>
+        <div><dt>Echo</dt><dd id="sEcho">none</dd></div>
+      </dl>
+    </section>
+
+    <section class="mem">
+      <h2>Phase memory <span id="memPct">0 / 0</span></h2>
+      <canvas id="memmap" width="128" height="128"></canvas>
+      <p class="cap">Each cell holds 12 headings. A particle may enter a cell only on a heading that cell has never seen; otherwise it turns to the nearest unused one. Brighter cells have fewer headings left. White cells are spent.</p>
+    </section>
+
+    <section>
+      <h2>Controls</h2>
+      <div class="btns">
+        <button id="bPlay" type="button">Pause</button>
+        <button id="bNew" type="button">New design</button>
+        <button id="bMem" type="button" aria-pressed="false">Memory overlay</button>
+      </div>
+      <div class="ctl">
+        <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rule</label>
+        <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="6" step="1" value="3"><output id="oSpeed">4×</output></label>
+        <label for="rCount">Particles <input type="range" id="rCount" min="1" max="24" step="1" value="7"><output id="oCount">7</output></label>
+        <label for="rGoal">Fill goal <input type="range" id="rGoal" min="10" max="70" step="5" value="35"><output id="oGoal">35%</output></label>
+      </div>
+      <p class="keys"><kbd>Space</kbd> pause · <kbd>N</kbd> new design · <kbd>M</kbd> memory · <kbd>R</kbd> rule. Particle count applies to the next design.</p>
+    </section>
+
+    <section>
+      <h2>Events</h2>
+      <ol class="log" id="log"></ol>
+    </section>
+
+    <section>
+      <h2>Archive <span id="arcCount">0</span></h2>
+      <div class="archive" id="archive"></div>
+      <p class="empty" id="arcEmpty">Finished designs land here. Tap one to view it full size. The archive stays in this browser, so new designs must differ from everything you have seen here before.</p>
+      <div class="btns" style="margin-top:12px"><button id="bErase" type="button" class="warn">Erase archive</button></div>
+    </section>
+  </aside>
+</div>
+
+<script>
+(() => {
+"use strict";
+// ---------- constants ----------
+const G = 128;            // memory grid cells per side
+const D = 12;             // undirected heading bins (15° each)
+const BINW = Math.PI / D;
+const WB = 96;            // wall position bins for bounce memory
+const MB = 12, MD = 6;    // fingerprint: 12x12 macro cells x 6 heading bins
+const PR = 0.0035;        // particle radius (world units, table spans 0..1)
+const BALL = 0.009;       // collision radius between particles
+const V = 0.16;           // particle speed, world units per second
+const DT = 1 / 60;        // one sub-step
+const ECHO_LIMIT = 0.4;   // correlation above this counts as a repeat design
+const SPEEDS = [0.5, 1, 2, 4, 8, 12, 16];
+const STORE = "nullLight.v1";
+
+const $ = id => document.getElementById(id);
+const trail = $("trail"), rim = $("rim"), heads = $("heads"), memc = $("memmap");
+const tctx = trail.getContext("2d"), rctx = rim.getContext("2d"), hctx = heads.getContext("2d"), mctx = memc.getContext("2d");
+const mimg = mctx.createImageData(G, G);
+
+// ---------- state ----------
+const states = new Uint8Array(G * G * D);
+const cellUsed = new Uint8Array(G * G);
+const inside = new Uint8Array(G * G);
+const wallMem = new Uint8Array(WB * D);
+const forcedRing = new Uint8Array(400);
+let ringPos = 0, ringSum = 0, ringFill = 0;
+let reachable = 1, visited = 0;
+let S = 0, W = 0, dpr = 1;
+let table = null, parts = [], kinks = [], rng = Math.random, design = null;
+let archive = [], designCount = 0, rejectedCount = 0, lastShape = "";
+let running = true, strict = true, overlay = false;
+let speed = 4, nextCount = 7, goal = 0.35;
+let phase = "draw", fadeFrames = 0, frameNo = 0, acc = 0;
+let echo = { v: 0, id: null }, lastJolt = -99;
+
+// ---------- utils ----------
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hsl2rgb(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
+const box = (x, y, hx, hy) => { const qx = Math.abs(x) - hx, qy = Math.abs(y) - hy; return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0); };
+const pad = n => String(n).padStart(3, "0");
+const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
+function orientBin(vx, vy) { let a = Math.atan2(vy, vx); if (a < 0) a += Math.PI; const b = Math.floor(a / BINW); return b >= D ? D - 1 : b; }
+function cellOf(x, y) { let cx = Math.floor(x * G), cy = Math.floor(y * G); cx = cx < 0 ? 0 : cx >= G ? G - 1 : cx; cy = cy < 0 ? 0 : cy >= G ? G - 1 : cy; return cy * G + cx; }
+
+// ---------- tables (signed distance: negative inside the playing area) ----------
+const SHAPES = [
+  { key: "circle", make: r => { const R = 0.465; return { name: "Circle", note: "integrable, orbits keep their angle", f: (x, y) => Math.hypot(x, y) - R }; } },
+  { key: "stadium", make: r => { const rad = 0.2 + r() * 0.1, a = 0.465 - rad; return { name: "Bunimovich stadium", note: "fully chaotic", f: (x, y) => Math.hypot(Math.max(Math.abs(x) - a, 0), y) - rad }; } },
+  { key: "sinai", make: r => { const h = 0.415, rc = 0.07 + r() * 0.11; return { name: "Sinai billiard", note: "dispersing scatterer", f: (x, y) => Math.max(box(x, y, h, h), rc - Math.hypot(x, y)) }; } },
+  { key: "mushroom", make: r => { const R = 0.44, cy = 0.04 + r() * 0.06, w = 0.05 + r() * 0.1, sh = (0.46 - cy) / 2; return { name: "Mushroom", note: "mixed phase space", f: (x, y) => Math.min(Math.max(Math.hypot(x, y - cy) - R, y - cy), box(x, y - (cy + sh - 0.05), w, sh + 0.05)) }; } },
+  { key: "polygon", make: r => { const n = 3 + Math.floor(r() * 6), R = 0.47, an = 2 * Math.PI / n, ri = R * Math.cos(Math.PI / n); const names = { 3: "Triangle", 4: "Square", 5: "Pentagon", 6: "Hexagon", 7: "Heptagon", 8: "Octagon" }; return { name: names[n], note: "polygonal, pseudo-integrable", f: (x, y) => { const a = Math.atan2(y, x); return Math.cos(Math.floor(0.5 + a / an) * an - a) * Math.hypot(x, y) - ri; } }; } },
+  { key: "ellipse", make: r => { const a = 0.465, b = 0.24 + r() * 0.18; return { name: "Ellipse", note: "integrable, caustics", f: (x, y) => (Math.hypot(x / a, y / b) - 1) * Math.min(a, b) }; } },
+  { key: "peanut", make: r => { const s = 0.13 + r() * 0.09, rr = 0.465 - s; return { name: "Peanut", note: "concave neck", f: (x, y) => Math.min(Math.hypot(x - s, y) - rr, Math.hypot(x + s, y) - rr) }; } },
+];
+
+function makeTable(r) {
+  let pick; do { pick = SHAPES[Math.floor(r() * SHAPES.length)]; } while (pick.key === lastShape);
+  const t = pick.make(r);
+  const th = r() * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
+  const base = (x, y) => t.f(c * x + s * y, -s * x + c * y);
+  const pegs = [];
+  const want = pick.key === "sinai" ? 0 : Math.floor(r() * 3.3);
+  for (let tries = 0; pegs.length < want && tries < 200; tries++) {
+    const px = (r() - 0.5) * 0.8, py = (r() - 0.5) * 0.8, pr = 0.022 + r() * 0.045;
+    if (base(px, py) > -(pr + 0.08)) continue;
+    if (pegs.some(p => Math.hypot(p[0] - px, p[1] - py) < p[2] + pr + 0.08)) continue;
+    pegs.push([px, py, pr]);
+  }
+  const f = pegs.length ? (x, y) => { let d = base(x, y); for (const p of pegs) d = Math.max(d, p[2] - Math.hypot(x - p[0], y - p[1])); return d; } : base;
+  return { key: pick.key, name: t.name, note: t.note, pegs: pegs.length, sdf: (x, y) => f(x - 0.5, y - 0.5) };
+}
+function normal(x, y) {
+  const h = 1e-4;
+  const nx = table.sdf(x + h, y) - table.sdf(x - h, y), ny = table.sdf(x, y + h) - table.sdf(x, y - h);
+  const l = Math.hypot(nx, ny) || 1; return [nx / l, ny / l];
+}
+
+// ---------- design lifecycle ----------
+function newDesign() {
+  designCount++;
+  const seed = (Math.random() * 4294967296) >>> 0;
+  rng = mulberry32(seed);
+  table = makeTable(rng);
+  lastShape = table.key;
+  states.fill(0); cellUsed.fill(0); wallMem.fill(0); forcedRing.fill(0);
+  ringPos = ringSum = ringFill = 0; visited = 0;
+  let n = 0;
+  for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) {
+    const i = cy * G + cx, v = table.sdf((cx + 0.5) / G, (cy + 0.5) / G) < -PR ? 1 : 0;
+    inside[i] = v; n += v;
+  }
+  reachable = n * D;
+  const hueBase = (designCount * 137.508) % 360;
+  design = { id: "N-" + pad(designCount), seed: seed.toString(16).padStart(8, "0"), hueBase,
+    rampMid: hsl2rgb(hueBase, 0.75, 0.5), refusals: 0, forced: 0, bounces: 0, uniqueBounces: 0, t: 0, jolts: 0 };
+  parts = [];
+  const count = nextCount;
+  for (let i = 0; i < count; i++) {
+    let x, y, ok = false;
+    for (let k = 0; k < 500 && !ok; k++) {
+      x = 0.05 + rng() * 0.9; y = 0.05 + rng() * 0.9;
+      ok = table.sdf(x, y) < -0.04 && parts.every(p => Math.hypot(p.x - x, p.y - y) > 3 * BALL);
+    }
+    const a = rng() * Math.PI * 2;
+    const h = hueBase + (count > 1 ? (i / (count - 1) - 0.5) * 150 : 0);
+    parts.push({ x, y, vx: Math.cos(a) * V, vy: Math.sin(a) * V, spin: rng() < 0.5 ? 1 : -1, cell: -1,
+      h, stroke: `hsla(${h.toFixed(1)},95%,64%,0.38)`, pts: [x * W, y * W] });
+  }
+  kinks = []; echo = { v: 0, id: null }; lastJolt = -99;
+  tctx.clearRect(0, 0, W, W);
+  renderRim();
+  phase = "draw";
+  setState("Drawing", "");
+  $("dId").textContent = design.id; $("cornerL").textContent = design.id;
+  $("dShape").textContent = table.name + (table.pegs ? ` · ${table.pegs} peg${table.pegs > 1 ? "s" : ""}` : "") + ` · ${count} particle${count > 1 ? "s" : ""}`;
+  $("dMeta").textContent = `seed ${design.seed} · ${table.note}`;
+  log(design.id, `started on ${/^[aeiou]/i.test(table.name) ? "an" : "a"} ${table.name.toLowerCase()}`, "");
+}
+
+function endDesign(reason) {
+  if (phase !== "draw") return;
+  const cov = visited / reachable;
+  phase = "fade"; fadeFrames = 0;
+  if (cov < 0.04) { setState("Skipped", "echo"); log(design.id, "skipped before it had a shape", "echo"); return; }
+  const fp = fingerprint();
+  const near = nearest(fp);
+  if (near.v > ECHO_LIMIT) {
+    rejectedCount++;
+    setState("Rejected", "bad");
+    log(design.id, `rejected: ${Math.round(near.v * 100)}% echo of ${near.id}`, "echo");
+  } else {
+    const entry = { id: design.id, shape: table.name, seed: design.seed, cov: Math.round(cov * 100), ref: design.refusals, fp,
+      img: snapshot(240, 0.8), view: snapshot(Math.min(W, 900), 0.9) };
+    archive.push(entry);
+    addThumb(entry, true);
+    setState("Archived", "ok");
+    log(design.id, `archived · ${reason}` + (near.id ? ` · nearest ${near.id} at ${Math.round(Math.max(0, near.v) * 100)}%` : ""), "ok");
+  }
+  save();
+}
+
+function snapshot(size, q) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d");
+  x.fillStyle = "#05060a"; x.fillRect(0, 0, size, size);
+  x.drawImage(rim, 0, 0, size, size);
+  x.drawImage(trail, 0, 0, size, size);
+  return c.toDataURL("image/jpeg", q);
+}
+
+// ---------- memory rules ----------
+function pushForced(v) {
+  ringSum += v - forcedRing[ringPos]; forcedRing[ringPos] = v;
+  ringPos = (ringPos + 1) % forcedRing.length; if (ringFill < forcedRing.length) ringFill++;
+}
+function mark(c, b) { const k = c * D + b; if (!states[k]) { states[k] = 1; cellUsed[c]++; visited++; } }
+
+// called when a particle is about to cross into a new cell
+function enterCell(P, c) {
+  let b = orientBin(P.vx, P.vy);
+  if (strict && states[c * D + b]) {
+    let done = false;
+    for (let k = 1; k <= D / 2 && !done; k++) {
+      for (let side = 0; side < 2 && !done; side++) {
+        const s = side === 0 ? P.spin : -P.spin;
+        const a = s * (k * BINW + (rng() - 0.5) * BINW * 0.5);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rx = P.vx * ca - P.vy * sa, ry = P.vx * sa + P.vy * ca;
+        const tx = P.x + rx * DT, ty = P.y + ry * DT;
+        if (table.sdf(tx, ty) > -PR) continue;
+        const c2 = cellOf(tx, ty), b2 = orientBin(rx, ry);
+        if (states[c2 * D + b2]) continue;
+        P.vx = rx; P.vy = ry; c = c2; b = b2; done = true;
+      }
+    }
+    if (done) { design.refusals++; kinks.push(P.x * W, P.y * W); pushForced(0); }
+    else { design.forced++; pushForced(1); }
+  } else pushForced(0);
+  mark(c, b);
+  P.cell = c;
+}
+
+function bounce(P) {
+  let d = table.sdf(P.x, P.y);
+  for (let it = 0; it < 4 && d > -PR; it++) {
+    const [nx, ny] = normal(P.x, P.y), m = d + PR + 1e-5;
+    P.x -= nx * m; P.y -= ny * m; d = table.sdf(P.x, P.y);
+  }
+  const [nx, ny] = normal(P.x, P.y);
+  const vn = P.vx * nx + P.vy * ny;
+  if (vn <= 0) return;
+  P.vx -= 2 * vn * nx; P.vy -= 2 * vn * ny;
+  design.bounces++;
+  const wb = Math.floor((Math.atan2(P.y - 0.5, P.x - 0.5) + Math.PI) / (2 * Math.PI) * WB) % WB;
+  let b = orientBin(P.vx, P.vy);
+  if (strict && wallMem[wb * D + b]) {
+    // this exact bounce happened before: pick the nearest unused outgoing heading that still points inward
+    for (let k = 1; k <= D / 2; k++) {
+      let hit = false;
+      for (const s of [P.spin, -P.spin]) {
+        const a = s * k * BINW, ca = Math.cos(a), sa = Math.sin(a);
+        const rx = P.vx * ca - P.vy * sa, ry = P.vx * sa + P.vy * ca;
+        if (rx * nx + ry * ny > -0.2 * V) continue;
+        const b2 = orientBin(rx, ry);
+        if (wallMem[wb * D + b2]) continue;
+        P.vx = rx; P.vy = ry; b = b2; hit = true; break;
+      }
+      if (hit) break;
+    }
+  }
+  if (!wallMem[wb * D + b]) { wallMem[wb * D + b] = 1; design.uniqueBounces++; }
+}
+
+function collideBalls() {
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+    const A = parts[i], B = parts[j];
+    const dx = B.x - A.x, dy = B.y - A.y, d2 = dx * dx + dy * dy, min = 2 * BALL;
+    if (d2 >= min * min || d2 === 0) continue;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+    const u = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny;
+    if (u > 0) { A.vx -= u * nx; A.vy -= u * ny; B.vx += u * nx; B.vy += u * ny; }
+    const push = (min - d) / 2;
+    A.x -= nx * push; A.y -= ny * push; B.x += nx * push; B.y += ny * push;
+    for (const P of [A, B]) { const s = Math.hypot(P.vx, P.vy) || 1; P.vx *= V / s; P.vy *= V / s; }
+  }
+}
+
+function simStep() {
+  for (const P of parts) {
+    let nx = P.x + P.vx * DT, ny = P.y + P.vy * DT;
+    const c = cellOf(nx, ny);
+    if (c !== P.cell && inside[c]) { enterCell(P, c); nx = P.x + P.vx * DT; ny = P.y + P.vy * DT; }
+    P.x = nx; P.y = ny;
+    if (table.sdf(P.x, P.y) > -PR) bounce(P);
+    P.pts.push(P.x * W, P.y * W);
+  }
+  if (parts.length > 1) collideBalls();
+  design.t += DT;
+}
+
+// ---------- fingerprints and echo ----------
+function fingerprint() {
+  const cnt = new Float32Array(MB * MB * MD), cap = new Float32Array(MB * MB);
+  for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) {
+    const i = cy * G + cx; if (!inside[i]) continue;
+    const m = Math.floor(cy * MB / G) * MB + Math.floor(cx * MB / G);
+    cap[m]++;
+    if (!cellUsed[i]) continue;
+    for (let b = 0; b < D; b++) if (states[i * D + b]) cnt[m * MD + (b >> 1)]++;
+  }
+  const fp = new Float32Array(MB * MB * MD);
+  for (let m = 0; m < MB * MB; m++) for (let o = 0; o < MD; o++)
+    fp[m * MD + o] = cap[m] < 4 ? -1 : Math.round(cnt[m * MD + o] / (cap[m] * 2) * 62) / 62;
+  return fp;
+}
+function correlate(a, b) {
+  let n = 0, sa = 0, sb = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] >= 0 && b[i] >= 0) { n++; sa += a[i]; sb += b[i]; }
+  if (n < 60) return 0;
+  const ma = sa / n, mb = sb / n; let cov = 0, va = 0, vb = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] >= 0 && b[i] >= 0) { const x = a[i] - ma, y = b[i] - mb; cov += x * y; va += x * x; vb += y * y; }
+  return va && vb ? cov / Math.sqrt(va * vb) : 0;
+}
+function nearest(fp) {
+  let best = { v: -1, id: null };
+  for (const e of archive) { const v = correlate(fp, e.fp); if (v > best.v) best = { v, id: e.id }; }
+  return best;
+}
+function encodeFp(fp) { const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; let s = ""; for (const v of fp) s += A[v < 0 ? 63 : Math.round(v * 62)]; return s; }
+function decodeFp(s) { const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const fp = new Float32Array(s.length); for (let i = 0; i < s.length; i++) { const k = A.indexOf(s[i]); fp[i] = k === 63 ? -1 : k / 62; } return fp; }
+
+function liveChecks() {
+  const cov = visited / reachable;
+  if (archive.length && cov > 0.04 && frameNo % 30 === 0) {
+    echo = nearest(fingerprint());
+    if (strict && echo.v > ECHO_LIMIT && cov > 0.06 && design.t - lastJolt > 8) {
+      // the design is drifting toward an archived one: knock every particle onto a fresh heading
+      lastJolt = design.t; design.jolts++;
+      for (const P of parts) {
+        const a = (1 + Math.floor(rng() * (D - 1))) * BINW * (rng() < 0.5 ? 1 : -1), ca = Math.cos(a), sa = Math.sin(a);
+        const vx = P.vx * ca - P.vy * sa; P.vy = P.vx * sa + P.vy * ca; P.vx = vx; P.spin = -P.spin;
+      }
+      setState("Echo jolt", "echo");
+      log(design.id, `${Math.round(echo.v * 100)}% like ${echo.id}, particles jolted`, "echo");
+    } else if (design.t - lastJolt > 3 && $("dState").textContent === "Echo jolt") setState("Drawing", "");
+  }
+  if (cov >= goal) endDesign(`filled ${Math.round(cov * 100)}%`);
+  else if (ringFill === forcedRing.length && ringSum / ringFill > 0.7) endDesign("no unused headings left");
+  else if (design.t > 600) endDesign("time limit");
+}
+
+// ---------- drawing ----------
+function renderRim() {
+  const R = Math.min(W, 900); if (!R || !table) return;
+  const off = document.createElement("canvas"); off.width = off.height = R;
+  const ox = off.getContext("2d"), img = ox.createImageData(R, R), d = img.data;
+  const lw = 1.3 / R;
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    const s = table.sdf((x + 0.5) / R, (y + 0.5) / R), o = (y * R + x) * 4;
+    const edge = Math.max(0, 1 - Math.abs(s) / lw);
+    if (s < 0 || edge > 0) {
+      const fill = s < 0 ? 0.045 : 0;
+      d[o] = 225; d[o + 1] = 228; d[o + 2] = 245;
+      d[o + 3] = Math.round(255 * Math.min(1, fill + edge * 0.55));
+    }
+  }
+  ox.putImageData(img, 0, 0);
+  rctx.clearRect(0, 0, W, W);
+  rctx.imageSmoothingEnabled = true;
+  rctx.drawImage(off, 0, 0, W, W);
+}
+
+function flushTrails() {
+  tctx.globalCompositeOperation = "lighter";
+  tctx.lineWidth = 1.05 * dpr; tctx.lineJoin = "round"; tctx.lineCap = "round";
+  for (const P of parts) {
+    const p = P.pts; if (p.length < 4) continue;
+    tctx.strokeStyle = P.stroke; tctx.beginPath(); tctx.moveTo(p[0], p[1]);
+    for (let i = 2; i < p.length; i += 2) tctx.lineTo(p[i], p[i + 1]);
+    tctx.stroke();
+    P.pts = [p[p.length - 2], p[p.length - 1]];
+  }
+  if (kinks.length) {
+    tctx.fillStyle = "rgba(255,248,236,0.55)"; const s = 1.6 * dpr;
+    for (let i = 0; i < kinks.length; i += 2) tctx.fillRect(kinks[i] - s / 2, kinks[i + 1] - s / 2, s, s);
+    kinks = [];
+  }
+  tctx.globalCompositeOperation = "source-over";
+}
+
+function drawHeads() {
+  hctx.clearRect(0, 0, W, W);
+  if (overlay) { hctx.save(); hctx.globalAlpha = 0.6; hctx.imageSmoothingEnabled = false; hctx.drawImage(memc, 0, 0, W, W); hctx.restore(); }
+  if (phase !== "draw") return;
+  hctx.globalCompositeOperation = "lighter";
+  const r = 8 * dpr;
+  for (const P of parts) {
+    const x = P.x * W, y = P.y * W, g = hctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(255,255,255,0.95)");
+    g.addColorStop(0.22, `hsla(${P.h},95%,66%,0.75)`);
+    g.addColorStop(1, `hsla(${P.h},95%,60%,0)`);
+    hctx.fillStyle = g; hctx.beginPath(); hctx.arc(x, y, r, 0, Math.PI * 2); hctx.fill();
+  }
+  hctx.globalCompositeOperation = "source-over";
+}
+
+function updateMemMap() {
+  const d = mimg.data, [mr, mg, mb] = design.rampMid;
+  for (let i = 0; i < G * G; i++) {
+    const o = i * 4; d[o + 3] = 255;
+    if (!inside[i]) { d[o] = 5; d[o + 1] = 6; d[o + 2] = 10; continue; }
+    const t = cellUsed[i] / D;
+    if (t === 0) { d[o] = 18; d[o + 1] = 21; d[o + 2] = 33; }
+    else if (t < 0.5) { const u = t / 0.5; d[o] = 18 + (mr - 18) * u; d[o + 1] = 21 + (mg - 21) * u; d[o + 2] = 33 + (mb - 33) * u; }
+    else { const u = (t - 0.5) / 0.5; d[o] = mr + (245 - mr) * u; d[o + 1] = mg + (241 - mg) * u; d[o + 2] = mb + (230 - mb) * u; }
+  }
+  mctx.putImageData(mimg, 0, 0);
+}
+
+function updateHud() {
+  const cov = visited / reachable;
+  $("covBar").style.width = Math.min(100, cov / 0.7 * 100) + "%";
+  $("covMark").style.left = (goal / 0.7 * 100) + "%";
+  $("covTxt").textContent = `${(cov * 100).toFixed(1)}% of phase space`;
+  $("covGoal").textContent = `goal ${Math.round(goal * 100)}%`;
+  $("sRef").textContent = fmt(design.refusals);
+  $("sForced").innerHTML = `${fmt(design.forced)} <small>${ringFill ? Math.round(ringSum / ringFill * 100) : 0}% recent</small>`;
+  $("sBounce").innerHTML = `${fmt(design.uniqueBounces)} <small>unique of ${fmt(design.bounces)}</small>`;
+  const e = $("sEcho");
+  if (!archive.length) e.innerHTML = `none <small>archive empty</small>`;
+  else if (echo.id) e.innerHTML = `${Math.max(0, Math.round(echo.v * 100))}% <small>${echo.id}</small>`;
+  else e.innerHTML = `– <small>measuring</small>`;
+  e.classList.toggle("hot", echo.v > ECHO_LIMIT);
+  $("memPct").textContent = `${fmt(visited)} / ${fmt(reachable)} states`;
+}
+
+// ---------- panel ----------
+function setState(text, cls) { const p = $("dState"); p.textContent = text; p.className = "pill" + (cls ? " " + cls : ""); }
+function log(id, msg, cls) {
+  const li = document.createElement("li"); if (cls) li.className = cls;
+  li.innerHTML = `<b></b><span></span>`; li.firstChild.textContent = id; li.lastChild.textContent = msg;
+  const ol = $("log"); ol.prepend(li); while (ol.children.length > 7) ol.lastChild.remove();
+}
+function addThumb(e, prepend) {
+  const b = document.createElement("button"); b.type = "button";
+  b.setAttribute("aria-label", `View ${e.id}, ${e.shape}`);
+  const img = document.createElement("img"); img.src = e.img; img.alt = ""; img.loading = "lazy";
+  const s = document.createElement("span"); s.innerHTML = `<b></b> `; s.firstChild.textContent = e.id; s.append(e.shape);
+  b.append(img, s);
+  b.addEventListener("click", () => openViewer(e));
+  const box = $("archive"); prepend ? box.prepend(b) : box.append(b);
+  $("arcCount").textContent = `${archive.length} kept · ${rejectedCount} rejected`;
+  $("arcEmpty").hidden = archive.length > 0;
+}
+function renderArchive() { $("archive").innerHTML = ""; for (const e of archive) addThumb(e, true); $("arcCount").textContent = `${archive.length} kept · ${rejectedCount} rejected`; $("arcEmpty").hidden = archive.length > 0; }
+function openViewer(e) {
+  $("viewImg").src = e.view || e.img;
+  $("viewCap").textContent = `${e.id} · ${e.shape} · ${e.cov}% filled · ${fmt(e.ref)} refusals · seed ${e.seed}`;
+  $("viewer").hidden = false; $("viewClose").focus();
+}
+function closeViewer() { $("viewer").hidden = true; }
+
+function save() {
+  const data = { count: designCount, rejected: rejectedCount,
+    entries: archive.map(e => ({ id: e.id, shape: e.shape, seed: e.seed, cov: e.cov, ref: e.ref, fp: encodeFp(e.fp), img: e.img })) };
+  for (let drop = 0; drop < 40; drop++) {
+    try { localStorage.setItem(STORE, JSON.stringify(data)); return; }
+    catch (err) { const old = data.entries.find(x => x.img); if (!old) return; old.img = ""; }
+  }
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE); if (!raw) return;
+    const data = JSON.parse(raw);
+    designCount = data.count | 0; rejectedCount = data.rejected | 0;
+    archive = (data.entries || []).map(e => ({ ...e, fp: decodeFp(e.fp), img: e.img || blankThumb() }));
+  } catch (err) { archive = []; }
+}
+function blankThumb() { const c = document.createElement("canvas"); c.width = c.height = 8; const x = c.getContext("2d"); x.fillStyle = "#0a0c13"; x.fillRect(0, 0, 8, 8); return c.toDataURL(); }
+
+// ---------- sizing ----------
+function resize() {
+  const st = $("stage"), cs = getComputedStyle(st);
+  const pw = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const ph = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const narrow = matchMedia("(max-width: 860px)").matches;
+  const size = Math.max(220, Math.floor(narrow ? pw : Math.min(pw, ph)));
+  const ndpr = Math.min(2, window.devicePixelRatio || 1);
+  if (size === S && ndpr === dpr) return;
+  S = size; dpr = ndpr;
+  const nW = Math.round(S * dpr);
+  $("table").style.width = $("table").style.height = S + "px";
+  let tmp = null;
+  if (W > 0) { tmp = document.createElement("canvas"); tmp.width = tmp.height = W; tmp.getContext("2d").drawImage(trail, 0, 0); }
+  for (const c of [trail, rim, heads]) c.width = c.height = nW;
+  if (tmp) tctx.drawImage(tmp, 0, 0, nW, nW);
+  W = nW;
+  for (const P of parts) P.pts = [P.x * W, P.y * W];
+  renderRim();
+}
+let resizeTimer = 0;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 120); });
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; frameNo++;
+  if (running) {
+    if (phase === "draw") {
+      acc += dt * 60 * speed;
+      const n = Math.min(400, Math.floor(acc)); acc -= n;
+      for (let i = 0; i < n; i++) simStep();
+      flushTrails();
+      liveChecks();
+    } else {
+      fadeFrames++;
+      tctx.globalCompositeOperation = "destination-out"; tctx.fillStyle = "rgba(0,0,0,0.09)"; tctx.fillRect(0, 0, W, W);
+      tctx.globalCompositeOperation = "source-over";
+      if (fadeFrames > 50) newDesign();
+    }
+  }
+  drawHeads();
+  if (frameNo % 6 === 0) { updateMemMap(); updateHud(); }
+  requestAnimationFrame(frame);
+}
+
+// ---------- controls ----------
+function setRunning(v) { running = v; $("bPlay").textContent = v ? "Pause" : "Play"; }
+function setOverlay(v) { overlay = v; $("bMem").setAttribute("aria-pressed", String(v)); }
+function setStrict(v) { strict = v; $("cRule").checked = v; log(design.id, v ? "no-repeat rule on" : "no-repeat rule off: plain billiards", v ? "ok" : "echo"); }
+$("bPlay").addEventListener("click", () => setRunning(!running));
+$("bNew").addEventListener("click", () => endDesign("ended by hand"));
+$("bMem").addEventListener("click", () => setOverlay(!overlay));
+$("cRule").addEventListener("change", e => setStrict(e.target.checked));
+$("rSpeed").addEventListener("input", e => { speed = SPEEDS[+e.target.value]; $("oSpeed").textContent = speed + "×"; });
+$("rCount").addEventListener("input", e => { nextCount = +e.target.value; $("oCount").textContent = nextCount; });
+$("rGoal").addEventListener("input", e => { goal = +e.target.value / 100; $("oGoal").textContent = e.target.value + "%"; });
+$("viewClose").addEventListener("click", closeViewer);
+let eraseArmed = 0;
+$("bErase").addEventListener("click", () => {
+  const b = $("bErase");
+  if (!eraseArmed) { b.textContent = "Click again to erase"; eraseArmed = setTimeout(() => { eraseArmed = 0; b.textContent = "Erase archive"; }, 3000); return; }
+  clearTimeout(eraseArmed); eraseArmed = 0; b.textContent = "Erase archive";
+  archive = []; rejectedCount = 0; renderArchive(); save(); echo = { v: 0, id: null };
+  log(design.id, "archive erased", "echo");
+});
+document.addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("input,button") && (e.key === " " || e.key === "Enter")) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); setRunning(!running); }
+  else if (k === "n") endDesign("ended by hand");
+  else if (k === "m") setOverlay(!overlay);
+  else if (k === "r") setStrict(!strict);
+  else if (k === "escape") closeViewer();
+});
+
+// ---------- boot ----------
+load();
+renderArchive();
+resize();
+newDesign();
+for (let i = 0; i < 900; i++) { simStep(); if (i % 30 === 29) flushTrails(); }
+flushTrails();
+updateMemMap(); updateHud();
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) setRunning(false);
+window.__nullLight = { stats: () => ({ id: design.id, shape: table.name, cov: visited / reachable, refusals: design.refusals, forced: design.forced, echo, archive: archive.length, rejected: rejectedCount, phase }), setSpeed: v => { speed = v; } };
+requestAnimationFrame(frame);
+})();
+</script>
