@@ -131,6 +131,11 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .archive span{display:block;padding:5px 6px;font:10.5px/1.2 var(--mono);color:var(--dim);text-align:left;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .archive span b{color:var(--ink);font-weight:600}
 .empty{color:var(--dim);font-size:12.5px;margin:0}
+.kinds{display:flex;flex-wrap:wrap;gap:6px 12px;margin:0 0 12px;font:11.5px/1.3 var(--mono);color:var(--dim)}
+.kinds span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.kinds i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.kinds b{color:var(--ink);font-weight:600}
+.log li.find span{color:var(--ink)}
 
 @media (max-width:860px){
   body{overflow:auto}
@@ -159,7 +164,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <aside class="panel">
     <header>
       <h1>Null<br>Light</h1>
-      <p class="lede">A billiard table that remembers every line it draws. Light particles bounce freely until their next move would retrace a stored path; then they must turn. A field keeps running on the same constraint memory until you skip it, so the latest move at step 100,000 is something the table has never done before.</p>
+      <p class="lede">A billiard table that remembers every line it draws. Light particles bounce freely until their next move would retrace a stored path; then they must turn. In depth mode the table becomes a tunnel seen in one-point perspective, and a second memory reads the flattened picture for emerging structure: rays into depth, arcs around the vanishing point, bundles, knots and voids. New structures are recorded; repeats get banned until something new forms.</p>
     </header>
 
     <section class="now" aria-live="polite">
@@ -183,13 +188,22 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <div><dt>Echo</dt><dd id="sEcho">none</dd></div>
         <div><dt>Layers opened</dt><dd id="sLayers">0</dd></div>
         <div><dt>Time on field</dt><dd id="sTime">0s</dd></div>
+        <div><dt>Structures</dt><dd id="sStruct">0</dd></div>
+        <div><dt>Bans</dt><dd id="sBans">0</dd></div>
       </dl>
     </section>
 
     <section class="mem">
       <h2>Phase memory <span id="memPct">0</span></h2>
       <canvas id="memmap" width="128" height="128"></canvas>
-      <p class="cap">128 × 128 cells, 12 headings each. A particle may enter a cell only on a heading that cell has not used in its current layer; otherwise it turns to the nearest unused one. When a cell has used all 12, it opens a new layer, so a heading only repeats after every other heading has had its turn. Brightness shows how full the current layer is; tint shows the colour that last lit the cell.</p>
+      <p class="cap" id="memCap">128 × 128 cells, 12 headings each. A particle may enter a cell only on a heading that cell has not used in its current layer; otherwise it turns to the nearest unused one. When a cell has used all 12, it opens a new layer, so a heading only repeats after every other heading has had its turn. Brightness shows how full the current layer is; tint shows the colour that last lit the cell.</p>
+    </section>
+
+    <section>
+      <h2>Structures <span id="stCount">0 found</span></h2>
+      <div class="kinds" id="stKinds"></div>
+      <ol class="log" id="stList"></ol>
+      <p class="cap">The flattened picture is read as 32 × 32 screen regions × 12 line directions. Each region is labelled by the ink it gathered recently: <b>ray</b> (lines aimed at the vanishing point; in depth mode, motion into the tunnel), <b>arc</b> (lines running around it), <b>bundle</b> (parallel lines at another angle), <b>knot</b> (dense ink, no direction) or <b>void</b>. Touching regions with the same label form a structure, named by kind, angle, position and size. A structure never seen before is a discovery. One that forms again while rarer ones wait, or that holds for more than 6,000 steps, has its line directions banned in those regions for 3,000 steps.</p>
     </section>
 
     <section>
@@ -198,17 +212,19 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bPlay" type="button">Pause</button>
         <button id="bNew" type="button">Skip field</button>
         <button id="bMem" type="button" aria-pressed="false">Memory overlay</button>
+        <button id="bStruct" type="button" aria-pressed="false">Structure overlay</button>
       </div>
       <div class="ctl">
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rule</label>
         <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="6" step="1" value="3"><output id="oSpeed">4×</output></label>
         <label for="rCount">Particles <input type="range" id="rCount" min="1" max="36" step="1" value="12"><output id="oCount">12</output></label>
+        <label class="sel" for="sSpace">Space <select id="sSpace"></select></label>
         <label class="sel" for="sGlow">Afterglow <select id="sGlow"></select></label>
         <label class="sel" for="sPal">Palette <select id="sPal"></select></label>
         <label class="sel" for="sBlend">Overlap blend <select id="sBlend"></select></label>
         <label class="sel" for="sRule">Colour rule <select id="sRule"></select></label>
       </div>
-      <p class="keys"><kbd>Space</kbd> pause · <kbd>S</kbd> skip · <kbd>M</kbd> memory · <kbd>R</kbd> rule. Afterglow only fades the picture; the constraint memory is never forgotten. Particles, palette, blend and colour rule apply to the next field. Auto picks the least-used option.</p>
+      <p class="keys"><kbd>Space</kbd> pause · <kbd>S</kbd> skip · <kbd>M</kbd> memory · <kbd>R</kbd> rule · <kbd>T</kbd> structures. Afterglow only fades the picture; the constraint memory is never forgotten. Space, particles, palette, blend and colour rule apply to the next field. Auto picks the least-used option.</p>
     </section>
 
     <section id="shared">
@@ -251,31 +267,36 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 (() => {
 "use strict";
 // ---------- constants ----------
-const G = 128;            // memory grid cells per side
-const D = 12;             // undirected heading bins (15° each)
+const G = 128;            // flat memory: cells per side
+const D = 12;             // flat memory: undirected heading bins (15° each)
 const BINW = Math.PI / D;
-const WB = 96;            // wall position bins for bounce memory
-const MB = 12, MD = 6;    // fingerprint: 12x12 macro cells x 6 heading bins
+const WB = 96;            // flat wall position bins
+const G3 = 40;            // depth memory: cells per side (40 x 40 x 40)
+const H = 16;             // depth memory: undirected heading bins spread over a hemisphere
+const WB3 = 1280;         // depth wall bins: 2 end faces x 16 x 16, plus 96 angles x 8 depths on the side wall
+const CAMD = 1.2;         // camera distance in front of the near face; the far face shows at 1.2 / 2.2 = 0.55 scale
+const SR = 32, SB = 12;   // screen memory: regions per side and line directions, read by the structure detector
+const SBW = Math.PI / SB;
+const ANALYSE_EVERY = 300, STALE = 6000, BAN_STEPS = 3000;
+const MB = 12, MD = 6;    // fingerprint: 12x12 screen areas x 6 line directions
 const NC = 12;            // colours per palette (one bit each in memory)
-const PR = 0.0035;        // particle radius (world units, table spans 0..1)
-const BALL = 0.009;       // collision radius between particles
+const PR = 0.0035;        // particle radius (world units, the table spans 0..1 on every axis)
 const V = 0.16;           // particle speed, world units per second
 const DT = 1 / 60;        // one step
-const ECHO_LIMIT = 0.4;   // correlation above this counts as a repeat design
+const ECHO_LIMIT = 0.4;
 const SPEEDS = [0.5, 1, 2, 4, 8, 12, 16];
 const STORE = "nullLight.v1";
-const IMG_SIZE = 1024;    // resolution of the saved picture of a field
+const IMG_SIZE = 1024;
 const CHECKPOINT_MS = 45000;
 
 const $ = id => document.getElementById(id);
 const trail = $("trail"), rim = $("rim"), heads = $("heads"), memc = $("memmap");
 const tctx = trail.getContext("2d"), rctx = rim.getContext("2d"), hctx = heads.getContext("2d"), mctx = memc.getContext("2d");
-const mimg = mctx.createImageData(G, G);
+let mimg = mctx.createImageData(G, G);
 
 // ---------- recipe ingredients ----------
 const wrapH = h => ((h % 360) + 360) % 360;
 const SHADE = [0, 10, -10, 18, -16, 6];
-// stretch a few base colours to 12 by stepping lightness and nudging hue
 function grow(base) {
   const out = [];
   for (let i = 0; i < NC; i++) {
@@ -320,35 +341,58 @@ const RULES = [
   { key: "dye", name: "Dye", note: "a blocked particle may take the blocking colour" },
   { key: "swap", name: "Swap", note: "colliding particles trade colours" },
 ];
+const SPACES = [
+  { key: "3d", name: "Depth: 3D tunnel, one-point perspective" },
+  { key: "2d", name: "Flat: 2D table" },
+];
 const GLOWS = [
   { key: "perm", name: "Permanent", half: 0 },
   { key: "long", name: "Long (100k-step half-life)", half: 100000 },
   { key: "mid", name: "Medium (30k-step half-life)", half: 30000 },
   { key: "short", name: "Short (8k-step half-life)", half: 8000 },
 ];
+// structure kinds found in the flattened picture
+const KINDS = [
+  { key: "void", name: "Voids", col: "#7d8399" },
+  { key: "ray", name: "Rays", col: "#9fe3ff" },
+  { key: "arc", name: "Arcs", col: "#ffd27f" },
+  { key: "bundle", name: "Bundles", col: "#c9b6ff" },
+  { key: "knot", name: "Knots", col: "#ffffff" },
+];
+const K_VOID = 0, K_RAY = 1, K_ARC = 2, K_BUNDLE = 3, K_KNOT = 4;
 
 // ---------- state ----------
-const masks = new Uint16Array(G * G * D);   // colour groups that used each cell x heading in the cell's current layer
-const layer = new Uint16Array(G * G);       // current layer of each cell
-const used = new Uint8Array(G * G);         // headings used in the current layer
-const owner = new Uint8Array(G * G);        // colour that last lit the cell
-const inside = new Uint8Array(G * G);
+// flat memory
+const masks = new Uint16Array(G * G * D), layer = new Uint16Array(G * G), used = new Uint8Array(G * G), owner = new Uint8Array(G * G);
 const wallMem = new Uint8Array(WB * D);
+const inside = new Uint8Array(G * G);      // the table at screen resolution (in depth mode, its near face)
+// depth memory
+const N3 = G3 * G3 * G3;
+const vmask = new Uint16Array(N3 * H), vlayer = new Uint16Array(N3), vused = new Uint8Array(N3), vowner = new Uint8Array(N3), vinside = new Uint8Array(N3);
+const wall3 = new Uint8Array(WB3 * H);
+// screen memory and structure bans
+const recent = new Float32Array(SR * SR * SB);
+const banMask = new Uint16Array(SR * SR), banUntil = new Uint32Array(SR * SR), regionInside = new Uint8Array(SR * SR);
+const macroOfRegion = new Uint16Array(SR * SR), macroCap = new Float32Array(MB * MB);
 const fpCounts = new Float32Array(MB * MB * MD);
-const macroOf = new Uint16Array(G * G), macroCap = new Float32Array(MB * MB);
+for (let ry = 0; ry < SR; ry++) for (let rx = 0; rx < SR; rx++) macroOfRegion[ry * SR + rx] = Math.floor(ry * MB / SR) * MB + Math.floor(rx * MB / SR);
 const forcedRing = new Uint8Array(400);
 let ringPos = 0, ringSum = 0, ringFill = 0;
-let reachable = 1;
+let reachable = 1, D3 = false;
 let S = 0, W = 0, dpr = 1;
 let table = null, parts = [], kinks = [], rng = Math.random, F = null;
 let archive = [], designCount = 0, rejectedCount = 0, lastShape = "";
-let running = true, strict = true, overlay = false;
+let running = true, strict = true, overlay = false, structView = false;
 let speed = 4, nextCount = 12, glow = GLOWS[2];
-let lockPal = "", lockBlend = "", lockRule = "";
+let lockPal = "", lockBlend = "", lockRule = "", lockSpace = "3d";
 let phase = "draw", fadeFrames = 0, frameNo = 0, acc = 0;
 let echo = { v: 0, id: null }, lastJolt = -99;
 
-for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) macroOf[cy * G + cx] = Math.floor(cy * MB / G) * MB + Math.floor(cx * MB / G);
+// heading axes for depth memory: a Fibonacci spread over the hemisphere (a direction and its reverse share a bin)
+const AX = new Float32Array(H * 3);
+for (let i = 0; i < H; i++) { const z = (i + 0.5) / H, r = Math.sqrt(1 - z * z), ph = i * 2.399963229728653; AX[i * 3] = r * Math.cos(ph); AX[i * 3 + 1] = r * Math.sin(ph); AX[i * 3 + 2] = z; }
+const candIdx = new Int8Array(H), candScore = new Float32Array(H), candSgn = new Int8Array(H);
+const TS = [0.45, 0.7, 1];
 
 // ---------- utils ----------
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -358,9 +402,34 @@ const pad = n => String(n).padStart(3, "0");
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
 const commas = n => Math.floor(n).toLocaleString("en-US");
 const dur = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}h ${m}m` : m ? `${m}m ${x}s` : `${x}s`; };
+const clampI = (v, n) => v < 0 ? 0 : v >= n ? n - 1 : v;
 function orientBin(vx, vy) { let a = Math.atan2(vy, vx); if (a < 0) a += Math.PI; const b = Math.floor(a / BINW); return b >= D ? D - 1 : b; }
-function cellOf(x, y) { let cx = Math.floor(x * G), cy = Math.floor(y * G); cx = cx < 0 ? 0 : cx >= G ? G - 1 : cx; cy = cy < 0 ? 0 : cy >= G ? G - 1 : cy; return cy * G + cx; }
+function cellOf(x, y) { return clampI(Math.floor(y * G), G) * G + clampI(Math.floor(x * G), G); }
+function cell3(x, y, z) { return (clampI(Math.floor(z * G3), G3) * G3 + clampI(Math.floor(y * G3), G3)) * G3 + clampI(Math.floor(x * G3), G3); }
+function bin3(vx, vy, vz) { let best = 0, bv = -1; for (let i = 0; i < H; i++) { const d = Math.abs(vx * AX[i * 3] + vy * AX[i * 3 + 1] + vz * AX[i * 3 + 2]); if (d > bv) { bv = d; best = i; } } return best; }
 function bitCount(m) { let n = 0; while (m) { m &= m - 1; n++; } return n; }
+const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
+
+// ---------- projection and screen memory ----------
+// one-point perspective: the vanishing point is the centre of the screen
+let SPX = 0, SPY = 0, SRG = 0, SBN = 0, SLEN = 0;
+const scaleAt = z => CAMD / (z + CAMD);
+function screenOf(x, y, z, vx, vy, vz) {
+  let ax, ay, bx, by;
+  if (D3) {
+    let s = CAMD / (z + CAMD); ax = 0.5 + (x - 0.5) * s; ay = 0.5 + (y - 0.5) * s;
+    const x2 = x + vx * 0.05, y2 = y + vy * 0.05, z2 = z + vz * 0.05;
+    s = CAMD / (z2 + CAMD); bx = 0.5 + (x2 - 0.5) * s; by = 0.5 + (y2 - 0.5) * s;
+  } else { ax = x; ay = y; bx = x + vx * 0.05; by = y + vy * 0.05; }
+  SPX = ax; SPY = ay;
+  SRG = clampI(Math.floor(ay * SR), SR) * SR + clampI(Math.floor(ax * SR), SR);
+  const dx = bx - ax, dy = by - ay;
+  let a = Math.atan2(dy, dx); if (a < 0) a += Math.PI;
+  const b = Math.floor(a / SBW); SBN = b >= SB ? SB - 1 : b;
+  SLEN = Math.hypot(dx, dy) / (V * 0.05);
+}
+const isBanned = () => banMask[SRG] !== 0 && F.step < banUntil[SRG] && ((banMask[SRG] >> SBN) & 1) === 1;
+const regionName = r => `${r % SR},${Math.floor(r / SR)}`;
 
 // ---------- tables (signed distance: negative inside the playing area) ----------
 const SHAPES = [
@@ -372,28 +441,27 @@ const SHAPES = [
   { key: "ellipse", make: r => { const a = 0.465, b = 0.24 + r() * 0.18; return { name: "Ellipse", note: "integrable, caustics", f: (x, y) => (Math.hypot(x / a, y / b) - 1) * Math.min(a, b) }; } },
   { key: "peanut", make: r => { const s = 0.13 + r() * 0.09, rr = 0.465 - s; return { name: "Peanut", note: "concave neck", f: (x, y) => Math.min(Math.hypot(x - s, y) - rr, Math.hypot(x + s, y) - rr) }; } },
 ];
-const TOTAL_RECIPES = SHAPES.length * PALETTES.length * BLENDS.length * RULES.length;
-const comboKey = c => `${c.shape}|${c.pal}|${c.blend}|${c.rule}`;
+const TOTAL_RECIPES = SPACES.length * SHAPES.length * PALETTES.length * BLENDS.length * RULES.length;
+const spaceOf = r => (r && r.space) || "2d";
+const comboKey = c => `${spaceOf(c)}|${c.shape}|${c.pal}|${c.blend}|${c.rule}`;
 const pickOf = (list, r) => list[Math.floor(r() * list.length)].key;
 
-// sample candidate recipes and keep the one that overlaps least with what the archive already holds
 function chooseCombo(r) {
   let best = null, bestScore = Infinity;
   for (let i = 0; i < 48; i++) {
     let shape; do { shape = pickOf(SHAPES, r); } while (shape === lastShape);
-    const c = { shape, pal: lockPal || pickOf(PALETTES, r), blend: lockBlend || pickOf(BLENDS, r), rule: lockRule || pickOf(RULES, r) };
+    const c = { space: lockSpace || pickOf(SPACES, r), shape, pal: lockPal || pickOf(PALETTES, r), blend: lockBlend || pickOf(BLENDS, r), rule: lockRule || pickOf(RULES, r) };
     let s = r() * 0.5;
     for (const e of archive) {
       if (!e.combo) continue;
-      const same = (e.combo.shape === c.shape) + (e.combo.pal === c.pal) + (e.combo.blend === c.blend) + (e.combo.rule === c.rule);
-      s += same === 4 ? 1000 : same * same;
+      const same = (spaceOf(e.combo) === c.space) + (e.combo.shape === c.shape) + (e.combo.pal === c.pal) + (e.combo.blend === c.blend) + (e.combo.rule === c.rule);
+      s += same === 5 ? 1000 : same * same;
     }
     if (s < bestScore) { bestScore = s; best = c; }
   }
   return best;
 }
 
-// the table is rebuilt from the recipe alone, so any browser can reload a shared field exactly
 function makeTable(recipe) {
   const r = mulberry32(recipe.seed ^ 0x9e3779b9);
   const pick = SHAPES.find(s => s.key === recipe.shape);
@@ -411,10 +479,18 @@ function makeTable(recipe) {
   const f = pegs.length ? (x, y) => { let d = base(x, y); for (const p of pegs) d = Math.max(d, p[2] - Math.hypot(x - p[0], y - p[1])); return d; } : base;
   return { key: pick.key, name: t.name, note: t.note, pegs: pegs.length, sdf: (x, y) => f(x - 0.5, y - 0.5) };
 }
+// depth mode: the flat table extruded from the near face (z = 0) to the far face (z = 1); pegs become columns
+const sdf3 = (x, y, z) => Math.max(table.sdf(x, y), -z, z - 1);
 function normal(x, y) {
   const h = 1e-4;
   const nx = table.sdf(x + h, y) - table.sdf(x - h, y), ny = table.sdf(x, y + h) - table.sdf(x, y - h);
   const l = Math.hypot(nx, ny) || 1; return [nx / l, ny / l];
+}
+let NX = 0, NY = 0, NZ = 0;
+function normal3(x, y, z) {
+  const h = 1e-4;
+  NX = sdf3(x + h, y, z) - sdf3(x - h, y, z); NY = sdf3(x, y + h, z) - sdf3(x, y - h, z); NZ = sdf3(x, y, z + h) - sdf3(x, y, z - h);
+  const l = Math.hypot(NX, NY, NZ) || 1; NX /= l; NY /= l; NZ /= l;
 }
 
 // ---------- field lifecycle ----------
@@ -425,18 +501,33 @@ function newRecipe() {
   return { seed, ...combo, hueBase: Math.round(((designCount + 1) * 137.508 + r() * 40) % 360), count: nextCount };
 }
 
-// set up a field from a recipe; with restore=true the caller fills memory and particles afterwards
 function startField(recipe, opts = {}) {
+  D3 = spaceOf(recipe) === "3d";
   table = makeTable(recipe);
   lastShape = table.key;
-  masks.fill(0); layer.fill(0); used.fill(0); owner.fill(0); wallMem.fill(0); fpCounts.fill(0); macroCap.fill(0);
+  masks.fill(0); layer.fill(0); used.fill(0); owner.fill(0); wallMem.fill(0);
+  vmask.fill(0); vlayer.fill(0); vused.fill(0); vowner.fill(0); wall3.fill(0);
+  recent.fill(0); banMask.fill(0); banUntil.fill(0); fpCounts.fill(0); macroCap.fill(0);
   forcedRing.fill(0); ringPos = ringSum = ringFill = 0;
   let n = 0;
   for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) {
     const i = cy * G + cx, v = table.sdf((cx + 0.5) / G, (cy + 0.5) / G) < -PR ? 1 : 0;
-    inside[i] = v; n += v; if (v) macroCap[macroOf[i]]++;
+    inside[i] = v; n += v;
   }
-  reachable = Math.max(1, n * D);
+  for (let r = 0; r < SR * SR; r++) {
+    regionInside[r] = table.sdf((r % SR + 0.5) / SR, (Math.floor(r / SR) + 0.5) / SR) < 0 ? 1 : 0;
+    if (regionInside[r]) macroCap[macroOfRegion[r]]++;
+  }
+  if (D3) {
+    let n3 = 0;
+    for (let z = 0; z < G3; z++) for (let y = 0; y < G3; y++) for (let x = 0; x < G3; x++) {
+      const c = (z * G3 + y) * G3 + x, v = sdf3((x + 0.5) / G3, (y + 0.5) / G3, (z + 0.5) / G3) < -PR ? 1 : 0;
+      vinside[c] = v; n3 += v;
+    }
+    reachable = Math.max(1, n3 * H);
+  } else reachable = Math.max(1, n * D);
+  const mapN = D3 ? G3 : G;
+  if (memc.width !== mapN) { memc.width = memc.height = mapN; mimg = mctx.createImageData(mapN, mapN); }
   const pal = PALETTES.find(p => p.key === recipe.pal), blend = BLENDS.find(b => b.key === recipe.blend), rule = RULES.find(x => x.key === recipe.rule);
   const colors = pal.make(recipe.hueBase, mulberry32(recipe.seed + 7)).slice(0, NC).map(([h, s, l]) => {
     h = wrapH(h);
@@ -444,19 +535,22 @@ function startField(recipe, opts = {}) {
   });
   F = { id: opts.id || "N-" + pad(designCount), recipe, pal, blend, rule, colors, step: 0, marks: 0, layerOpens: 0, maxLayer: 0,
     refusals: 0, forced: 0, bounces: 0, uniqueBounces: 0, jolts: 0, dyes: 0, swaps: 0, time: 0, decay: 0,
+    catalog: {}, live: {}, found: [], discoveries: 0, repeats: 0, bans: 0, lastAna: 0, comps: [], mapMax: 1,
     latest: { step: 0, text: "The field is empty. Every heading in every cell is open." }, shared: null };
   rng = mulberry32(recipe.seed + 29);
   parts = [];
   if (!opts.restore) {
-    const r = mulberry32(recipe.seed + 13);
+    const r = mulberry32(recipe.seed + 13), ball = D3 ? 0.012 : 0.009;
     for (let i = 0; i < recipe.count; i++) {
-      let x, y, ok = false;
+      let x, y, z = 0, ok = false;
       for (let k = 0; k < 500 && !ok; k++) {
-        x = 0.05 + r() * 0.9; y = 0.05 + r() * 0.9;
-        ok = table.sdf(x, y) < -0.04 && parts.every(p => Math.hypot(p.x - x, p.y - y) > 3 * BALL);
+        x = 0.05 + r() * 0.9; y = 0.05 + r() * 0.9; if (D3) z = 0.1 + r() * 0.8;
+        ok = table.sdf(x, y) < -0.04 && parts.every(p => Math.hypot(p.x - x, p.y - y, p.z - z) > 3 * ball);
       }
-      const a = r() * Math.PI * 2;
-      parts.push(makeParticle(i, x, y, Math.cos(a) * V, Math.sin(a) * V, r() < 0.5 ? 1 : -1, i % colors.length));
+      let vx, vy, vz = 0;
+      if (D3) { const u = r() * 2 - 1, a = r() * Math.PI * 2, q = Math.sqrt(1 - u * u); vx = q * Math.cos(a) * V; vy = q * Math.sin(a) * V; vz = u * V; }
+      else { const a = r() * Math.PI * 2; vx = Math.cos(a) * V; vy = Math.sin(a) * V; }
+      parts.push(makeParticle(i, x, y, z, vx, vy, vz, r() < 0.5 ? 1 : -1, i % colors.length));
     }
   }
   kinks = []; echo = { v: 0, id: null }; lastJolt = -99;
@@ -465,36 +559,43 @@ function startField(recipe, opts = {}) {
   phase = "draw";
   setState("Drawing", "");
   fieldLabels();
+  renderStructPanel();
 }
-function makeParticle(i, x, y, vx, vy, spin, g) { return { i, x, y, vx, vy, spin, g, cell: -1, pts: [x * W, y * W] }; }
+function makeParticle(i, x, y, z, vx, vy, vz, spin, g) {
+  const p = { i, x, y, z, vx, vy, vz, spin, g, cell: -1, pts: [], zs: 0, zn: 0 };
+  screenOf(x, y, z, vx, vy, vz); p.pts = [SPX * W, SPY * W];
+  return p;
+}
 
 function newField() {
   designCount++;
   startField(newRecipe());
-  log(F.id, `started on ${/^[aeiou]/i.test(table.name) ? "an" : "a"} ${table.name.toLowerCase()}`, "");
+  log(F.id, `started on ${/^[aeiou]/i.test(table.name) ? "an" : "a"} ${table.name.toLowerCase()}${D3 ? " tunnel" : ""}`, "");
   if (archive.some(e => e.combo && comboKey(e.combo) === comboKey(F.recipe))) log(F.id, "recipe repeats an archived one, so the path rules must carry it", "echo");
 }
 
 function fieldLabels() {
   const { pal, blend, rule, colors, recipe } = F;
-  $("dId").textContent = F.id; $("cornerL").textContent = F.id;
-  $("dShape").textContent = table.name + (table.pegs ? ` · ${table.pegs} peg${table.pegs > 1 ? "s" : ""}` : "") + ` · ${recipe.count} particle${recipe.count > 1 ? "s" : ""}`;
-  $("dMeta").textContent = `seed ${recipe.seed.toString(16).padStart(8, "0")} · ${table.note}`;
+  $("dId").textContent = F.id; $("cornerL").textContent = `${F.id} · ${D3 ? "depth" : "flat"}`;
+  $("dShape").textContent = table.name + (D3 ? " tunnel" : "") + (table.pegs ? ` · ${table.pegs} ${D3 ? "column" : "peg"}${table.pegs > 1 ? "s" : ""}` : "") + ` · ${recipe.count} particle${recipe.count > 1 ? "s" : ""}`;
+  $("dMeta").textContent = `seed ${recipe.seed.toString(16).padStart(8, "0")} · ${D3 ? "one-point perspective · " : ""}${table.note}`;
   const sw = document.createElement("span"); sw.className = "swatches";
   for (const c of colors) { const i = document.createElement("i"); i.style.background = c.css; i.title = c.css; sw.append(i); }
   $("dPal").textContent = `${pal.name} · ${colors.length} colours`; $("dPal").append(sw);
   $("dBlend").innerHTML = "<span></span><small></small>"; $("dBlend").firstChild.textContent = blend.name; $("dBlend").lastChild.textContent = blend.note;
   $("dRule").innerHTML = "<span></span><small></small>"; $("dRule").firstChild.textContent = rule.name; $("dRule").lastChild.textContent = rule.note;
-  if (!$("fieldName").value || $("fieldName").dataset.auto === "1") { $("fieldName").value = `${table.name} ${pal.name}`; $("fieldName").dataset.auto = "1"; }
+  $("memCap").textContent = D3
+    ? `40 × 40 × 40 cells, 16 headings each, seen straight down the tunnel: each pixel sums a column of cells from near to far. A particle may enter a cell only on a heading that cell has not used in its current layer; otherwise it turns to the nearest unused heading. A cell that has used all 16 opens a new layer.`
+    : `128 × 128 cells, 12 headings each. A particle may enter a cell only on a heading that cell has not used in its current layer; otherwise it turns to the nearest unused one. When a cell has used all 12, it opens a new layer, so a heading only repeats after every other heading has had its turn. Brightness shows how full the current layer is; tint shows the colour that last lit the cell.`;
+  if (!$("fieldName").value || $("fieldName").dataset.auto === "1") { $("fieldName").value = `${table.name}${D3 ? " tunnel" : ""} ${pal.name}`; $("fieldName").dataset.auto = "1"; }
 }
 
-// skip: archive the field (unless it echoes an older one) and start a fresh one
 function skipField(reason) {
   if (phase !== "draw" || F.shared) return;
   const cov = F.marks / reachable;
   phase = "fade"; fadeFrames = 0;
   idb.del("solo");
-  if (cov < 0.04) { setState("Skipped", "echo"); log(F.id, "skipped before it had a shape", "echo"); return; }
+  if (F.step < 3000) { setState("Skipped", "echo"); log(F.id, "skipped before it had a shape", "echo"); return; }
   const fp = fingerprint();
   const near = nearest(fp);
   if (near.v > ECHO_LIMIT) {
@@ -502,14 +603,15 @@ function skipField(reason) {
     setState("Rejected", "bad");
     log(F.id, `rejected: ${Math.round(near.v * 100)}% echo of ${near.id}`, "echo");
   } else {
-    const entry = { id: F.id, shape: table.name, seed: F.recipe.seed.toString(16), cov: Math.round(cov * 100), ref: F.refusals, steps: F.step, fp,
-      combo: { shape: F.recipe.shape, pal: F.recipe.pal, blend: F.recipe.blend, rule: F.recipe.rule },
-      recipe: `${F.pal.name} · ${F.blend.name} · ${F.rule.name}`,
+    const entry = { id: F.id, shape: table.name + (D3 ? " tunnel" : ""), seed: F.recipe.seed.toString(16), cov: Math.round(cov * 100), ref: F.refusals, steps: F.step, fp,
+      structures: F.discoveries,
+      combo: { space: spaceOf(F.recipe), shape: F.recipe.shape, pal: F.recipe.pal, blend: F.recipe.blend, rule: F.recipe.rule },
+      recipe: `${D3 ? "Depth" : "Flat"} · ${F.pal.name} · ${F.blend.name} · ${F.rule.name}`,
       img: snapshot(240, 0.8), view: snapshot(Math.min(W, 900), 0.9) };
     archive.push(entry);
     addThumb(entry, true);
     setState("Archived", "ok");
-    log(F.id, `archived at step ${commas(F.step)} · ${reason}` + (near.id ? ` · nearest ${near.id} at ${Math.round(Math.max(0, near.v) * 100)}%` : ""), "ok");
+    log(F.id, `archived at step ${commas(F.step)} with ${F.discoveries} structures` + (near.id ? ` · nearest ${near.id} at ${Math.round(Math.max(0, near.v) * 100)}%` : ""), "ok");
   }
   save();
 }
@@ -529,37 +631,42 @@ function pushForced(v) {
   ringPos = (ringPos + 1) % forcedRing.length; if (ringFill < forcedRing.length) ringFill++;
 }
 const cellName = c => `${c % G},${Math.floor(c / G)}`;
+const cellName3 = c => `${c % G3},${Math.floor(c / G3) % G3},${Math.floor(c / (G3 * G3))}`;
 function said(text) { F.latest = { step: F.step, text }; }
+function addFp() { fpCounts[macroOfRegion[SRG] * MD + (SBN >> 1)]++; }
 
-function mark(c, b, g) {
-  const k = c * D + b;
-  if (!masks[k]) { used[c]++; F.marks++; fpCounts[macroOf[c] * MD + (b >> 1)]++; }
-  masks[k] |= 1 << g; owner[c] = g;
-  if (used[c] >= D) {
-    // every heading in this cell is spent: open the next layer
-    for (let j = 0; j < D; j++) masks[c * D + j] = 0;
-    used[c] = 0; layer[c]++; F.layerOpens++;
-    if (layer[c] > F.maxLayer) { F.maxLayer = layer[c]; said(`cell ${cellName(c)} spent all 12 headings first and opened layer ${layer[c] + 1}, the deepest yet`); }
-    else said(`cell ${cellName(c)} spent all 12 headings and opened layer ${layer[c] + 1}`);
-  }
-}
-// is this cell x heading closed to colour group g under the current colour rule?
-function blocked(k, g) {
-  const m = masks[k];
+function blockedMask(m, g) {
   if (!m || !strict) return false;
   const r = F.rule.key;
   if (r === "own") return ((m >> g) & 1) === 1;
   if (r === "pairs") return ((m >> g) & 1) === 1 || bitCount(m) >= 2;
   return true;
 }
-// change a particle's colour, finishing its current stroke in the old colour first
 function recolor(P, g) { if (g === P.g) return; strokeParticle(P); P.g = g; }
+function maybeDye(P, m0) {
+  if (F.rule.key !== "dye" || rng() >= 0.5) return;
+  const opts = [];
+  for (let g = 0; g < F.colors.length; g++) if (((m0 >> g) & 1) && g !== P.g) opts.push(g);
+  if (opts.length) { const g = opts[Math.floor(rng() * opts.length)]; recolor(P, g); F.dyes++; said(`particle ${P.i + 1} was blocked by colour ${g + 1} and took it on`); }
+}
 
-// called when a particle is about to cross into a new cell
+// flat memory
+function mark(c, b, g) {
+  const k = c * D + b;
+  if (!masks[k]) { used[c]++; F.marks++; addFp(); }
+  masks[k] |= 1 << g; owner[c] = g;
+  if (used[c] >= D) {
+    for (let j = 0; j < D; j++) masks[c * D + j] = 0;
+    used[c] = 0; layer[c]++; F.layerOpens++;
+    if (layer[c] > F.maxLayer) { F.maxLayer = layer[c]; said(`cell ${cellName(c)} spent all 12 headings first and opened layer ${layer[c] + 1}, the deepest yet`); }
+  }
+}
 function enterCell(P, c) {
   let b = orientBin(P.vx, P.vy);
   const k0 = c * D + b;
-  if (blocked(k0, P.g)) {
+  screenOf(P.x, P.y, 0, P.vx, P.vy, 0);
+  const ban0 = strict && isBanned(), mem0 = blockedMask(masks[k0], P.g);
+  if (ban0 || mem0) {
     const m0 = masks[k0];
     let done = false, turned = 0;
     for (let k = 1; k <= D / 2 && !done; k++) {
@@ -571,24 +678,22 @@ function enterCell(P, c) {
         const tx = P.x + rx * DT, ty = P.y + ry * DT;
         if (table.sdf(tx, ty) > -PR) continue;
         const c2 = cellOf(tx, ty), b2 = orientBin(rx, ry);
-        if (blocked(c2 * D + b2, P.g)) continue;
+        if (blockedMask(masks[c2 * D + b2], P.g)) continue;
+        screenOf(tx, ty, 0, rx, ry, 0); if (strict && isBanned()) continue;
         P.vx = rx; P.vy = ry; c = c2; b = b2; done = true; turned = a;
       }
     }
     if (done) {
       F.refusals++; kinks.push(P.x * W, P.y * W); pushForced(0);
-      said(`particle ${P.i + 1} refused a used heading in cell ${cellName(c)} and turned ${Math.round(Math.abs(turned) * 180 / Math.PI)}° ${turned > 0 ? "clockwise" : "anticlockwise"}`);
+      said(mem0 ? `particle ${P.i + 1} refused a used heading in cell ${cellName(c)} and turned ${Math.round(Math.abs(turned) * 180 / Math.PI)}° ${turned > 0 ? "clockwise" : "anticlockwise"}`
+        : `particle ${P.i + 1} swerved ${Math.round(Math.abs(turned) * 180 / Math.PI)}° out of a banned structure`);
     } else { F.forced++; pushForced(1); said(`particle ${P.i + 1} found every way out of cell ${cellName(c)} spent and passed through`); }
-    if (F.rule.key === "dye" && rng() < 0.5) {
-      const opts = [];
-      for (let g = 0; g < F.colors.length; g++) if (((m0 >> g) & 1) && g !== P.g) opts.push(g);
-      if (opts.length) { const g = opts[Math.floor(rng() * opts.length)]; recolor(P, g); F.dyes++; said(`particle ${P.i + 1} was blocked by colour ${g + 1} and took it on`); }
-    }
+    maybeDye(P, m0);
   } else pushForced(0);
+  screenOf(P.x, P.y, 0, P.vx, P.vy, 0);
   mark(c, b, P.g);
   P.cell = c;
 }
-
 function bounce(P) {
   let d = table.sdf(P.x, P.y);
   for (let it = 0; it < 4 && d > -PR; it++) {
@@ -603,7 +708,6 @@ function bounce(P) {
   const wb = Math.floor((Math.atan2(P.y - 0.5, P.x - 0.5) + Math.PI) / (2 * Math.PI) * WB) % WB;
   let b = orientBin(P.vx, P.vy);
   if (strict && wallMem[wb * D + b]) {
-    // this exact bounce happened before: pick the nearest unused outgoing heading that still points inward
     let hit = false;
     for (let k = 1; k <= D / 2 && !hit; k++) {
       for (const s of [P.spin, -P.spin]) {
@@ -615,39 +719,268 @@ function bounce(P) {
         P.vx = rx; P.vy = ry; b = b2; hit = true; break;
       }
     }
-    if (!hit) { for (let j = 0; j < D; j++) wallMem[wb * D + j] = 0; said(`wall spot ${wb} had used every bounce angle, so its bounce memory opened a new layer`); }
+    if (!hit) { for (let j = 0; j < D; j++) wallMem[wb * D + j] = 0; }
   }
   if (!wallMem[wb * D + b]) { wallMem[wb * D + b] = 1; F.uniqueBounces++; }
 }
 
+// depth memory
+function mark3(c, b, g) {
+  const k = c * H + b;
+  if (!vmask[k]) { vused[c]++; F.marks++; addFp(); }
+  vmask[k] |= 1 << g; vowner[c] = g;
+  if (vused[c] >= H) {
+    for (let j = 0; j < H; j++) vmask[c * H + j] = 0;
+    vused[c] = 0; vlayer[c]++; F.layerOpens++;
+    if (vlayer[c] > F.maxLayer) { F.maxLayer = vlayer[c]; said(`cell ${cellName3(c)} spent all 16 headings first and opened layer ${vlayer[c] + 1}, the deepest yet`); }
+  }
+}
+// candidate heading axes ordered by how little they turn the current direction
+function sortAxes(ux, uy, uz, skip, spin) {
+  let n = 0;
+  for (let i = 0; i < H; i++) {
+    if (i === skip) continue;
+    const d = ux * AX[i * 3] + uy * AX[i * 3 + 1] + uz * AX[i * 3 + 2];
+    candIdx[n] = i; candScore[n] = Math.abs(d); candSgn[n] = d > 0 ? 1 : d < 0 ? -1 : spin; n++;
+  }
+  for (let i = 1; i < n; i++) {
+    const s = candScore[i], id = candIdx[i], sg = candSgn[i]; let j = i - 1;
+    while (j >= 0 && candScore[j] < s) { candScore[j + 1] = candScore[j]; candIdx[j + 1] = candIdx[j]; candSgn[j + 1] = candSgn[j]; j--; }
+    candScore[j + 1] = s; candIdx[j + 1] = id; candSgn[j + 1] = sg;
+  }
+  return n;
+}
+const depthWord = wz => wz > 0.45 ? "deeper into the tunnel" : wz < -0.45 ? "back toward the viewer" : "across the tunnel";
+function enterCell3(P, c) {
+  let b = bin3(P.vx, P.vy, P.vz);
+  const k0 = c * H + b;
+  screenOf(P.x, P.y, P.z, P.vx, P.vy, P.vz);
+  const ban0 = strict && isBanned(), mem0 = blockedMask(vmask[k0], P.g);
+  if (ban0 || mem0) {
+    const m0 = vmask[k0];
+    const ux = P.vx / V, uy = P.vy / V, uz = P.vz / V;
+    const n = sortAxes(ux, uy, uz, b, P.spin);
+    let done = false, turned = 0, wz = 0;
+    for (let q = 0; q < n && !done; q++) {
+      const i = candIdx[q], sg = candSgn[q], axx = AX[i * 3] * sg, axy = AX[i * 3 + 1] * sg, axz = AX[i * 3 + 2] * sg;
+      for (const t of TS) {
+        let wx = ux * (1 - t) + axx * t + (rng() - 0.5) * 0.12, wy = uy * (1 - t) + axy * t + (rng() - 0.5) * 0.12, wzz = uz * (1 - t) + axz * t + (rng() - 0.5) * 0.12;
+        const l = Math.hypot(wx, wy, wzz) || 1; wx /= l; wy /= l; wzz /= l;
+        if (bin3(wx, wy, wzz) !== i) continue;
+        const rx = wx * V, ry = wy * V, rz = wzz * V, tx = P.x + rx * DT, ty = P.y + ry * DT, tz = P.z + rz * DT;
+        if (sdf3(tx, ty, tz) > -PR) break;
+        const c2 = cell3(tx, ty, tz);
+        if (!vinside[c2] || blockedMask(vmask[c2 * H + i], P.g)) break;
+        screenOf(tx, ty, tz, rx, ry, rz); if (strict && isBanned()) continue;
+        turned = Math.acos(Math.max(-1, Math.min(1, ux * wx + uy * wy + uz * wzz)));
+        P.vx = rx; P.vy = ry; P.vz = rz; c = c2; b = i; done = true; wz = wzz; break;
+      }
+    }
+    if (done) {
+      F.refusals++; screenOf(P.x, P.y, P.z, 0, 0, 0); kinks.push(SPX * W, SPY * W); pushForced(0);
+      said(mem0 ? `particle ${P.i + 1} refused a used heading in cell ${cellName3(c)} and turned ${Math.round(turned * 180 / Math.PI)}° ${depthWord(wz)}`
+        : `particle ${P.i + 1} swerved ${Math.round(turned * 180 / Math.PI)}° ${depthWord(wz)} to leave a banned structure`);
+    } else { F.forced++; pushForced(1); said(`particle ${P.i + 1} found every way out of cell ${cellName3(c)} spent and passed through`); }
+    maybeDye(P, m0);
+  } else pushForced(0);
+  screenOf(P.x, P.y, P.z, P.vx, P.vy, P.vz);
+  mark3(c, b, P.g);
+  P.cell = c;
+}
+function wallBin3(P, nz) {
+  if (Math.abs(nz) > 0.7) return (nz < 0 ? 0 : 256) + clampI(Math.floor(P.x * 16), 16) * 16 + clampI(Math.floor(P.y * 16), 16);
+  const a = Math.floor((Math.atan2(P.y - 0.5, P.x - 0.5) + Math.PI) / (2 * Math.PI) * 96) % 96;
+  return 512 + a * 8 + clampI(Math.floor(P.z * 8), 8);
+}
+function bounce3(P) {
+  let d = sdf3(P.x, P.y, P.z);
+  for (let it = 0; it < 4 && d > -PR; it++) {
+    normal3(P.x, P.y, P.z); const m = d + PR + 1e-5;
+    P.x -= NX * m; P.y -= NY * m; P.z -= NZ * m; d = sdf3(P.x, P.y, P.z);
+  }
+  normal3(P.x, P.y, P.z);
+  const nx = NX, ny = NY, nz = NZ, vn = P.vx * nx + P.vy * ny + P.vz * nz;
+  if (vn <= 0) return;
+  P.vx -= 2 * vn * nx; P.vy -= 2 * vn * ny; P.vz -= 2 * vn * nz;
+  F.bounces++;
+  const wb = wallBin3(P, nz);
+  let b = bin3(P.vx, P.vy, P.vz);
+  if (strict && wall3[wb * H + b]) {
+    const n = sortAxes(P.vx / V, P.vy / V, P.vz / V, b, P.spin);
+    let hit = false;
+    for (let q = 0; q < n && !hit; q++) {
+      const i = candIdx[q];
+      if (wall3[wb * H + i]) continue;
+      let ax = AX[i * 3], ay = AX[i * 3 + 1], az = AX[i * 3 + 2];
+      if (ax * nx + ay * ny + az * nz > 0) { ax = -ax; ay = -ay; az = -az; }
+      if (ax * nx + ay * ny + az * nz > -0.2) continue;
+      P.vx = ax * V; P.vy = ay * V; P.vz = az * V; b = i; hit = true;
+    }
+    if (!hit) for (let j = 0; j < H; j++) wall3[wb * H + j] = 0;
+  }
+  if (!wall3[wb * H + b]) { wall3[wb * H + b] = 1; F.uniqueBounces++; }
+}
+
 function collideBalls() {
+  const min = D3 ? 0.024 : 0.018, min2 = min * min;
   for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
     const A = parts[i], B = parts[j];
-    const dx = B.x - A.x, dy = B.y - A.y, d2 = dx * dx + dy * dy, min = 2 * BALL;
-    if (d2 >= min * min || d2 === 0) continue;
-    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
-    const u = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny;
+    const dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= min2 || d2 === 0) continue;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, nz = dz / d;
+    const u = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny + (A.vz - B.vz) * nz;
     if (u > 0) {
-      A.vx -= u * nx; A.vy -= u * ny; B.vx += u * nx; B.vy += u * ny;
+      A.vx -= u * nx; A.vy -= u * ny; A.vz -= u * nz; B.vx += u * nx; B.vy += u * ny; B.vz += u * nz;
       if (F.rule.key === "swap" && A.g !== B.g) { const ga = A.g; recolor(A, B.g); recolor(B, ga); F.swaps++; said(`particles ${A.i + 1} and ${B.i + 1} collided and traded colours`); }
     }
     const push = (min - d) / 2;
-    A.x -= nx * push; A.y -= ny * push; B.x += nx * push; B.y += ny * push;
-    for (const P of [A, B]) { const s = Math.hypot(P.vx, P.vy) || 1; P.vx *= V / s; P.vy *= V / s; }
+    A.x -= nx * push; A.y -= ny * push; A.z -= nz * push; B.x += nx * push; B.y += ny * push; B.z += nz * push;
+    for (const P of [A, B]) { const s = Math.hypot(P.vx, P.vy, P.vz) || 1; P.vx *= V / s; P.vy *= V / s; P.vz *= V / s; }
   }
 }
 
 function simStep() {
   for (const P of parts) {
-    let nx = P.x + P.vx * DT, ny = P.y + P.vy * DT;
-    const c = cellOf(nx, ny);
-    if (c !== P.cell && inside[c]) { enterCell(P, c); nx = P.x + P.vx * DT; ny = P.y + P.vy * DT; }
-    P.x = nx; P.y = ny;
-    if (table.sdf(P.x, P.y) > -PR) bounce(P);
-    P.pts.push(P.x * W, P.y * W);
+    if (D3) {
+      let nx = P.x + P.vx * DT, ny = P.y + P.vy * DT, nz = P.z + P.vz * DT;
+      const c = cell3(nx, ny, nz);
+      if (c !== P.cell && vinside[c]) { enterCell3(P, c); nx = P.x + P.vx * DT; ny = P.y + P.vy * DT; nz = P.z + P.vz * DT; }
+      P.x = nx; P.y = ny; P.z = nz;
+      if (sdf3(P.x, P.y, P.z) > -PR) bounce3(P);
+      P.zs += P.z; P.zn++;
+    } else {
+      let nx = P.x + P.vx * DT, ny = P.y + P.vy * DT;
+      const c = cellOf(nx, ny);
+      if (c !== P.cell && inside[c]) { enterCell(P, c); nx = P.x + P.vx * DT; ny = P.y + P.vy * DT; }
+      P.x = nx; P.y = ny;
+      if (table.sdf(P.x, P.y) > -PR) bounce(P);
+    }
+    screenOf(P.x, P.y, P.z, P.vx, P.vy, P.vz);
+    recent[SRG * SB + SBN] += SLEN;
+    P.pts.push(SPX * W, SPY * W);
   }
   if (parts.length > 1) collideBalls();
   F.step++;
+}
+
+// ---------- structure detection in the flattened picture ----------
+const tot = new Float32Array(SR * SR), sym = new Int8Array(SR * SR), ori = new Int8Array(SR * SR), seenR = new Uint8Array(SR * SR);
+function describe(c) {
+  const where = c.sector === "centre" ? (D3 ? "at the vanishing point" : "at the centre") : `in the ${c.sector}`;
+  const size = ["small", "medium", "large", "vast"][c.sizeBin];
+  if (c.kind === K_RAY) return `${size} ray ${D3 ? "running into depth" : "aimed at the centre"} ${where}`;
+  if (c.kind === K_ARC) return `${size} arc ${D3 ? "circling the vanishing point" : "circling the centre"} ${where}`;
+  if (c.kind === K_BUNDLE) return `${size} bundle of parallel lines at ${c.ori * 15}° ${where}`;
+  if (c.kind === K_KNOT) return `${size} knot of crossing light ${where}`;
+  return `${size} void ${where}`;
+}
+function analyse() {
+  const now = F.step;
+  for (let r = 0; r < SR * SR; r++) if (banMask[r] && banUntil[r] <= now) banMask[r] = 0;
+  let sum = 0, n = 0;
+  for (let r = 0; r < SR * SR; r++) {
+    let t = 0; for (let b = 0; b < SB; b++) t += recent[r * SB + b];
+    tot[r] = t; if (regionInside[r] && t > 0) { sum += t; n++; }
+  }
+  const mean = n ? sum / n : 0;
+  sym.fill(-1);
+  if (mean > 0) for (let r = 0; r < SR * SR; r++) {
+    if (!regionInside[r]) continue;
+    const t = tot[r];
+    if (t < 0.08 * mean) { if (now > 3000) sym[r] = K_VOID; continue; }
+    let bestW = 0, bestB = 0;
+    for (let b = 0; b < SB; b++) { const w = recent[r * SB + (b + SB - 1) % SB] + recent[r * SB + b] + recent[r * SB + (b + 1) % SB]; if (w > bestW) { bestW = w; bestB = b; } }
+    const coh = bestW / t;
+    if (coh > 0.6 && t > 0.5 * mean) {
+      const cx = (r % SR + 0.5) / SR - 0.5, cy = (Math.floor(r / SR) + 0.5) / SR - 0.5;
+      ori[r] = bestB;
+      if (Math.hypot(cx, cy) < 0.08) sym[r] = K_BUNDLE;
+      else {
+        let ra = Math.atan2(cy, cx); if (ra < 0) ra += Math.PI;
+        const rb = Math.floor(ra / SBW) % SB, diff = Math.min(Math.abs(bestB - rb), SB - Math.abs(bestB - rb));
+        sym[r] = diff <= 1 ? K_RAY : diff >= 5 ? K_ARC : K_BUNDLE;
+      }
+    } else if (t > 2.2 * mean && coh < 0.45) sym[r] = K_KNOT;
+  }
+  // join touching regions with the same label into structures
+  seenR.fill(0);
+  const comps = [], stack = [];
+  for (let r0 = 0; r0 < SR * SR; r0++) {
+    if (sym[r0] < 0 || seenR[r0]) continue;
+    const kind = sym[r0], cells = []; seenR[r0] = 1; stack.push(r0);
+    while (stack.length) {
+      const r = stack.pop(); cells.push(r);
+      const x = r % SR, y = Math.floor(r / SR);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= SR || ny >= SR) continue;
+        const q = ny * SR + nx; if (seenR[q] || sym[q] !== kind) continue;
+        if (kind === K_BUNDLE) { const dd = Math.abs(ori[q] - ori[r0]); if (Math.min(dd, SB - dd) > 1) continue; }
+        seenR[q] = 1; stack.push(q);
+      }
+    }
+    if (cells.length < (kind === K_VOID ? 5 : 3)) continue;
+    let sx = 0, sy = 0; for (const r of cells) { sx += (r % SR + 0.5) / SR; sy += (Math.floor(r / SR) + 0.5) / SR; }
+    const cx = sx / cells.length - 0.5, cy = sy / cells.length - 0.5;
+    const sector = Math.hypot(cx, cy) < 0.1 ? "centre" : COMPASS[Math.round(((Math.atan2(cy, cx) + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 4)) % 8];
+    const sizeBin = cells.length < 6 ? 0 : cells.length < 12 ? 1 : cells.length < 24 ? 2 : 3;
+    const c = { kind, cells, sector, sizeBin, ori: kind === K_BUNDLE ? ori[r0] : 0 };
+    c.token = `${KINDS[kind].key}|${kind === K_BUNDLE ? ori[r0] >> 1 : "-"}|${sector}|${sizeBin}`;
+    comps.push(c);
+  }
+  // the non-redundant rule on structures
+  const live = {};
+  let minN = Infinity; for (const k in F.catalog) minN = Math.min(minN, F.catalog[k].n);
+  for (const c of comps) {
+    if (live[c.token]) { c.banned = live[c.token].banned; continue; }
+    const was = F.live[c.token];
+    if (!was) {
+      const entry = F.catalog[c.token];
+      if (!entry) {
+        F.catalog[c.token] = { n: 1, kind: c.kind, first: now };
+        F.discoveries++;
+        const text = describe(c);
+        F.found.unshift({ step: now, kind: c.kind, text }); if (F.found.length > 8) F.found.pop();
+        said(`new structure: ${text}`);
+        live[c.token] = { since: now, banned: false };
+      } else {
+        const ahead = entry.n > minN; entry.n++; F.repeats++;
+        live[c.token] = { since: now, banned: false };
+        if (ahead && strict && c.kind !== K_VOID) { ban(c); live[c.token].banned = true; said(`a ${describe(c)} formed again while rarer structures wait, so it was banned`); }
+      }
+    } else {
+      live[c.token] = was;
+      if (!was.banned && strict && c.kind !== K_VOID && now - was.since > STALE) { ban(c); was.banned = true; said(`the ${describe(c)} held for ${commas(now - was.since)} steps, so it is being dissolved`); }
+    }
+    c.banned = live[c.token].banned;
+  }
+  F.live = live; F.comps = comps;
+  for (let i = 0; i < recent.length; i++) recent[i] *= 0.85;
+}
+function ban(c) {
+  F.bans++;
+  for (const r of c.cells) {
+    let bits = 0;
+    if (c.kind === K_KNOT) {
+      // a knot has no direction: ban its four strongest
+      const order = Array.from({ length: SB }, (_, b) => b).sort((a, b) => recent[r * SB + b] - recent[r * SB + a]);
+      for (let k = 0; k < 4; k++) bits |= 1 << order[k];
+    } else { const o = ori[r]; bits = (1 << o) | (1 << ((o + 1) % SB)) | (1 << ((o + SB - 1) % SB)); }
+    banMask[r] |= bits; banUntil[r] = F.step + BAN_STEPS;
+  }
+}
+function renderStructPanel() {
+  const counts = [0, 0, 0, 0, 0];
+  for (const k in F.catalog) counts[F.catalog[k].kind]++;
+  const live = F.comps ? F.comps.length : 0;
+  $("stCount").textContent = `${F.discoveries} found · ${live} live`;
+  $("stKinds").innerHTML = KINDS.map((k, i) => `<span><i style="background:${k.col}"></i>${k.name} <b>${counts[i]}</b></span>`).join("");
+  const ol = $("stList"); ol.innerHTML = "";
+  if (!F.found.length) { const li = document.createElement("li"); li.innerHTML = "<b></b><span>Nothing yet. Structures show up after a few thousand steps.</span>"; ol.append(li); }
+  for (const f of F.found) {
+    const li = document.createElement("li"); li.className = "find";
+    li.innerHTML = "<b></b><span></span>"; li.firstChild.textContent = fmt(f.step); li.lastChild.textContent = f.text;
+    li.lastChild.style.color = KINDS[f.kind].col; ol.append(li);
+  }
 }
 
 // ---------- fingerprints and echo ----------
@@ -655,7 +988,7 @@ function fingerprint() {
   const fp = new Float32Array(MB * MB * MD); let mx = 0;
   for (let m = 0; m < MB * MB; m++) for (let o = 0; o < MD; o++) {
     const i = m * MD + o;
-    if (macroCap[m] < 4) { fp[i] = -1; continue; }
+    if (macroCap[m] < 3) { fp[i] = -1; continue; }
     fp[i] = fpCounts[i] / macroCap[m]; if (fp[i] > mx) mx = fp[i];
   }
   if (mx > 0) for (let i = 0; i < fp.length; i++) if (fp[i] >= 0) fp[i] /= mx;
@@ -680,14 +1013,14 @@ function decodeFp(s) { const fp = new Float32Array(s.length); for (let i = 0; i 
 
 function liveChecks() {
   const cov = F.marks / reachable;
-  if (!archive.length || cov < 0.04 || frameNo % 30 !== 0) return;
+  if (!archive.length || F.step < 3000 || frameNo % 30 !== 0) return;
   echo = nearest(fingerprint());
-  if (strict && echo.v > ECHO_LIMIT && cov > 0.06 && F.time - lastJolt > 8) {
-    // the field is drifting toward an archived design: knock every particle onto a fresh heading
+  if (strict && echo.v > ECHO_LIMIT && cov > 0.02 && F.time - lastJolt > 8) {
     lastJolt = F.time; F.jolts++;
     for (const P of parts) {
       const a = (1 + Math.floor(rng() * (D - 1))) * BINW * (rng() < 0.5 ? 1 : -1), ca = Math.cos(a), sa = Math.sin(a);
       const vx = P.vx * ca - P.vy * sa; P.vy = P.vx * sa + P.vy * ca; P.vx = vx; P.spin = -P.spin;
+      if (D3) P.vz = -P.vz;
     }
     setState("Echo jolt", "echo");
     said(`the field looked ${Math.round(echo.v * 100)}% like ${echo.id}, so every particle was knocked onto a new heading`);
@@ -700,28 +1033,49 @@ function renderRim() {
   const R = Math.min(W, 900); if (!R || !table) return;
   const off = document.createElement("canvas"); off.width = off.height = R;
   const ox = off.getContext("2d"), img = ox.createImageData(R, R), d = img.data;
-  const lw = 1.3 / R;
+  const lw = 1.3 / R, fill = D3 ? 0.02 : 0.045;
   for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
     const s = table.sdf((x + 0.5) / R, (y + 0.5) / R), o = (y * R + x) * 4;
     const edge = Math.max(0, 1 - Math.abs(s) / lw);
     if (s < 0 || edge > 0) {
       d[o] = 225; d[o + 1] = 228; d[o + 2] = 245;
-      d[o + 3] = Math.round(255 * Math.min(1, (s < 0 ? 0.045 : 0) + edge * 0.55));
+      d[o + 3] = Math.round(255 * Math.min(1, (s < 0 ? fill : 0) + edge * 0.55));
     }
   }
   ox.putImageData(img, 0, 0);
   rctx.clearRect(0, 0, W, W);
-  rctx.drawImage(off, 0, 0, W, W);
+  if (!D3) { rctx.drawImage(off, 0, 0, W, W); return; }
+  // the tunnel: far face, faint depth rings, near face, and edges running to the vanishing point
+  for (const [z, a] of [[1, 0.6], [0.75, 0.14], [0.5, 0.14], [0.25, 0.14], [0, 1]]) {
+    const sz = W * scaleAt(z), o = (W - sz) / 2;
+    rctx.globalAlpha = a; rctx.drawImage(off, o, o, sz, sz);
+  }
+  rctx.globalAlpha = 1;
+  rctx.strokeStyle = "rgba(225,228,245,0.2)"; rctx.lineWidth = dpr; rctx.beginPath();
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2; let prevIn = false, ex = -1, ey = -1;
+    for (let r = 0; r < 0.72; r += 0.002) { const x = 0.5 + Math.cos(a) * r, y = 0.5 + Math.sin(a) * r, inn = table.sdf(x, y) < 0; if (prevIn && !inn) { ex = x; ey = y; } prevIn = inn; }
+    if (ex < 0) continue;
+    const sb = scaleAt(1);
+    rctx.moveTo(ex * W, ey * W); rctx.lineTo((0.5 + (ex - 0.5) * sb) * W, (0.5 + (ey - 0.5) * sb) * W);
+  }
+  rctx.stroke();
+  rctx.strokeStyle = "rgba(225,228,245,0.35)"; rctx.beginPath();
+  const c = W / 2, k = 5 * dpr; rctx.moveTo(c - k, c); rctx.lineTo(c + k, c); rctx.moveTo(c, c - k); rctx.lineTo(c, c + k); rctx.stroke();
 }
 
+const S_BACK = CAMD / (1 + CAMD);
 function strokeParticle(P) {
   const p = P.pts; if (p.length < 4) return;
+  let near = 1;
+  if (D3 && P.zn) { near = (scaleAt(P.zs / P.zn) - S_BACK) / (1 - S_BACK); P.zs = 0; P.zn = 0; }
   tctx.globalCompositeOperation = F.blend.op;
-  tctx.lineWidth = 1.05 * dpr; tctx.lineJoin = "round"; tctx.lineCap = "round";
+  tctx.globalAlpha = D3 ? 0.3 + 0.7 * near : 1;
+  tctx.lineWidth = 1.05 * dpr * (D3 ? 0.6 + 0.5 * near : 1); tctx.lineJoin = "round"; tctx.lineCap = "round";
   tctx.strokeStyle = F.colors[P.g].stroke; tctx.beginPath(); tctx.moveTo(p[0], p[1]);
   for (let i = 2; i < p.length; i += 2) tctx.lineTo(p[i], p[i + 1]);
   tctx.stroke();
-  tctx.globalCompositeOperation = "source-over";
+  tctx.globalAlpha = 1; tctx.globalCompositeOperation = "source-over";
   P.pts = [p[p.length - 2], p[p.length - 1]];
 }
 function flushTrails() {
@@ -734,7 +1088,6 @@ function flushTrails() {
   }
   tctx.globalCompositeOperation = "source-over";
 }
-// afterglow: fade the picture in steps big enough to register on 8-bit pixels
 function afterglow(steps) {
   if (!glow.half) return;
   const every = glow.half * 0.06 / Math.LN2;
@@ -746,15 +1099,39 @@ function afterglow(steps) {
   tctx.globalCompositeOperation = "source-over";
 }
 
+function drawStructures() {
+  const cs = W / SR, now = F.step;
+  hctx.save();
+  for (let r = 0; r < SR * SR; r++) if (banMask[r] && banUntil[r] > now) {
+    const x = (r % SR) * cs, y = Math.floor(r / SR) * cs;
+    hctx.fillStyle = "rgba(255,138,116,0.13)"; hctx.fillRect(x, y, cs, cs);
+  }
+  hctx.lineWidth = 1.4 * dpr; hctx.lineCap = "round";
+  for (const c of F.comps || []) {
+    const col = KINDS[c.kind].col;
+    hctx.strokeStyle = c.banned ? "#ff8a74" : col; hctx.fillStyle = col;
+    for (const r of c.cells) {
+      const x = (r % SR + 0.5) * cs, y = (Math.floor(r / SR) + 0.5) * cs;
+      if (c.kind === K_VOID) { hctx.globalAlpha = 0.5; hctx.strokeRect(x - cs * 0.18, y - cs * 0.18, cs * 0.36, cs * 0.36); continue; }
+      if (c.kind === K_KNOT) { hctx.globalAlpha = 0.85; hctx.beginPath(); hctx.arc(x, y, cs * 0.18, 0, Math.PI * 2); hctx.stroke(); continue; }
+      const a = (ori[r] + 0.5) * SBW, dx = Math.cos(a) * cs * 0.38, dy = Math.sin(a) * cs * 0.38;
+      hctx.globalAlpha = 0.9; hctx.beginPath(); hctx.moveTo(x - dx, y - dy); hctx.lineTo(x + dx, y + dy); hctx.stroke();
+    }
+  }
+  hctx.restore();
+}
 function drawHeads() {
   hctx.clearRect(0, 0, W, W);
   if (overlay) { hctx.save(); hctx.globalAlpha = 0.6; hctx.imageSmoothingEnabled = false; hctx.drawImage(memc, 0, 0, W, W); hctx.restore(); }
+  if (structView) drawStructures();
   if (phase !== "draw" || isWatching()) return;
   hctx.globalCompositeOperation = "lighter";
-  const r = 8 * dpr;
   for (const P of parts) {
-    const col = F.colors[P.g], x = P.x * W, y = P.y * W, g = hctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, "rgba(255,255,255,0.95)");
+    const s = D3 ? scaleAt(P.z) : 1, near = D3 ? (s - S_BACK) / (1 - S_BACK) : 1;
+    screenOf(P.x, P.y, P.z, 0, 0, 0);
+    const r = 8 * dpr * (D3 ? 0.5 + 0.6 * near : 1);
+    const col = F.colors[P.g], x = SPX * W, y = SPY * W, g = hctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,255,255,${D3 ? 0.5 + 0.45 * near : 0.95})`);
     g.addColorStop(0.22, `hsla(${col.h},${col.s}%,${Math.min(80, col.l + 4)}%,0.75)`);
     g.addColorStop(1, `hsla(${col.h},${col.s}%,${col.l}%,0)`);
     hctx.fillStyle = g; hctx.beginPath(); hctx.arc(x, y, r, 0, Math.PI * 2); hctx.fill();
@@ -764,13 +1141,31 @@ function drawHeads() {
 
 function updateMemMap() {
   const d = mimg.data, cols = F.colors;
-  for (let i = 0; i < G * G; i++) {
-    const o = i * 4; d[o + 3] = 255;
-    if (!inside[i]) { d[o] = 5; d[o + 1] = 6; d[o + 2] = 10; continue; }
-    const t = used[i] / D, [mr, mg, mb] = cols[owner[i] % cols.length].rgb, deep = Math.min(1, layer[i] * 0.12);
-    if (t === 0 && !layer[i]) { d[o] = 18; d[o + 1] = 21; d[o + 2] = 33; }
-    else if (t < 0.5) { const u = Math.max(t / 0.5, deep * 0.5); d[o] = 18 + (mr - 18) * u; d[o + 1] = 21 + (mg - 21) * u; d[o + 2] = 33 + (mb - 33) * u; }
-    else { const u = (t - 0.5) / 0.5; d[o] = mr + (245 - mr) * u; d[o + 1] = mg + (241 - mg) * u; d[o + 2] = mb + (230 - mb) * u; }
+  if (D3) {
+    // looking straight down the tunnel: each pixel sums its column of cells, near to far
+    let mx = 0;
+    const vals = updateMemMap.v || (updateMemMap.v = new Float32Array(G3 * G3)), own = updateMemMap.o || (updateMemMap.o = new Int8Array(G3 * G3));
+    for (let y = 0; y < G3; y++) for (let x = 0; x < G3; x++) {
+      let a = 0, ow = -1, inn = 0;
+      for (let z = 0; z < G3; z++) { const c = (z * G3 + y) * G3 + x; if (!vinside[c]) continue; inn = 1; const v = vlayer[c] + vused[c] / H; a += v; if (ow < 0 && v > 0) ow = vowner[c]; }
+      const i = y * G3 + x; vals[i] = inn ? a : -1; own[i] = ow; if (a > mx) mx = a;
+    }
+    for (let i = 0; i < G3 * G3; i++) {
+      const o = i * 4; d[o + 3] = 255;
+      if (vals[i] < 0) { d[o] = 5; d[o + 1] = 6; d[o + 2] = 10; continue; }
+      const t = mx ? Math.sqrt(vals[i] / mx) : 0, [mr, mg, mb] = cols[(own[i] < 0 ? 0 : own[i]) % cols.length].rgb;
+      if (t < 0.6) { const u = t / 0.6; d[o] = 18 + (mr - 18) * u; d[o + 1] = 21 + (mg - 21) * u; d[o + 2] = 33 + (mb - 33) * u; }
+      else { const u = (t - 0.6) / 0.4; d[o] = mr + (245 - mr) * u; d[o + 1] = mg + (241 - mg) * u; d[o + 2] = mb + (230 - mb) * u; }
+    }
+  } else {
+    for (let i = 0; i < G * G; i++) {
+      const o = i * 4; d[o + 3] = 255;
+      if (!inside[i]) { d[o] = 5; d[o + 1] = 6; d[o + 2] = 10; continue; }
+      const t = used[i] / D, [mr, mg, mb] = cols[owner[i] % cols.length].rgb, deep = Math.min(1, layer[i] * 0.12);
+      if (t === 0 && !layer[i]) { d[o] = 18; d[o + 1] = 21; d[o + 2] = 33; }
+      else if (t < 0.5) { const u = Math.max(t / 0.5, deep * 0.5); d[o] = 18 + (mr - 18) * u; d[o + 1] = 21 + (mg - 21) * u; d[o + 2] = 33 + (mb - 33) * u; }
+      else { const u = (t - 0.5) / 0.5; d[o] = mr + (245 - mr) * u; d[o + 1] = mg + (241 - mg) * u; d[o + 2] = mb + (230 - mb) * u; }
+    }
   }
   mctx.putImageData(mimg, 0, 0);
 }
@@ -790,6 +1185,9 @@ function updateHud() {
   $("sBounce").innerHTML = `${fmt(F.uniqueBounces)} <small>unique of ${fmt(F.bounces)}</small>`;
   $("sLayers").textContent = fmt(F.layerOpens);
   $("sTime").textContent = dur(F.time);
+  $("sStruct").innerHTML = `${F.discoveries} <small>${F.comps ? F.comps.length : 0} live</small>`;
+  let activeBans = 0; for (let r = 0; r < SR * SR; r++) if (banMask[r] && banUntil[r] > F.step) activeBans++;
+  $("sBans").innerHTML = `${fmt(F.bans)} <small>${activeBans} regions now</small>`;
   const e = $("sEcho");
   if (!archive.length) e.innerHTML = `none <small>archive empty</small>`;
   else if (echo.id) e.innerHTML = `${Math.max(0, Math.round(echo.v * 100))}% <small>${echo.id}</small>`;
@@ -799,7 +1197,11 @@ function updateHud() {
 }
 
 // ---------- saving a field (memory + picture) ----------
-const memArrays = () => [masks, layer, used, owner, wallMem, fpCounts];
+// v2 saves were flat-only and had no structure memory
+function memArraysFor(d3, v) {
+  const core = d3 ? [vmask, vlayer, vused, vowner, wall3, fpCounts] : [masks, layer, used, owner, wallMem, fpCounts];
+  return v >= 3 ? core.concat([recent, banMask, banUntil]) : core;
+}
 async function zip(u8, inflate) {
   const stream = new Blob([u8]).stream().pipeThrough(inflate ? new DecompressionStream("gzip") : new CompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -808,14 +1210,16 @@ function toB64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s +
 function fromB64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 async function packState() {
   const head = new TextEncoder().encode(JSON.stringify({
-    v: 2, id: F.id, recipe: F.recipe, step: F.step, marks: F.marks, layerOpens: F.layerOpens, maxLayer: F.maxLayer,
+    v: 3, id: F.id, recipe: F.recipe, step: F.step, marks: F.marks, layerOpens: F.layerOpens, maxLayer: F.maxLayer,
     refusals: F.refusals, forced: F.forced, bounces: F.bounces, uniqueBounces: F.uniqueBounces, jolts: F.jolts, dyes: F.dyes, swaps: F.swaps,
-    time: F.time, latest: F.latest, parts: parts.map(p => [p.x, p.y, p.vx, p.vy, p.spin, p.g]) }));
-  let total = 4 + head.length; for (const a of memArrays()) total += a.byteLength;
+    time: F.time, latest: F.latest, catalog: F.catalog, live: F.live, found: F.found, discoveries: F.discoveries, repeats: F.repeats, bans: F.bans, lastAna: F.lastAna,
+    parts: parts.map(p => [p.x, p.y, p.z, p.vx, p.vy, p.vz, p.spin, p.g]) }));
+  const arrs = memArraysFor(D3, 3);
+  let total = 4 + head.length; for (const a of arrs) total += a.byteLength;
   const buf = new Uint8Array(total);
   new DataView(buf.buffer).setUint32(0, head.length); buf.set(head, 4);
   let o = 4 + head.length;
-  for (const a of memArrays()) { buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o); o += a.byteLength; }
+  for (const a of arrs) { buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o); o += a.byteLength; }
   return toB64(await zip(buf));
 }
 async function unpackState(b64) {
@@ -823,22 +1227,24 @@ async function unpackState(b64) {
   const hl = new DataView(buf.buffer).getUint32(0);
   const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hl)));
   const blobs = []; let o = 4 + hl;
-  for (const a of memArrays()) { blobs.push(buf.slice(o, o + a.byteLength)); o += a.byteLength; }
+  for (const a of memArraysFor(spaceOf(head.recipe) === "3d", head.v || 2)) { blobs.push(buf.slice(o, o + a.byteLength)); o += a.byteLength; }
   return { head, blobs };
 }
 function applyState({ head, blobs }) {
   startField(head.recipe, { id: head.id, restore: true });
-  memArrays().forEach((a, i) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(blobs[i]));
-  for (const k of ["step", "marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "time", "latest"]) if (head[k] !== undefined) F[k] = head[k];
-  parts = head.parts.map((p, i) => makeParticle(i, p[0], p[1], p[2], p[3], p[4], p[5]));
+  memArraysFor(D3, head.v || 2).forEach((a, i) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(blobs[i]));
+  for (const k of ["step", "marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "time", "latest",
+    "catalog", "live", "found", "discoveries", "repeats", "bans", "lastAna"]) if (head[k] !== undefined) F[k] = head[k];
+  if (!F.lastAna) F.lastAna = F.step;
+  parts = head.parts.map((p, i) => p.length >= 8 ? makeParticle(i, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]) : makeParticle(i, p[0], p[1], 0, p[2], p[3], 0, p[4], p[5]));
   const n = parseInt(String(head.id).replace(/\D/g, ""), 10); if (n > designCount) designCount = n;
+  renderStructPanel();
 }
 function trailImage(size, q) {
   const c = document.createElement("canvas"); c.width = c.height = size;
   const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, size, size); x.drawImage(trail, 0, 0, size, size);
   return c.toDataURL("image/jpeg", q);
 }
-// the picture is stored on black; turn black back into transparency so blends keep working on top of it
 function loadTrail(url) {
   return new Promise(res => {
     if (!url) return res(false);
@@ -859,7 +1265,6 @@ function loadTrail(url) {
   });
 }
 
-// IndexedDB keeps the solo field across reloads
 const idb = {
   db: null,
   open() { if (this.db) return this.db; this.db = new Promise((res, rej) => { const r = indexedDB.open("nullLight", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -941,7 +1346,7 @@ function sharedUI() {
   $("bNew").disabled = !!sh; $("bNew").title = sh ? "Leave the shared field to skip" : "";
   const el = $("dShared"); el.hidden = !sh;
   if (sh) el.textContent = sh.role === "runner" ? `shared field "${sh.name}" · you are running it` : `shared field "${sh.name}" · watching ${sh.holder || "nobody"}`;
-  if (sh && sh.role === "runner") $("myRun").textContent = `Your run: ${dur(sh.myTime)} · ${commas(F.step - sh.joinStep)} steps added.`;
+  if (sh && sh.role === "runner") $("myRun").textContent = `Your run: ${dur(sh.myTime)} · ${commas(F.step - sh.joinStep)} steps run.`;
   else if (sh) $("myRun").textContent = sh.holder ? `${sh.holder} is running this field. The picture refreshes when they save.` : "Nobody is running this field. Take over to continue it.";
   else $("myRun").textContent = "";
 }
@@ -967,10 +1372,10 @@ async function joinField(id) {
     const rows = await api(`nl_fields?id=eq.${encodeURIComponent(id)}&select=id,name,step,state,image,holder_handle,lease_until,latest_move,updated_at`);
     const row = rows && rows[0]; if (!row) throw new Error("that field is gone");
     applyState(await unpackState(row.state));
-    F.step = row.step;
+    F.step = row.step; F.lastAna = row.step;
     await loadTrail(row.image);
     F.shared = { fieldId: row.id, name: row.name, role: "watcher", ckStep: F.step, ckAt: Date.now(), joinStep: F.step, myTime: 0, holder: leaseFree(row) ? "" : row.holder_handle, seen: row.updated_at };
-    if (row.latest_move) F.latest = { step: row.step, text: row.latest_move };
+    if (row.latest_move) F.latest = { step: row.step, text: row.latest_move.replace(/^step [\d,]+ · /, "") };
     const c = await api("rpc/nl_claim", { p_field: row.id, p_runner: net.runner, p_handle: handle });
     if (c && c.ok) { F.shared.role = "runner"; F.shared.holder = handle; log(F.id, `joined "${row.name}" at step ${commas(row.step)} and took the run`, "ok"); }
     else { F.shared.holder = c && c.holder; log(F.id, `watching "${row.name}" while ${F.shared.holder} runs it`, ""); }
@@ -983,7 +1388,7 @@ async function checkpoint(final) {
   sh.saving = true;
   try {
     const stepAt = F.step, added = stepAt - sh.ckStep;
-    const ok =await api("rpc/nl_checkpoint", { p_field: sh.fieldId, p_runner: net.runner, p_steps_added: added, p_state: await packState(),
+    const ok = await api("rpc/nl_checkpoint", { p_field: sh.fieldId, p_runner: net.runner, p_steps_added: added, p_state: await packState(),
       p_image: trailImage(IMG_SIZE, 0.88), p_thumb: trailImage(160, 0.75), p_move: `step ${commas(F.latest.step)} · ${F.latest.text}`.slice(0, 200) });
     if (ok) { sh.ckStep = stepAt; sh.ckAt = Date.now(); if (!final) renderBoard(); }
     else { sh.role = "watcher"; sh.holder = ""; log(F.id, "lost the run (the lease ran out); take over to continue", "echo"); sharedUI(); }
@@ -1049,20 +1454,20 @@ function addThumb(e, prepend) {
 function archiveCounts() {
   $("arcCount").textContent = `${archive.length} kept · ${rejectedCount} rejected`;
   const n = new Set(archive.filter(e => e.combo).map(e => comboKey(e.combo))).size;
-  $("arcRecipes").textContent = `${n.toLocaleString()} of ${TOTAL_RECIPES.toLocaleString()} recipes explored (table × palette × blend × colour rule)`;
+  $("arcRecipes").textContent = `${n.toLocaleString()} of ${TOTAL_RECIPES.toLocaleString()} recipes explored (space × table × palette × blend × colour rule)`;
   $("arcEmpty").hidden = archive.length > 0;
 }
 function renderArchive() { $("archive").innerHTML = ""; for (const e of archive) addThumb(e, true); archiveCounts(); }
 function openViewer(e) {
   $("viewImg").src = e.view || e.img;
-  $("viewCap").textContent = `${e.id} · ${e.shape}${e.recipe ? " · " + e.recipe : ""}${e.steps ? " · " + commas(e.steps) + " steps" : ""} · ${fmt(e.ref)} refusals · seed ${e.seed}`;
+  $("viewCap").textContent = `${e.id} · ${e.shape}${e.recipe ? " · " + e.recipe : ""}${e.steps ? " · " + commas(e.steps) + " steps" : ""}${e.structures ? " · " + e.structures + " structures" : ""} · seed ${e.seed}`;
   $("viewer").hidden = false; $("viewClose").focus();
 }
 function closeViewer() { $("viewer").hidden = true; }
 
 function save() {
   const data = { count: designCount, rejected: rejectedCount,
-    entries: archive.map(e => ({ id: e.id, shape: e.shape, seed: e.seed, cov: e.cov, ref: e.ref, steps: e.steps, combo: e.combo, recipe: e.recipe, fp: encodeFp(e.fp), img: e.img })) };
+    entries: archive.map(e => ({ id: e.id, shape: e.shape, seed: e.seed, cov: e.cov, ref: e.ref, steps: e.steps, structures: e.structures, combo: e.combo, recipe: e.recipe, fp: encodeFp(e.fp), img: e.img })) };
   for (let drop = 0; drop < 40; drop++) {
     try { localStorage.setItem(STORE, JSON.stringify(data)); return; }
     catch (err) { const old = data.entries.find(x => x.img); if (!old) return; old.img = ""; }
@@ -1095,7 +1500,7 @@ function resize() {
   for (const c of [trail, rim, heads]) c.width = c.height = nW;
   if (tmp) tctx.drawImage(tmp, 0, 0, nW, nW);
   W = nW;
-  for (const P of parts) P.pts = [P.x * W, P.y * W];
+  for (const P of parts) { screenOf(P.x, P.y, P.z, 0, 0, 0); P.pts = [SPX * W, SPY * W]; }
   renderRim();
 }
 let resizeTimer = 0;
@@ -1108,11 +1513,14 @@ function frame(now) {
   if (running && F && !isWatching()) {
     if (phase === "draw") {
       acc += dt * 60 * speed;
-      const n = Math.min(400, Math.floor(acc)); acc -= n;
+      const n = Math.min(400, Math.floor(acc)); acc = Math.min(acc - n, 400);
       for (let i = 0; i < n; i++) simStep();
       F.time += dt; if (F.shared) F.shared.myTime += dt;
       flushTrails();
       afterglow(n);
+      let k = 0;
+      while (F.step - F.lastAna >= ANALYSE_EVERY && k < 2) { analyse(); F.lastAna += ANALYSE_EVERY; k++; }
+      if (F.step - F.lastAna >= ANALYSE_EVERY) F.lastAna = F.step;
       liveChecks();
     } else {
       fadeFrames++;
@@ -1124,6 +1532,7 @@ function frame(now) {
   if (F) {
     drawHeads();
     if (frameNo % 6 === 0) { updateMemMap(); updateHud(); }
+    if (frameNo % 30 === 0) renderStructPanel();
     if (frameNo % 60 === 0 && F.shared) sharedUI();
   }
   requestAnimationFrame(frame);
@@ -1132,10 +1541,12 @@ function frame(now) {
 // ---------- controls ----------
 function setRunning(v) { running = v; $("bPlay").textContent = v ? "Pause" : "Play"; }
 function setOverlay(v) { overlay = v; $("bMem").setAttribute("aria-pressed", String(v)); }
-function setStrict(v) { strict = v; $("cRule").checked = v; log(F.id, v ? "no-repeat rule on" : "no-repeat rule off: plain billiards", v ? "ok" : "echo"); }
+function setStructView(v) { structView = v; $("bStruct").setAttribute("aria-pressed", String(v)); }
+function setStrict(v) { strict = v; $("cRule").checked = v; log(F.id, v ? "no-repeat rules on" : "no-repeat rules off: plain billiards", v ? "ok" : "echo"); }
 $("bPlay").addEventListener("click", () => setRunning(!running));
 $("bNew").addEventListener("click", () => skipField("skipped by hand"));
 $("bMem").addEventListener("click", () => setOverlay(!overlay));
+$("bStruct").addEventListener("click", () => setStructView(!structView));
 $("cRule").addEventListener("change", e => setStrict(e.target.checked));
 $("rSpeed").addEventListener("input", e => { speed = SPEEDS[+e.target.value]; $("oSpeed").textContent = speed + "×"; });
 $("rCount").addEventListener("input", e => { nextCount = +e.target.value; $("oCount").textContent = nextCount; });
@@ -1145,6 +1556,8 @@ function fillSelect(id, list, set, auto, label) {
   for (const x of list) { const o = document.createElement("option"); o.value = x.key; o.textContent = label(x); s.append(o); }
   s.addEventListener("change", () => set(s.value));
 }
+fillSelect("sSpace", SPACES, v => { lockSpace = v; }, true, x => x.name);
+$("sSpace").value = lockSpace;
 fillSelect("sPal", PALETTES, v => { lockPal = v; }, true, x => x.name);
 fillSelect("sBlend", BLENDS, v => { lockBlend = v; }, true, x => `${x.name}: ${x.note}`);
 fillSelect("sRule", RULES, v => { lockRule = v; }, true, x => `${x.name}: ${x.note}`);
@@ -1170,6 +1583,7 @@ document.addEventListener("keydown", e => {
   if (k === " ") { e.preventDefault(); setRunning(!running); }
   else if (k === "s" || k === "n") skipField("skipped by hand");
   else if (k === "m") setOverlay(!overlay);
+  else if (k === "t") setStructView(!structView);
   else if (k === "r") setStrict(!strict);
   else if (k === "escape") closeViewer();
 });
@@ -1189,13 +1603,16 @@ document.addEventListener("keydown", e => {
     newField();
     for (let i = 0; i < 900; i++) { simStep(); if (i % 30 === 29) flushTrails(); }
     flushTrails();
+    F.lastAna = F.step;
   }
-  updateMemMap(); updateHud(); sharedUI();
+  updateMemMap(); updateHud(); sharedUI(); renderStructPanel();
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) setRunning(false);
   window.__nullLight = {
-    stats: () => ({ id: F.id, step: F.step, shape: table.name, recipe: `${F.pal.name} / ${F.blend.name} / ${F.rule.name}`, colours: F.colors.length, depth: F.marks / reachable,
-      layerOpens: F.layerOpens, maxLayer: F.maxLayer, refusals: F.refusals, forced: F.forced, recentForced: ringFill ? ringSum / ringFill : 0, latest: F.latest, phase, archive: archive.length }),
+    stats: () => ({ id: F.id, space: spaceOf(F.recipe), step: F.step, shape: table.name, recipe: `${F.pal.name} / ${F.blend.name} / ${F.rule.name}`, colours: F.colors.length, depth: F.marks / reachable,
+      layerOpens: F.layerOpens, maxLayer: F.maxLayer, refusals: F.refusals, forced: F.forced, recentForced: ringFill ? ringSum / ringFill : 0, latest: F.latest, phase, archive: archive.length,
+      discoveries: F.discoveries, repeats: F.repeats, bans: F.bans, live: (F.comps || []).length, catalog: Object.keys(F.catalog).length }),
     setSpeed: v => { speed = v; }, autosave, packState, unpackState, applyState, checkpoint: () => checkpoint(false),
+    lockSpace: v => { lockSpace = v; }, skip: () => skipField("test"),
   };
   requestAnimationFrame(frame);
   netCheck();
