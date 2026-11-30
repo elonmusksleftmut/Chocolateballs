@@ -230,6 +230,13 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Key changes:** each rule change moves the key up a fifth.
 - **No-repeat rhythm:** within an eight-bar phrase, a slot never plays the same colour twice. A repeat turns to a neighbouring note. If every neighbour is used, it's refused and plays as a muted ghost note. Each new phrase starts with a fresh memory. Strong beats keep to the chord's own tones.
 - **Delay:** plucks echo in a ping-pong delay three sixteenths long.
+- **Song form:** the field's own events steer the song. Energy compares how busy the field is right now (new structures, bans, rule changes, over about 15 seconds) with how busy it usually is (about 2½ minutes). Emergent structures lift it further. Sections change only on four-bar lines:
+  - **Groove:** the beat as above.
+  - **Drop:** when the field bursts. Four-on-the-floor, open hats, bass octaves, a held pad, and a crash and sub boom on the first beat. It lasts 8 to 16 bars.
+  - **Break:** when the field goes quiet, and anyway after 32 bars of groove. The drums fall away to a hush of hats, the mix dips under a low-pass filter, and a pad holds the chords.
+  - **Transitions:** before a rise, the last bar builds with a gathering roll, a noise sweep and the filter opening. Before a fall, a short fill steps down.
+  - **New sections:** when a memory layer opens anywhere in the field, the chord loop turns on the next eight-bar line.
+  - In Grid mode the sections still shape the filter and pads, without drums.
 - **Recording:** with sound on, recordings include it.
 - **Off by default.** Once you turn it on, it comes back on with your first click or key on later visits.
 

@@ -3943,7 +3943,10 @@ const SFX = (() => {
   const PHRASE = 128;
   let ac = null, out = null, pl = null, dry = null, dest = null, drone = null, on = false, prev = null, voices = 0, mode = "beat", noise = null;
   const lanes = [];
-  const G = { bpm: 100, slot: 0.15, next: -1, off: 0, offAt: 0, prog: PROGS[0], kx: 6, bx: BX[0], key: 0, field: "", act: 0, timer: 0, notes: 0, turned: 0, refused: 0, kicks: 0, hats: 0 };
+  const G = { bpm: 100, slot: 0.15, next: -1, off: 0, offAt: 0, prog: PROGS[0], kx: 6, bx: BX[0], key: 0, field: "", act: 0, timer: 0, notes: 0, turned: 0, refused: 0, kicks: 0, hats: 0,
+    // song form: the field's own events set the energy; sections change on four-bar lines, with a fill or a build first
+    sec: "groove", secAt: 0, pend: "", build: 0, energy: 0.5, fast: 0, slow: 0, boost: 0, evAt: 0, variant: 0, applied: 0, maxLayer: -1, sections: [] };
+  const RANK = { break: 0, groove: 1, drop: 2 };
   const hz = (layer, deg, up, root) => BASE * Math.pow(2, (ROOTS[layer % 4] + (root || 0) + SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5) + 12 * (up || 0)) / 12);
   const rootAt = n => G.key + G.prog[Math.floor(n / 32) % 4];
   const grid = () => mode !== "free";
@@ -3960,7 +3963,8 @@ const SFX = (() => {
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
     G.master = ac.createGain(); G.master.gain.value = 0; G.master.connect(comp); comp.connect(ac.destination);
     if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); comp.connect(dest); }
-    out = ac.createGain(); out.connect(G.master);
+    G.flt = ac.createBiquadFilter(); G.flt.type = "lowpass"; G.flt.frequency.value = 18000; G.flt.Q.value = 0.9; G.flt.connect(G.master);
+    out = ac.createGain(); out.connect(G.flt);
     const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
     out.connect(verb); verb.connect(wet); wet.connect(G.master);
     pl = ac.createGain(); pl.connect(out);
@@ -4028,6 +4032,7 @@ const SFX = (() => {
   function setField(key) {
     if (key === G.field) return; G.field = key;
     let h = 2166136261; for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0;
+    G.sec = "groove"; G.secAt = 0; G.pend = ""; G.build = 0; G.maxLayer = -1; G.variant = G.applied = 0; if (G.flt) G.flt.frequency.setTargetAtTime(18000, ac.currentTime, 0.05);
     G.bpm = 84 + (h % 7) * 5; G.slot = 60 / G.bpm / 4; G.prog = PROGS[(h >>> 3) % 4]; G.kx = KX[(h >>> 5) % 4]; G.bx = BX[(h >>> 7) % 4]; G.next = -1;
     if (G.delay) { const dt = G.slot * 3; for (const d of G.delay) d.delayTime.setTargetAtTime(dt, ac.currentTime, 0.05); }
     for (const ln of lanes) if (ln) { ln.mem.fill(0); ln.phrase = -1; }
@@ -4042,17 +4047,66 @@ const SFX = (() => {
     while (G.next * G.slot - G.off < now + 0.35) { const n = G.next, sw = n % 2 ? G.slot * 0.14 : 0; play(n, Math.max(now + 0.005, n * G.slot - G.off + sw)); G.next++; }
   }
   const lane = i => lanes[i] || (lanes[i] = { next: 0, flow: 0, q: [], mem: new Uint8Array(16 * 12), phrase: -1 });
+  // a held chord: root, minor third, fifth and octave, slow in and slow out
+  function pad(t, root, len, g) {
+    for (const [deg, det] of [[0, 1], [2, 1.004], [3, 0.997], [5, 1.002]]) {
+      if (voices > 56) return;
+      const o = ac.createOscillator(), lp = ac.createBiquadFilter(), v = ac.createGain();
+      o.type = "sawtooth"; o.frequency.value = hz(0, deg, 0, root) * det; lp.type = "lowpass"; lp.frequency.setValueAtTime(500, t); lp.frequency.linearRampToValueAtTime(1300, t + len * 0.5); lp.frequency.linearRampToValueAtTime(600, t + len);
+      v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + Math.min(0.9, len * 0.3)); v.gain.setValueAtTime(g, t + len * 0.7); v.gain.linearRampToValueAtTime(0.0001, t + len + 0.4);
+      o.connect(lp); lp.connect(v); v.connect(out); voices++; o.onended = () => { voices--; }; o.start(t); o.stop(t + len + 0.5);
+    }
+  }
+  function crash(t, g) { hit(t, { f: 4500, g, d: 1.8, pan: -0.1 }); hit(t, { f: 6500, g: g * 0.7, d: 1.4, pan: 0.2 }); }
+  // the section for the next four bars, chosen on the last bar of these four
+  function decide(n) {
+    const bars = Math.floor((n - G.secAt) / 16) + 1, E = G.energy, cur = G.sec;
+    let to = cur;
+    if (cur === "drop") { if ((bars >= 8 && E < 0.45) || bars >= 16) to = "groove"; }
+    else if (cur === "break") { if (E > 0.8) to = "drop"; else if (E > 0.3 || bars >= 8) to = "groove"; }
+    else { if (E > 0.8 && bars >= 4) to = "drop"; else if (E < 0.15 && bars >= 8) to = "break"; else if (bars >= 32) to = "break"; }
+    G.pend = to !== cur ? to : ""; G.build = G.pend && RANK[to] > RANK[cur] ? 1 : G.pend ? -1 : 0;
+  }
+  function enter(n, t) {
+    const to = G.pend; G.pend = ""; G.build = 0; if (!to) return;
+    G.sec = to; G.secAt = n; G.sections.push(to); if (G.sections.length > 20) G.sections.shift();
+    const f = to === "break" ? 1100 : 18000; G.flt.frequency.cancelScheduledValues(t); G.flt.frequency.setTargetAtTime(f, t, to === "break" ? 0.6 : 0.05);
+    if (to === "drop" && mode === "beat") { crash(t, 0.09); tone(t, 55 * Math.pow(2, rootAt(n) / 12), { type: "sine", glide: 0.6, a: 0.005, d: 1.6, g: 0.2, bus: dry }); }
+  }
   function play(n, t) {
     const act = G.act; G.act = 0;
     if (!view || document.hidden || !grid()) return;
-    const s16 = n % 16, bar = Math.floor(n / 16), root = rootAt(n), strong = s16 % 4 === 0, L = view.layers.length;
+    const s16 = n % 16, bar = Math.floor(n / 16), root = rootAt(n), strong = s16 % 4 === 0, L = view.layers.length, s64 = n % 64;
+    if (!G.secAt) G.secAt = n - s64;
+    if (s64 === 48) decide(n);
+    if (s64 === 0) enter(n, t);
+    // a memory layer opened somewhere in the field: on the next eight-bar line the chord loop turns
+    if (n % 128 === 0 && G.variant !== G.applied) { G.applied = G.variant; G.prog = G.prog.slice(1).concat(G.prog[0]); if (mode === "beat") crash(t, 0.05); }
+    const sec = G.sec, beat = mode === "beat";
     if (s16 === 0) droneTo(root, t);
-    if (mode === "beat") {
-      if (s16 === 0 || s16 === 8 || (s16 === G.kx && bar % 2)) kick(t, s16 === 0 ? 0.34 : 0.24);
-      if (s16 === 4 || s16 === 12) { hit(t, { ft: "bandpass", f: 1800, q: 1.2, g: 0.05, d: 0.09, pan: 0.15 }); tone(t, 330, { type: "triangle", d: 0.05, g: 0.02, bus: dry }); }
-      const hg = Math.min(0.045, 0.004 * Math.pow(act, 0.7)) * (s16 % 2 ? 0.55 : 1);
-      if (hg > 0.002) { hit(t, { f: 7500, g: hg, d: s16 === 14 && act > 6 ? 0.22 : 0.035, pan: s16 % 2 ? 0.35 : -0.25 }); G.hats++; }
-      if (G.bx.includes(s16)) tone(t, BASE / 2 * Math.pow(2, root / 12), { type: "triangle", a: 0.006, d: G.slot * (s16 === 0 ? 6 : 3), g: 0.09, lp: 320 });
+    if (n % 32 === 0 && sec !== "groove") pad(t, root, G.slot * 32, sec === "drop" ? 0.011 : 0.016);
+    // the bar before a rise builds: a roll that gathers, a noise sweep, the filter opening
+    if (G.build > 0 && s64 >= 48) {
+      const k = (s64 - 48) / 16;
+      if (s64 === 48) { G.flt.frequency.cancelScheduledValues(t); G.flt.frequency.setValueAtTime(G.flt.frequency.value, t); G.flt.frequency.exponentialRampToValueAtTime(sec === "break" ? 5000 : 18000, t + G.slot * 16); }
+      if (beat) { hit(t, { ft: "bandpass", f: 1500 + 2500 * k, q: 1.4, g: 0.02 + 0.05 * k, d: 0.07, pan: (Math.random() - 0.5) * 0.4 }); if (s64 >= 56) hit(t + G.slot / 2, { ft: "bandpass", f: 1800 + 2500 * k, q: 1.4, g: 0.03 + 0.05 * k, d: 0.05 }); }
+      if (s64 === 48) for (let q = 0; q < 8; q++) hit(t + q * G.slot * 2, { ft: "bandpass", f: 400 * Math.pow(2, q * 0.55), q: 3, g: 0.006 + q * 0.004, d: G.slot * 2.4 });
+    }
+    // the bar before a fall: a short fill down
+    if (G.build < 0 && beat && s64 >= 60) tone(t, 180 - (s64 - 60) * 30, { type: "sine", glide: 0.5, d: 0.18, g: 0.12, bus: dry });
+    if (beat && sec !== "break") {
+      const drop = sec === "drop", rolling = G.build > 0 && s64 >= 56;
+      if (!rolling && (s16 === 0 || s16 === 8 || (drop && strong) || (s16 === G.kx && bar % 2))) kick(t, s16 === 0 ? 0.34 : drop ? 0.28 : 0.24);
+      if (s16 === 4 || s16 === 12) { hit(t, { ft: "bandpass", f: 1800, q: 1.2, g: drop ? 0.07 : 0.05, d: drop ? 0.14 : 0.09, pan: 0.15 }); tone(t, 330, { type: "triangle", d: 0.05, g: 0.02, bus: dry }); }
+      const hg = Math.min(0.045, 0.004 * Math.pow(act, 0.7) + (drop ? 0.012 : 0)) * (s16 % 2 ? 0.55 : 1);
+      if (hg > 0.002) { hit(t, { f: 7500, g: hg, d: (drop && s16 % 4 === 2) || (s16 === 14 && act > 6) ? 0.22 : 0.035, pan: s16 % 2 ? 0.35 : -0.25 }); G.hats++; }
+      const bf = BASE / 2 * Math.pow(2, root / 12);
+      if (G.bx.includes(s16)) tone(t, bf, { type: "triangle", a: 0.006, d: G.slot * (s16 === 0 ? 6 : 3), g: 0.09, lp: 320 });
+      else if (drop && s16 % 4 === 2) tone(t, bf * 2, { type: "triangle", a: 0.004, d: G.slot * 1.5, g: 0.06, lp: 600 });
+    } else if (beat) {
+      // a break keeps only a hush of hats
+      const hg = Math.min(0.02, 0.002 * Math.pow(act, 0.7)) * (s16 % 2 ? 0.5 : 1);
+      if (hg > 0.002 && s16 % 2 === 0) { hit(t, { f: 8000, g: hg, d: 0.03, pan: 0.2 }); G.hats++; }
     }
     view.layers.forEach((Ly, i) => {
       const ln = lane(i); if (!ln.q.length) return;
@@ -4096,6 +4150,17 @@ const SFX = (() => {
     const cur = { id, cdisc: s.cdisc || 0, m: s.members.map(m => ({ d: m.discoveries, b: m.bans + m.crossBans, e: m.evo || 0, k: m.found && m.found[0] ? m.found[0].kind : 0 })) };
     // each rule change moves the key a fifth, so a field that keeps changing its rules keeps modulating
     const evo = cur.m.reduce((a, m) => a + m.e, 0), k = (evo * 7) % 12; G.key = k > 6 ? k - 12 : k;
+    // energy: how busy the field is now against how busy it usually is, lifted by emergent structures
+    const nowS = performance.now() / 1000, dt = G.evAt ? Math.min(10, nowS - G.evAt) : 0; G.evAt = nowS;
+    if (prev && prev.id === id && dt > 0) {
+      let ev = 0; cur.m.forEach((m, i) => { const p = prev.m[i]; if (p) ev += Math.max(0, m.d - p.d) + 0.3 * Math.max(0, m.b - p.b) + 2 * Math.max(0, m.e - p.e); });
+      const em = Math.max(0, cur.cdisc - prev.cdisc); if (em && em < 5) G.boost = Math.min(0.6, G.boost + 0.2 * em);
+      const r = (ev + 2 * (em < 5 ? em : 0)) / dt;
+      if (!G.seeded) { G.seeded = 1; G.fast = G.slow = r; }
+      G.fast += (r - G.fast) * (1 - Math.exp(-dt / 15)); G.slow += (r - G.slow) * (1 - Math.exp(-dt / 150)); G.boost *= Math.exp(-dt / 20);
+      G.energy = Math.max(0, Math.min(1, 0.5 + Math.max(-0.45, Math.min(0.45, 0.35 * Math.log2((G.fast + 0.5) / (G.slow + 0.5)))) + G.boost));
+    } else { G.fast = G.slow = 0; G.seeded = 0; G.boost = 0; G.energy = 0.5; }
+    if (s.maxLayer != null) { if (G.maxLayer >= 0 && s.maxLayer > G.maxLayer) G.variant++; G.maxLayer = s.maxLayer; }
     if (drone && s.diversity != null) drone.lp.frequency.setTargetAtTime(260 + 900 * s.diversity, ac.currentTime, 1.5);
     if (on && prev && prev.id === id && !document.hidden) {
       const t = onBeat(), n = cur.m.length, root = rootAt(Math.round((t + G.off) / G.slot));
@@ -4115,7 +4180,7 @@ const SFX = (() => {
   }
   function setMode(m) { mode = m; for (const ln of lanes) if (ln) ln.q.length = 0; }
   return { enable, segs, stats, setMode, mode: () => mode, on: () => on, stream: () => on && dest ? dest.stream : null,
-    state: () => ({ on, mode, bpm: G.bpm, key: G.key, prog: G.prog, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
+    push: e => { G.boost = e; }, state: () => ({ on, mode, bpm: G.bpm, key: G.key, prog: G.prog, sec: G.sec, pend: G.pend, energy: +G.energy.toFixed(3), sections: G.sections.slice(), variant: G.variant, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
@@ -4846,7 +4911,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
