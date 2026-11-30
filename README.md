@@ -66,6 +66,20 @@ Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each 
 
 The "latest move" line shows the most recent thing the field did that was new to it: a refused heading and the turn it forced, a cell opening a new layer, a dye or a swap.
 
+## The Comp (hexfield.org)
+
+hexfield.org hosts one permanent shared field, **the Comp**. Every visitor picks it up automatically from where the last session ended: the constraint memory, the structure catalog, the step count and the rendered trails (depth trails arrive as real 3D geometry, so watchers can orbit them).
+
+- **First visitor:** if no Comp exists yet, the first visitor's field becomes it.
+- **Visitors after that:** one person runs the Comp while everyone else watches it update live. When the runner closes the tab, the lease is freed at once, and the next watcher takes over automatically. Leases are 90 seconds, so even a crash hands it on quickly.
+- **Saving:** progress saves every 20 seconds, or every 10 seconds when the field is running fast. An abrupt close loses at most those last seconds.
+- **Live memory:** the panel lists recent sessions: who ran it, how long, steps added, the step reached, the last move and a thumbnail. Thumbnails are kept for the latest 300 saves.
+- **Names:** visitors without a name run as `guest-xxxx` and can rename themselves. "Go solo" leaves the Comp for a private field; "Back to the Comp" returns.
+
+## Brightness
+
+Depth fields, and flat fields using GPU blends, get a glow made from the light buffer's coarser mip levels. It's laid over the sharp lines and tone-mapped with automatic exposure. A soft, hue-preserving shoulder means dense areas never clip to white. Use the Brightness and Glow sliders to tune it. Trail strength scales with supersampling, so higher resolutions don't look dimmer.
+
 ## Shared fields (hexfield.org)
 
 - One person runs a shared field at a time on a 2-minute lease. Everyone else watches the picture update.

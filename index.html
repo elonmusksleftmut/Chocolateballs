@@ -119,6 +119,14 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .fields b{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fields small{grid-column:1;font:11px/1.35 var(--mono);color:var(--dim);overflow-wrap:anywhere}
 .fields button{grid-row:1 / span 2;grid-column:2;padding:7px 10px}
+.comp{border:1px solid var(--rule);border-radius:2px;padding:12px;margin-bottom:16px}
+.comp h3{margin:0 0 8px;color:var(--glow)}
+.sessions{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.sessions li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;align-items:start}
+.sessions img,.sessions .noimg{width:56px;height:56px;border:1px solid var(--rule);display:block;background:var(--void);cursor:pointer;object-fit:cover}
+.sessions b{font:600 12px/1.3 var(--mono);color:var(--ink)}
+.sessions span{display:block;font:11px/1.4 var(--mono);color:var(--dim);overflow-wrap:anywhere}
+.sessions span.mv{color:var(--ink);opacity:.8}
 .board{margin:0;padding:0;list-style:none;display:grid;gap:4px;font:12px/1.4 var(--mono);counter-reset:r}
 .board li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;counter-increment:r}
 .board li::before{content:counter(r);color:var(--dim)}
@@ -259,7 +267,8 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rules</label>
         <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="10" step="1" value="4"><output id="oSpeed">8×</output></label>
         <label for="rCount">Particles <input type="range" id="rCount" min="0" max="14" step="1" value="7"><output id="oCount">24</output></label>
-        <label for="rBright">Brightness <input type="range" id="rBright" min="0.3" max="2.5" step="0.05" value="1"><output id="oBright">1.00×</output></label>
+        <label for="rBright">Brightness <input type="range" id="rBright" min="0.3" max="3" step="0.05" value="1.15"><output id="oBright">1.15×</output></label>
+        <label for="rGlow">Glow <input type="range" id="rGlow" min="0" max="1.5" step="0.05" value="0.6"><output id="oGlow">0.60</output></label>
         <label class="sel" for="sRes">Resolution <select id="sRes"></select></label>
         <label class="sel" for="sNeedle">Memory needles <select id="sNeedle"></select></label>
         <label class="sel" for="sGlow">Afterglow <select id="sGlow"></select></label>
@@ -277,6 +286,12 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <h2>Shared fields <span id="netState">checking</span></h2>
       <p class="cap" id="netNote" style="margin:0">Looking for the shared field server.</p>
       <div id="netBody" hidden>
+        <div id="compBox" class="comp" hidden>
+          <h3>The Comp · live memory</h3>
+          <p class="cap" id="compStatus" style="margin:0"></p>
+          <div class="btns" style="margin-top:10px"><button id="bComp" type="button" class="primary" hidden>Back to the Comp</button></div>
+          <ol class="sessions" id="compSessions"></ol>
+        </div>
         <div class="ctl">
           <label class="sel" for="handle">Your name <input type="text" id="handle" maxlength="32" placeholder="Name on the board" autocomplete="nickname"></label>
           <label class="sel" for="fieldName">Field name <input type="text" id="fieldName" maxlength="60" placeholder="Name this field"></label>
@@ -1312,7 +1327,7 @@ const { C } = NL;
 const { SR, SB, CAMD, ECHO_LIMIT } = C;
 const SBW = C.SBW;
 const $ = id => document.getElementById(id);
-const STORE = "nullLight.v1", CHECKPOINT_MS = 45000;
+const STORE = "nullLight.v1", CHECKPOINT_MS = 20000;
 const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256, 999];
 const PCOUNTS = [1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
 const GLOWS = [
@@ -1339,7 +1354,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const stage = $("stage"), tableEl = $("table"), rim = $("rim"), trail = $("trail"), glc = $("gl"), heads = $("heads"), memc = $("memmap");
 const rctx = rim.getContext("2d"), tctx = trail.getContext("2d"), hctx = heads.getContext("2d"), mctx = memc.getContext("2d");
 
-const set = { ndStride: 2, speed: 8, running: true, strict: true, structView: false, memView: true, drift: false, glow: GLOWS[0], res: RES[1], bright: 1,
+const set = { ndStride: 2, speed: 8, running: true, strict: true, structView: false, memView: true, drift: false, glow: GLOWS[0], res: RES[1], bright: 1.15, glowAmt: 0.6,
   layers: 3, arrange: "stack", count: 24, lockSpace: "3d", lockPal: "", lockBlend: "", lockRule: "" };
 let view = null, stats = null, overlay = null;
 let archive = [], designCount = 0, rejectedCount = 0, lastShape = "";
@@ -1455,17 +1470,24 @@ const FS_SOLID = `#version 300 es
 precision highp float; uniform vec4 u_c; out vec4 o; void main() { o = u_c; }`;
 const FS_COMPOSITE = `#version 300 es
 precision highp float;
-uniform sampler2D u_acc; uniform sampler2D u_ndl; uniform float u_lod; uniform float u_exp; uniform float u_ndlOn; uniform float u_dim;
+uniform sampler2D u_acc; uniform sampler2D u_ndl; uniform float u_lod; uniform float u_exp; uniform float u_ndlOn; uniform float u_dim; uniform float u_glow;
 in vec2 v_uv; out vec4 o;
+// hue-preserving tone map: the brightest channel is compressed and the others follow, so overlaps keep their colour
+vec3 tm(vec3 a, float k) { float m = max(a.r, max(a.g, a.b)); return m > 1e-6 ? a * ((1.0 - exp(-m * k)) / m) : vec3(0.0); }
 void main() {
   vec3 a = texture(u_acc, v_uv).rgb;
   vec3 avg = textureLod(u_acc, vec2(0.5), u_lod).rgb;
   float mean = max(avg.r, max(avg.g, avg.b));
-  float k = u_exp * 2.2 / (mean * 14.0 + 0.35);
-  float m = max(a.r, max(a.g, a.b));
-  vec3 c = m > 1e-5 ? a * ((1.0 - exp(-m * k)) / m) : vec3(0.0);
+  float k = u_exp * 3.2 / (mean * 11.0 + 0.22);
+  vec3 c = tm(a, k);
+  // glow: the same light, blurred by reading coarser mip levels, laid over the sharp lines
+  vec3 g = tm(textureLod(u_acc, v_uv, 1.5).rgb, k * 1.3) * 0.5 + tm(textureLod(u_acc, v_uv, 3.0).rgb, k * 2.2) * 0.35 + tm(textureLod(u_acc, v_uv, 4.5).rgb, k * 3.5) * 0.25;
+  c += g * u_glow;
   float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = clamp(mix(vec3(l), c, 1.25), 0.0, 1.0);
+  c = max(mix(vec3(l), c, 1.22), 0.0);
+  // soft shoulder instead of a hard clip, still hue-preserving
+  float m = max(c.r, max(c.g, c.b));
+  if (m > 0.82) c *= (0.82 + 0.18 * (1.0 - exp(-(m - 0.82) / 0.18))) / m;
   c = max(c, texture(u_ndl, v_uv).rgb * u_ndlOn);
   c *= u_dim;
   vec3 bg = vec3(5.0, 6.0, 10.0) / 255.0;
@@ -1619,7 +1641,8 @@ function drawRingRange(L, start, n) {
   if (start + n <= cap) gl.drawArrays(gl.LINES, start * 2, n * 2);
   else { const f = cap - start; gl.drawArrays(gl.LINES, start * 2, f * 2); gl.drawArrays(gl.LINES, 0, (n - f) * 2); }
 }
-const trailGain = L => Math.min(1.6, L.blend.a * (GLR.half ? 1 : 0.5));
+// thin 1-pixel lines in a supersampled buffer lose brightness when scaled down, so the gain grows with the supersampling
+const trailGain = L => Math.min(2.6, L.blend.a * (GLR.half ? 1 : 0.5) * Math.max(1, glc.width / Math.max(1, S * dpr)));
 // add new light to a target, or redraw it completely
 function accUpdate(T, mats, full, steps, limit) {
   const gl = GLR.gl, P = GLR.P;
@@ -1704,7 +1727,7 @@ function composite(T, outFbo, w, h, dim) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.acc.tex); gl.uniform1i(U(P.comp, "u_acc"), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.ndl.tex); gl.uniform1i(U(P.comp, "u_ndl"), 1);
   gl.activeTexture(gl.TEXTURE0);
-  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright);
+  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt);
   gl.uniform1f(U(P.comp, "u_ndlOn"), set.memView && view.space === "3d" ? 1 : 0); gl.uniform1f(U(P.comp, "u_dim"), dim);
   gl.bindVertexArray(GLR.empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -1829,7 +1852,7 @@ function strokeSegs(L, s) {
     const zb = d3 ? Math.min(2, Math.floor((s[i * 8 + 2] + s[i * 8 + 5]) * 1.5)) : 0, key = s[i * 8 + 6] * 3 + zb;
     let b = buckets.get(key); if (!b) buckets.set(key, b = []); b.push(i);
   }
-  tctx.globalCompositeOperation = L.blend.op; tctx.lineWidth = 1.05 * W / S; tctx.lineCap = "round"; tctx.lineJoin = "round";
+  tctx.globalCompositeOperation = L.blend.op; tctx.lineWidth = 1.2 * W / S; tctx.lineCap = "round"; tctx.lineJoin = "round";
   for (const [key, idx] of buckets) {
     tctx.strokeStyle = L.colors[Math.floor(key / 3)].stroke; tctx.globalAlpha = Math.min(1, (d3 ? [1, 0.65, 0.4][key % 3] : 1) * L.alphaMul * set.bright);
     tctx.beginPath();
@@ -1913,7 +1936,7 @@ function onStats(m) {
   if (!view || m.id !== view.id) return;
   stats = m.s; overlay = m.overlay;
   // flat trails thin out as the field gets deeper, so dense areas stay coloured instead of burning to white
-  m.s.members.forEach((ms, i) => { const L = view.layers[i]; if (L) L.alphaMul = 1 / Math.sqrt(1 + 0.6 * ms.marks / Math.max(1, ms.reachable)); });
+  m.s.members.forEach((ms, i) => { const L = view.layers[i]; if (L) L.alphaMul = Math.max(0.35, 1 / Math.sqrt(1 + 0.25 * ms.marks / Math.max(1, ms.reachable))); });
   for (const [id, msg, cls] of m.logs) log(id, msg, cls);
   if (!isWatching()) updateHud();
   updateCollab(); updateStructPanel();
@@ -2239,7 +2262,7 @@ async function loadField(state, visuals) {
 }
 
 // ================= shared fields (Supabase through the hexfield.org worker) =================
-const net = { online: false, runner: "", handle: "", list: [], busy: false };
+const net = { online: false, runner: "", handle: "", list: [], busy: false, comp: null, compTried: false };
 try { net.runner = sessionStorage.getItem("nl.runner") || ""; } catch (e) {}
 if (!net.runner) { net.runner = crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ Math.random() * 16 >> c / 4).toString(16)); try { sessionStorage.setItem("nl.runner", net.runner); } catch (e) {} }
 try { net.handle = localStorage.getItem("nl.handle") || ""; } catch (e) {}
@@ -2249,6 +2272,13 @@ async function api(path, body) {
   if (!r.ok) throw new Error((j && (j.message || j.error)) || `server said ${r.status}`);
   return j;
 }
+// visitors who never typed a name still run the Comp under a guest name they can change
+function ensureHandle() {
+  let h = $("handle").value.trim() || net.handle;
+  if (!h) { h = "guest-" + Math.random().toString(16).slice(2, 6); $("handle").value = h; }
+  net.handle = h; try { localStorage.setItem("nl.handle", h); } catch (e) {}
+  return h;
+}
 function needHandle() {
   const h = $("handle").value.trim();
   if (!h) { setText($("myRun"), "Add your name first, so the board knows whose steps these are."); $("handle").focus(); return null; }
@@ -2257,11 +2287,13 @@ function needHandle() {
 }
 async function netCheck() {
   try {
-    net.list = await api("nl_fields?select=id,name,step,holder_handle,lease_until,created_by,latest_move,updated_at&order=updated_at.desc&limit=12") || [];
+    net.list = await api("nl_fields?select=id,name,step,holder_handle,lease_until,created_by,latest_move,updated_at,created_at,main&order=updated_at.desc&limit=12") || [];
+    const comp = await api("nl_fields?main=eq.true&select=id,name,step,holder_handle,lease_until,created_by,latest_move,updated_at,created_at");
+    net.comp = comp && comp[0] || null;
     if (!net.online) { net.online = true; $("netBody").hidden = false; }
     setText($("netState"), "online");
-    setText($("netNote"), "Share a field and your group can watch it grow, then take turns running it. One person runs a field at a time. Progress saves every 45 seconds, and the board counts the steps each person adds.");
-    renderFields(); renderBoard();
+    setText($("netNote"), "The Comp is one field that never ends: whoever opens hexfield.org picks it up exactly where the last session stopped, memory and picture included. One person runs it at a time and everyone else watches live; when the runner leaves, the next visitor takes over automatically. Progress saves every 20 seconds, and the board counts the steps each person adds.");
+    renderFields(); renderBoard(); renderComp();
   } catch (e) {
     net.online = false; $("netBody").hidden = true;
     setText($("netState"), "offline");
@@ -2277,7 +2309,7 @@ function renderFields() {
   for (const row of net.list) {
     const mine = view && view.shared && view.shared.fieldId === row.id;
     const li = document.createElement("li"); if (mine) li.className = "mine";
-    const b = document.createElement("b"); b.textContent = row.name;
+    const b = document.createElement("b"); b.textContent = row.main ? `${row.name} · the Comp` : row.name;
     const s = document.createElement("small"); s.textContent = `step ${commas(row.step)} · ${leaseFree(row) ? "free to run" : "running: " + row.holder_handle} · by ${row.created_by}`;
     const btn = document.createElement("button"); btn.type = "button"; btn.textContent = mine ? "Open" : "Join"; btn.disabled = !!mine;
     btn.addEventListener("click", () => joinField(row.id));
@@ -2298,45 +2330,89 @@ function sharedUI() {
   $("bShare").hidden = !!sh; $("bLeave").hidden = !sh; $("bTake").hidden = !(sh && sh.role === "watcher");
   $("bNew").disabled = !!sh; $("bNew").title = sh ? "Leave the shared field to skip" : "";
   const el = $("dShared"); el.hidden = !sh;
-  if (sh) setText(el, sh.role === "runner" ? `shared field "${sh.name}" · you are running it` : `shared field "${sh.name}" · watching ${sh.holder || "nobody"}`);
+  if (sh) setText(el, sh.main ? (sh.role === "runner" ? "the Comp · you are running it; it saves every 20 s and passes on when you leave" : `the Comp · watching ${sh.holder || "nobody"} live; you take over when they leave`)
+    : sh.role === "runner" ? `shared field "${sh.name}" · you are running it` : `shared field "${sh.name}" · watching ${sh.holder || "nobody"}`);
+  setText($("bLeave"), sh && sh.main ? "Go solo" : "Leave field");
   if (sh && sh.role === "runner") setText($("myRun"), `Your run: ${dur(sh.myTime)} · ${commas(view.step - sh.joinStep)} steps run.`);
   else if (sh) setText($("myRun"), sh.holder ? `${sh.holder} is running this field. The picture refreshes when they save.` : "Nobody is running this field. Take over to continue it.");
   else setText($("myRun"), "");
 }
 async function packForShare() {
-  const p = await simCall({ t: "pack", b64: true, geo: true, geoLimit: 60000 });
-  return { p, image: view.gl ? snapshot(1024, 0.86) : trailJpeg(1024, 0.88), geometry: p.geoB64 || null };
+  const p = await simCall({ t: "pack", b64: true, geo: true, geoLimit: 40000 });
+  return { p, image: view.gl ? snapshot(768, 0.86) : trailJpeg(1024, 0.88), geometry: p.geoB64 || null };
 }
-async function shareField() {
-  const handle = needHandle(); if (!handle || net.busy || !view) return;
+async function shareField(opts = {}) {
+  const handle = opts.auto ? ensureHandle() : needHandle(); if (!handle || net.busy || !view) return false;
   net.busy = true; $("bShare").disabled = true;
+  let ok = false;
   try {
-    const name = ($("fieldName").value.trim() || view.id).slice(0, 60);
+    const name = (opts.name || $("fieldName").value.trim() || view.id).slice(0, 60);
     const { p, image, geometry } = await packForShare();
-    const id = await api("rpc/nl_create_field", { p_name: name, p_recipe: view.recipe, p_handle: handle, p_runner: net.runner, p_state: p.b64, p_image: image, p_geometry: geometry, p_step: p.step });
-    view.shared = { fieldId: id, name, role: "runner", ckStep: p.step, ckAt: Date.now(), joinStep: p.step, myTime: 0, holder: handle };
-    idb.del("solo"); log(view.id, `shared as "${name}"`, "ok"); sharedUI(); netCheck();
+    const id = await api("rpc/nl_create_field", { p_name: name, p_recipe: view.recipe, p_handle: handle, p_runner: net.runner, p_state: p.b64, p_image: image, p_geometry: geometry, p_step: p.step, p_main: !!opts.main });
+    view.shared = { fieldId: id, name, main: !!opts.main, role: "runner", ckStep: p.step, ckAt: Date.now(), joinStep: p.step, myTime: 0, holder: handle };
+    idb.del("solo"); log(view.id, opts.main ? `started the Comp: everyone who visits will continue this field` : `shared as "${name}"`, "ok"); sharedUI(); ok = true;
   } catch (e) { setText($("myRun"), `Could not share: ${e.message}`); }
   net.busy = false; $("bShare").disabled = false;
+  netCheck();
+  return ok;
 }
-async function joinField(id) {
-  const handle = needHandle(); if (!handle || net.busy) return;
+// load a shared field exactly as its last session left it (memory, trails and step), then run it if nobody else is
+async function joinField(id, opts = {}) {
+  const handle = opts.auto ? ensureHandle() : needHandle(); if (!handle || net.busy) return;
   net.busy = true;
   try {
     if (view && view.shared && view.shared.role === "runner") await checkpoint(true);
     else if (view && !view.shared) await autosave();
-    const rows = await api(`nl_fields?id=eq.${encodeURIComponent(id)}&select=id,name,step,state,image,geometry,holder_handle,lease_until,latest_move,updated_at`);
+    const rows = await api(`nl_fields?id=eq.${encodeURIComponent(id)}&select=id,name,step,state,image,geometry,holder_handle,lease_until,latest_move,updated_at,main`);
     const row = rows && rows[0]; if (!row) throw new Error("that field is gone");
+    row.step = Number(row.step);
     await loadField(fromB64(row.state).buffer, { geo: row.geometry ? fromB64(row.geometry).buffer : null, workerGeo: true, image: row.image });
     simSend({ t: "setStep", v: row.step }); view.step = row.step;
-    view.shared = { fieldId: row.id, name: row.name, role: "watcher", ckStep: row.step, ckAt: Date.now(), joinStep: row.step, myTime: 0, holder: leaseFree(row) ? "" : row.holder_handle, seen: row.updated_at };
+    view.shared = { fieldId: row.id, name: row.name, main: !!row.main, role: "watcher", ckStep: row.step, ckAt: Date.now(), joinStep: row.step, myTime: 0, holder: leaseFree(row) ? "" : row.holder_handle, seen: row.updated_at };
+    if (row.latest_move) setText($("dLatest"), row.latest_move);
     const c = await api("rpc/nl_claim", { p_field: row.id, p_runner: net.runner, p_handle: handle });
-    if (c && c.ok) { view.shared.role = "runner"; view.shared.holder = handle; log(view.id, `joined "${row.name}" at step ${commas(row.step)} and took the run`, "ok"); }
-    else { view.shared.holder = c && c.holder; log(view.id, `watching "${row.name}" while ${view.shared.holder} runs it`, ""); }
+    if (c && c.ok) { view.shared.role = "runner"; view.shared.holder = handle; log(view.id, row.main ? `picked up the Comp at step ${commas(row.step)}, where the last session ended` : `joined "${row.name}" at step ${commas(row.step)} and took the run`, "ok"); }
+    else { view.shared.holder = c && c.holder; log(view.id, `watching ${row.main ? "the Comp" : `"${row.name}"`} while ${view.shared.holder} runs it; you take over when they leave`, ""); }
     simSend({ t: "watch", v: view.shared.role === "watcher" }); simSend({ t: "run", v: set.running });
-    sharedUI(); renderFields(); renderBoard();
+    sharedUI(); renderFields(); renderBoard(); renderComp();
   } catch (e) { setText($("myRun"), `Could not join: ${e.message}`); simSend({ t: "run", v: set.running }); }
   net.busy = false;
+}
+const ago = t => { const s = Math.max(0, (Date.now() - new Date(t).getTime()) / 1000); return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
+// the Comp's live memory: consecutive checkpoints by the same person are one session
+let compFetchAt = 0;
+async function renderComp(force) {
+  const box = $("compBox"), c = net.comp;
+  box.hidden = !c; if (!c) return;
+  const inComp = view && view.shared && view.shared.fieldId === c.id;
+  $("bComp").hidden = inComp;
+  const running = leaseFree(c) ? "nobody is running it right now, so the next visitor picks it up" : `${c.holder_handle} is running it now`;
+  setText($("compStatus"), `Started by ${c.created_by} ${ago(c.created_at)}. Step ${commas(c.step)}; ${running}.${inComp ? "" : " You are on a solo field."}`);
+  if (!force && Date.now() - compFetchAt < 25000) return;
+  compFetchAt = Date.now();
+  try {
+    const rows = await api(`nl_checkpoints?field_id=eq.${encodeURIComponent(c.id)}&select=step,steps_added,handle,thumb,latest_move,created_at&order=created_at.desc&limit=80`) || [];
+    const sessions = [];
+    for (const r of rows) {
+      const last = sessions[sessions.length - 1];
+      if (last && last.handle === r.handle && new Date(last.start) - new Date(r.created_at) < 5 * 60000) { last.start = r.created_at; last.steps += r.steps_added; last.thumb = last.thumb || r.thumb; }
+      else sessions.push({ handle: r.handle, start: r.created_at, end: r.created_at, steps: r.steps_added, step: r.step, thumb: r.thumb, move: r.latest_move });
+    }
+    const ol = $("compSessions"); ol.innerHTML = "";
+    for (const se of sessions.slice(0, 10)) {
+      const li = document.createElement("li");
+      const im = se.thumb ? document.createElement("img") : document.createElement("div");
+      if (se.thumb) { im.src = se.thumb; im.alt = ""; im.addEventListener("click", () => openViewer(se.thumb, `${se.handle}'s session ended at step ${commas(se.step)}`, null)); } else im.className = "noimg";
+      const tx = document.createElement("div");
+      const mins = Math.max(1, Math.round((new Date(se.end) - new Date(se.start)) / 60000));
+      tx.innerHTML = "<b></b><span></span><span class=\"mv\"></span>";
+      tx.children[0].textContent = se.handle;
+      tx.children[1].textContent = `${ago(se.end)} · ${mins} min · +${fmt(se.steps)} steps · reached step ${commas(se.step)}`;
+      tx.children[2].textContent = se.move || "";
+      li.append(im, tx); ol.append(li);
+    }
+    if (!sessions.length) ol.innerHTML = `<li><div class="noimg"></div><div><span>No sessions yet.</span></div></li>`;
+  } catch (e) {}
 }
 async function checkpoint(final) {
   const sh = view && view.shared; if (!sh || sh.role !== "runner" || sh.saving) return;
@@ -2368,7 +2444,9 @@ async function watchTick() {
   try {
     const rows = await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=step,holder_handle,lease_until,latest_move,updated_at`);
     const row = rows && rows[0]; if (!row) return;
+    row.step = Number(row.step);
     sh.holder = leaseFree(row) ? "" : row.holder_handle;
+    if (!sh.holder && sh.main && !net.busy) { await joinField(sh.fieldId, { auto: true }); return; }
     if (row.updated_at !== sh.seen) {
       sh.seen = row.updated_at;
       const v = await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=${view.gl ? "geometry" : "image"}`);
@@ -2381,11 +2459,18 @@ async function watchTick() {
 }
 setInterval(() => {
   if (!view) return;
-  if (view.shared && view.shared.role === "runner" && Date.now() - view.shared.ckAt > CHECKPOINT_MS) checkpoint(false);
+  // save every 20 s, or every 10 s when the field is running fast, so a closed tab loses as little as possible
+  const sh = view.shared, since = Date.now() - (sh ? sh.ckAt : 0);
+  if (sh && sh.role === "runner" && (since > CHECKPOINT_MS || (since > 10000 && view.step - sh.ckStep > 40000))) checkpoint(false);
 }, 5000);
 setInterval(() => { if (view && !view.shared) autosave(); }, 15000);
-setInterval(watchTick, 15000);
+setInterval(watchTick, 8000);
 setInterval(() => { if (view && view.shared) renderFields(); netCheck(); }, 30000);
+// closing the tab frees the Comp at once (a tiny keepalive request), so the next visitor never waits for the lease
+window.addEventListener("pagehide", () => {
+  const sh = view && view.shared;
+  if (sh && sh.role === "runner") try { fetch("/api/rpc/nl_release", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ p_field: sh.fieldId, p_runner: net.runner }) }); } catch (e) {}
+});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "hidden" || !view) return;
   if (view.shared && view.shared.role === "runner") {
@@ -2456,6 +2541,7 @@ $("cRule").addEventListener("change", e => setStrict(e.target.checked));
 $("rSpeed").addEventListener("input", e => { set.speed = SPEEDS[+e.target.value]; setText($("oSpeed"), set.speed >= 999 ? "Max" : set.speed + "×"); simSend({ t: "speed", v: set.speed }); });
 $("rCount").addEventListener("input", e => { set.count = PCOUNTS[+e.target.value]; setText($("oCount"), String(set.count)); });
 $("rBright").addEventListener("input", e => { set.bright = +e.target.value; setText($("oBright"), set.bright.toFixed(2) + "×"); });
+$("rGlow").addEventListener("input", e => { set.glowAmt = +e.target.value; setText($("oGlow"), set.glowAmt.toFixed(2)); });
 $("bMem").addEventListener("click", () => { GLR.ndlDirty = true; });
 function fillSelect(id, list, onSet, auto, label, value) {
   const s = $(id); s.innerHTML = "";
@@ -2478,6 +2564,7 @@ $("fieldName").addEventListener("input", () => { $("fieldName").dataset.auto = "
 $("bShare").addEventListener("click", shareField);
 $("bLeave").addEventListener("click", leaveField);
 $("bTake").addEventListener("click", () => view && view.shared && joinField(view.shared.fieldId));
+$("bComp").addEventListener("click", () => net.comp && joinField(net.comp.id, { auto: true }));
 $("viewClose").addEventListener("click", closeViewer);
 let eraseArmed = 0;
 $("bErase").addEventListener("click", () => {
@@ -2523,6 +2610,8 @@ tableEl.addEventListener("dblclick", () => { if (view && view.gl) home(); });
   await startSim();
   simSend({ t: "speed", v: set.speed }); simSend({ t: "strict", v: set.strict }); simSend({ t: "needles", v: set.memView }); sendArchive();
   if (inlineMode) log("—", "Web Workers are blocked here, so the simulation runs on the page thread and may stutter", "echo");
+  await netCheck();
+  if (net.online && net.comp) { await joinField(net.comp.id, { auto: true }); if (view) { requestAnimationFrame(frame); exposeTest(); return; } }
   let resumed = false;
   const saved = await idb.get("solo");
   if (saved && saved.state) {
@@ -2536,13 +2625,16 @@ tableEl.addEventListener("dblclick", () => { if (view && view.gl) home(); });
   if (!resumed) await newField();
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) setRunning(false); else simSend({ t: "run", v: true });
   requestAnimationFrame(frame);
-  netCheck();
+  if (net.online && !net.comp) setTimeout(async () => { if (view && !view.shared && !net.comp) { if (!(await shareField({ main: true, auto: true, name: "The Comp" }))) { await netCheck(); if (net.comp) joinField(net.comp.id, { auto: true }); } } }, 6000);
+  exposeTest();
+})();
+function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
-    lock: o => Object.assign(set, o), still: saveStill, cam, home,
+    lock: o => Object.assign(set, o), still: saveStill, cam, home, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
-})();
+}
 })();
 </script>
