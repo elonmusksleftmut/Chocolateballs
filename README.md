@@ -112,6 +112,25 @@ In the Comp, each person runs one layer, all at the same time.
 
 Particles are small lit spheres: a diffuse body lit from the upper left, a tight highlight, a coloured rim and a soft halo. They're smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
 
+## Evolving rules
+
+A layer that stops finding new structure changes its own rules. Every 12,000 steps it counts its new structures (emergent credit counts triple). If a window brings fewer than 2.5, it moves to a palette, blend and colour rule it has never used. The new set also can't match another layer's current one, and the palette always changes.
+
+- A set of rules lasts at least two windows and at least a minute. After a set that found little, the next one has to last longer (up to eight windows), so an old field doesn't keep flipping. Layers start 20 seconds apart, so they don't all change at once.
+- A palette, blend or colour rule you pick yourself stays locked; evolution only changes the others.
+- The layer's history travels with its saves, so in the Comp whoever takes a layer over carries on without repeating it. Each layer card shows which rule set it's on.
+- The "Evolving rules" box (key `E`) turns it off.
+
+## Sound
+
+"Sound" (key `A`) gives each layer its own voice.
+
+- **Trails:** the light each layer draws plays notes now and then. The particle's colour picks the note (12 colours on a pentatonic scale, each layer in its own key), its position sets the pan, and in depth mode farther notes are quieter and darker.
+- **Events:** a new structure rings a bell whose chord depends on its kind. A ban thuds, a rule change climbs a scale, and an emergent structure plays a chord from the layers that made it.
+- **Drone:** a low drone opens up as the layers grow more different.
+- **Recording:** with sound on, recordings include it.
+- **Off by default.** Once you turn it on, it comes back on with your first click or key on later visits.
+
 ## Frame rate
 
 The Time stat shows the frame rate. If frames take 40 ms or more for 3 seconds, the page drops one resolution tier, and once at the lowest it draws fewer memory needles (down to every 3rd cell). It doesn't react while you're moving the camera.
@@ -133,4 +152,4 @@ Pieces:
 - `worker/`: a Cloudflare Worker that serves the page and passes `/api/*` through to Supabase, so the key stays server-side. Build with `node worker/build.mjs`, then deploy with `npx wrangler deploy -c worker/wrangler.toml`.
 - The Worker needs `SUPABASE_URL` (in `wrangler.toml`) and a `SUPABASE_KEY` secret (the project's publishable key): `npx wrangler secret put SUPABASE_KEY -c worker/wrangler.toml`.
 
-Keys: `Space` pause · `S` skip · `M` memory needles/overlay · `T` structure overlay · `R` no-repeat rules · `H` one-point view · `D` drift camera.
+Keys: `Space` pause · `S` skip · `M` memory needles/overlay · `T` structure overlay · `R` no-repeat rules · `E` evolving rules · `A` sound · `H` one-point view · `D` drift camera.

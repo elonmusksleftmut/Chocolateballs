@@ -263,9 +263,11 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bDrift" type="button" aria-pressed="false">Drift camera</button>
         <button id="bStill" type="button">Save still</button>
         <button id="bRec" type="button" aria-pressed="false">Record</button>
+        <button id="bSound" type="button" aria-pressed="false">Sound</button>
       </div>
       <div class="ctl">
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rules</label>
+        <label class="toggle"><input type="checkbox" id="cEvo" checked> Evolving rules</label>
         <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="10" step="1" value="4"><output id="oSpeed">8×</output></label>
         <label for="rCount">Particles <input type="range" id="rCount" min="0" max="14" step="1" value="7"><output id="oCount">24</output></label>
         <label for="rBright">Brightness <input type="range" id="rBright" min="0.3" max="3" step="0.05" value="1.15"><output id="oBright">1.15×</output></label>
@@ -498,7 +500,8 @@ for (let ry = 0; ry < SR; ry++) for (let rx = 0; rx < SR; rx++) macroOfRegion[ry
 
 // scratch outputs, so hot paths allocate nothing
 let SPX = 0, SPY = 0, SRG = 0, SBN = 0, SLEN = 0, NX = 0, NY = 0, NZ = 0;
-let strict = true;
+let strict = true, evolveOn = true, evoLock = {};
+const EVO_WINDOW = 12000;
 const logs = [];
 const logEv = (id, msg, cls) => { logs.push([id, msg, cls || ""]); if (logs.length > 40) logs.shift(); };
 const depthWord = wz => wz > 0.45 ? "deeper into the tunnel" : wz < -0.45 ? "back toward the viewer" : "across the tunnel";
@@ -954,6 +957,34 @@ class Field {
     }
     this.ord = null; this.r = { ...this.r, count: n };
   }
+  // ----- evolving rules: a layer whose discoveries stall moves to a palette, blend and colour rule it has never used
+  comboKey() { return `${this.r.pal}|${this.r.blend}|${this.r.rule}`; }
+  gainNow() { return this.discoveries + 3 * this.emergentCredit; }
+  evolveCheck(others, lock) {
+    const ev = this.evo || (this.evo = { ws: this.step, wg: this.gainNow(), wins: 0, eg: 0, barren: 0, n: 0, t: Date.now() + this.idx * 20000, used: [this.comboKey()], hist: [] });
+    if (this.step - ev.ws < EVO_WINDOW) return false;
+    const g = this.gainNow(), gain = g - ev.wg;
+    ev.ws = this.step; ev.wg = g; ev.wins++; ev.eg += gain;
+    // an epoch lasts at least two windows, longer after epochs that found little, so a mature field doesn't churn
+    if (ev.wins < Math.min(8, 2 + ev.barren) || gain >= 2.5 || Date.now() - (ev.t || 0) < 60000) return false;
+    const space = this.d3 ? "3d" : "2d", used = new Set(ev.used.concat(others)), cur = this.r, cands = [];
+    const pals = lock.pal ? [lock.pal] : NL.PALETTES.map(x => x.key), blends = lock.blend ? [lock.blend] : NL.blendsFor(space).map(x => x.key), rules = lock.rule ? [lock.rule] : NL.RULES.map(x => x.key);
+    for (const pal of pals) for (const blend of blends) for (const rule of rules) {
+      const k = `${pal}|${blend}|${rule}`;
+      if (used.has(k) || (!lock.pal && pal === cur.pal)) continue;
+      cands.push({ pal, blend, rule, k });
+    }
+    if (!cands.length) { ev.used = [this.comboKey()]; return false; }
+    const c = cands[Math.floor(this.rng() * cands.length)], from = this.comboKey();
+    ev.barren = ev.eg < 3 ? ev.barren + 1 : 0; ev.wins = 0; ev.eg = 0; ev.n++; ev.t = Date.now();
+    ev.used.push(c.k); if (ev.used.length > 600) ev.used.splice(0, ev.used.length - 600);
+    ev.hist.unshift({ step: this.step, from, to: c.k }); if (ev.hist.length > 12) ev.hist.pop();
+    this.setRecipe({ pal: c.pal, blend: c.blend, rule: c.rule, hueBase: Math.floor(this.rng() * 360) });
+    const nm = (list, k) => (list.find(x => x.key === k) || {}).name || k;
+    const text = `${nm(NL.PALETTES, c.pal)} · ${nm(NL.BLENDS, c.blend)} · ${nm(NL.RULES, c.rule)}`;
+    this.said(`stopped finding new structure, so its rules moved to ${text}`);
+    return text;
+  }
   segsFromGeo() {
     const n = this.gcap ? this.gcount : 0, s = new Float32Array(n * 8);
     for (let j = 0; j < n; j++) { const i = ((this.ghead - n + j) % this.gcap + this.gcap) % this.gcap, k = j * 8; for (let q = 0; q < 6; q++) s[k + q] = this.gq[i * 6 + q] / 65535; s[k + 6] = this.gc[i]; s[k + 7] = this.gb[i]; }
@@ -961,7 +992,7 @@ class Field {
   }
   headState() {
     const keys = ["r", "marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
-      "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest"];
+      "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest", "evo"];
     const o = {}; for (const k of keys) o[k] = this[k];
     o.parts = this.parts.map(p => [p.x, p.y, p.z, p.vx, p.vy, p.vz, p.spin, p.g]);
     return o;
@@ -975,7 +1006,7 @@ class Field {
       forced: this.forced, forcedRecent: this.forcedRate(), bounces: this.bounces, uniqueBounces: this.uniqueBounces, dyes: this.dyes, swaps: this.swaps,
       discoveries: this.discoveries, repeats: this.repeats, bans: this.bans, crossBans: this.crossBans, unique: this.unique, shared: this.shared,
       emergentCredit: this.emergentCredit, contribution: this.contribution, live: this.comps.length, jolts: this.jolts, latest: this.latest, found: this.found.slice(0, 6),
-      step: this.step, remote: this.remote };
+      step: this.step, remote: this.remote, evo: this.evo ? this.evo.n : 0 };
   }
   // ----- one layer saved on its own: the full memory, for whoever runs this layer next
   async packLayer() {
@@ -1273,6 +1304,14 @@ class Ensemble {
     this.clive = clive; this.ccomps = ccomps;
     for (const m of ms) if (local(m)) { const rr = m.recent; for (let i = 0; i < rr.length; i++) rr[i] *= 0.85; }
     this.judge();
+    if (evolveOn) {
+      let moved = false;
+      for (const m of ms) if (local(m)) {
+        const text = m.evolveCheck(ms.filter(o => o !== m).map(o => o.comboKey()), evoLock);
+        if (text) { this.recipe.members[m.idx] = m.r; moved = true; logEv(this.id, `layer ${m.name} stalled at step ${commas(m.step)}; its rules moved to ${text}`, "ok"); }
+      }
+      if (moved) postRecipe();
+    }
   }
   // emergent structures from a shared catalog count as already found here
   mergeCollective(cat) {
@@ -1559,6 +1598,7 @@ self.onmessage = async e => {
     } else if (m.t === "speed") speed = m.v;
     else if (m.t === "run") { running = m.v; lastT = 0; }
     else if (m.t === "strict") strict = m.v;
+    else if (m.t === "evolve") { evolveOn = m.v; evoLock = m.lock || {}; }
     else if (m.t === "watch") watching = m.v;
     else if (m.t === "needles") { needlesOn = m.v; if (m.stride) needleStride = m.stride; lastMem = 0; }
     else if (m.t === "target") { target = m.v; lastStats = lastMem = 0; }
@@ -1635,7 +1675,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const stage = $("stage"), tableEl = $("table"), rim = $("rim"), trail = $("trail"), glc = $("gl"), heads = $("heads"), memc = $("memmap");
 const rctx = rim.getContext("2d"), tctx = trail.getContext("2d"), hctx = heads.getContext("2d"), mctx = memc.getContext("2d");
 
-const set = { ndStride: 2, speed: 8, running: true, strict: true, structView: false, memView: true, drift: false, glow: GLOWS[0], res: RES[1], bright: 1.15, glowAmt: 0.6,
+const set = { ndStride: 2, speed: 8, running: true, strict: true, evolve: true, structView: false, memView: true, drift: false, glow: GLOWS[0], res: RES[1], bright: 1.15, glowAmt: 0.6,
   layers: 3, arrange: "stack", count: 24, lockSpace: "3d", lockPal: "", lockBlend: "", lockRule: "" };
 let view = null, stats = null, overlay = null;
 let archive = [], designCount = 0, rejectedCount = 0, lastShape = "";
@@ -2254,6 +2294,7 @@ function drawStructures() {
 // every layer keeps its own step; a remote layer's segments are only drawn once (newer births than already shown)
 function drawLayerSegs(L, s) {
   if (!s || !s.length) return;
+  SFX.segs(L, s);
   for (let k = 7; k < s.length; k += 8) if (s[k] > L.lastBirth) L.lastBirth = s[k];
   if (view.gl) ringAppend(L, s); else { (L.pend = L.pend || []).push(s); L.pendN = (L.pendN || 0) + s.length / 8; }
 }
@@ -2262,7 +2303,7 @@ function applySegs(idx, s, dripMs) {
   let first = 0; while (first < s.length / 8 && s[first * 8 + 7] <= L.lastBirth) first++;
   const fresh = first ? s.slice(first * 8) : s; if (!fresh.length) return;
   for (let k = 7; k < fresh.length; k += 8) if (fresh[k] > L.lastBirth) L.lastBirth = fresh[k];
-  if (!dripMs) { if (view.gl) ringAppend(L, fresh); else { (L.pend = L.pend || []).push(fresh); L.pendN = (L.pendN || 0) + fresh.length / 8; } return; }
+  if (!dripMs) { SFX.segs(L, fresh); if (view.gl) ringAppend(L, fresh); else { (L.pend = L.pend || []).push(fresh); L.pendN = (L.pendN || 0) + fresh.length / 8; } return; }
   (L.drips = L.drips || []).push({ s: fresh, t0: performance.now(), dur: dripMs, done: 0 });
 }
 // peers' light arrives in pulses; it is drawn out over the gap between pulses so their layers look live
@@ -2273,7 +2314,7 @@ function dripTick() {
     if (!L.drips || !L.drips.length) continue;
     for (const d of L.drips) {
       const n = d.s.length / 8, upto = Math.min(n, Math.ceil(n * Math.min(1, (now - d.t0) / d.dur)));
-      if (upto > d.done) { const part = d.s.subarray(d.done * 8, upto * 8); if (view.gl) ringAppend(L, part); else { (L.pend = L.pend || []).push(part.slice()); L.pendN = (L.pendN || 0) + upto - d.done; } d.done = upto; }
+      if (upto > d.done) { const part = d.s.subarray(d.done * 8, upto * 8); SFX.segs(L, part); if (view.gl) ringAppend(L, part); else { (L.pend = L.pend || []).push(part.slice()); L.pendN = (L.pendN || 0) + upto - d.done; } d.done = upto; }
     }
     L.drips = L.drips.filter(d => d.done < d.s.length / 8);
   }
@@ -2348,6 +2389,7 @@ function onStats(m) {
   // flat trails thin out as the field gets deeper, so dense areas stay coloured instead of burning to white
   m.s.members.forEach((ms, i) => { const L = view.layers[i]; if (L) L.alphaMul = Math.max(0.35, 1 / Math.sqrt(1 + 0.25 * ms.marks / Math.max(1, ms.reachable))); });
   for (const [id, msg, cls] of m.logs) log(id, msg, cls);
+  SFX.stats(view.id, m.s);
   if (!isWatching()) updateHud();
   updateCollab(); updateStructPanel();
 }
@@ -2450,7 +2492,7 @@ function updateCollab() {
     : `${uniq} unique`);
   s.members.forEach((m, i) => {
     const d = $(`cbm${i}`); if (!d) return;
-    setHTML(d.querySelector(".ms"), `${view.shared && view.shared.layered ? `step <b>${commas(m.step || 0)}</b> · ` : ""}<b>${m.discoveries}</b> found · <b>${m.unique}</b> unique · ${m.shared} shared · ${m.emergentCredit.toFixed(1)} emergent credit · ${m.crossBans} dropped · ${Math.round(m.forcedRecent * 100)}% forced · ${Math.round(m.contribution * 100)}% of the credit`);
+    setHTML(d.querySelector(".ms"), `${view.shared && view.shared.layered ? `step <b>${commas(m.step || 0)}</b> · ` : ""}<b>${m.discoveries}</b> found · <b>${m.unique}</b> unique · ${m.shared} shared · ${m.emergentCredit.toFixed(1)} emergent credit · ${m.crossBans} dropped · ${Math.round(m.forcedRecent * 100)}% forced · ${Math.round(m.contribution * 100)}% of the credit${m.evo ? ` · rule set ${m.evo + 1}` : ""}`);
     d.querySelector(".cbar i").style.width = (m.contribution * 100) + "%";
   });
   if (n > 1 && s.sim) {
@@ -2611,16 +2653,118 @@ function playTimeline() {
 }
 $("tlPlay").addEventListener("click", playTimeline);
 $("tlRange").addEventListener("input", e => { stopTimeline(); showFrame(+e.target.value); });
+// ================= sound =================
+// each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
+// new structures ring by kind, bans thud, emergent structures sound the layers together, rule changes climb
+const SFX = (() => {
+  const SCALE = [0, 2, 3, 7, 9], ROOTS = [0, 7, 3, 10], BASE = 110;
+  const TIMBRE = [{ type: "sine", fm: 2, d: 1.5, g: 0.05 }, { type: "triangle", d: 1.1, lp: 2600, g: 0.05 }, { type: "sine", fm: 3.5, d: 1.9, g: 0.045 }, { type: "square", lp: 1100, d: 0.9, g: 0.022 }];
+  const CHORD = [[0], [0, 5], [0, 2], [0, 3], [0, 1, 4], [0, 2, 4], [0, 3, 5], [-5, 0], [-5, -3]];
+  let ac = null, out = null, dest = null, drone = null, on = false, prev = null, voices = 0;
+  const lanes = [];
+  const hz = (layer, deg, up) => BASE * Math.pow(2, (ROOTS[layer % 4] + SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5) + 12 * (up || 0)) / 12);
+  function impulse(sec) {
+    const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, n, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+    return b;
+  }
+  function init() {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
+    out = ac.createGain(); out.gain.value = 0;
+    const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
+    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(ac.destination);
+    if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); comp.connect(dest); }
+  }
+  function tone(t, f, o) {
+    if (voices > 56) return;
+    o = o || {}; const d = o.d || 1, a = o.a || 0.004;
+    const osc = ac.createOscillator(), v = ac.createGain(), lp = ac.createBiquadFilter();
+    osc.type = o.type || "sine"; osc.frequency.setValueAtTime(f, t);
+    if (o.glide) osc.frequency.exponentialRampToValueAtTime(f * o.glide, t + a + d);
+    if (o.fm) { const m = ac.createOscillator(), mg = ac.createGain(); m.frequency.value = f * o.fm; mg.gain.setValueAtTime(f * (o.fmi || 1.2), t); mg.gain.exponentialRampToValueAtTime(0.5, t + a + d); m.connect(mg); mg.connect(osc.frequency); m.start(t); m.stop(t + a + d + 0.05); }
+    lp.type = "lowpass"; lp.frequency.value = o.lp || 5000;
+    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(o.g || 0.05, t + a); v.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+    osc.connect(lp); lp.connect(v);
+    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan || 0)); v.connect(p); p.connect(out); } else v.connect(out);
+    voices++; osc.onended = () => { voices--; };
+    osc.start(t); osc.stop(t + a + d + 0.05);
+  }
+  function startDrone() {
+    if (drone) return;
+    const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.018; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
+    const os = [hz(0, 0, -1), hz(0, 0, -1) * 1.0045, hz(0, 3, -1)].map(f => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); return o; });
+    lp.connect(g); g.connect(out); drone = { g, lp, os };
+  }
+  function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(o => { try { o.stop(); } catch (e) {} }), 1200); }
+  function enable(v) {
+    if (v && !ac) { try { init(); } catch (e) { return false; } }
+    if (!ac) return false;
+    on = v; const t = ac.currentTime;
+    if (v) { ac.resume(); out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0.9, t, 0.15); startDrone(); }
+    else { out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.1); stopDrone(); }
+    return true;
+  }
+  // a pluck now and then from the light a layer just drew, sparser the more layers are playing
+  function segs(L, s) {
+    if (!on || !s || s.length < 8 || !view || document.hidden) return;
+    const now = performance.now(), ln = lanes[L.i] || (lanes[L.i] = { next: 0, flow: 0 });
+    ln.flow = ln.flow * 0.8 + (s.length / 8) * 0.2;
+    if (now < ln.next) return;
+    const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(view.layers.length);
+    ln.next = now + 1000 / per * (0.5 + Math.random());
+    const j = Math.floor(Math.random() * (s.length / 8)) * 8, deg = Math.round(s[j + 6]) % 12;
+    const zMax = Math.max(1e-6, ...view.layers.map(l => (l.z0 || 0) + (l.Lz || 0))), far = view.space === "3d" ? Math.min(1, s[j + 5] / zMax) : 0;
+    const tb = TIMBRE[L.i % 4];
+    tone(ac.currentTime + 0.01, hz(L.i, deg, 1), { ...tb, pan: (s[j + 3] * 2 - 1) * 0.8, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far) });
+  }
+  function stats(id, s) {
+    if (!s || !s.members) return;
+    const cur = { id, cdisc: s.cdisc || 0, m: s.members.map(m => ({ d: m.discoveries, b: m.bans + m.crossBans, e: m.evo || 0, k: m.found && m.found[0] ? m.found[0].kind : 0 })) };
+    if (drone && s.diversity != null) drone.lp.frequency.setTargetAtTime(260 + 900 * s.diversity, ac.currentTime, 1.5);
+    if (on && prev && prev.id === id && !document.hidden) {
+      const t = ac.currentTime + 0.02, n = cur.m.length;
+      cur.m.forEach((m, i) => {
+        const p = prev.m[i]; if (!p) return;
+        const pan = n > 1 ? (i / (n - 1)) * 1.2 - 0.6 : 0;
+        if (m.d > p.d) for (const step of CHORD[m.k] || [0]) tone(t + Math.max(0, step) * 0.03, hz(i, step, 2), { type: "sine", fm: 2.76, fmi: 0.8, a: 0.003, d: m.k === 0 ? 1.6 : 3.2, g: m.k === 0 ? 0.035 : 0.07, pan });
+        if (m.b > p.b) tone(t + 0.05, 92, { type: "sine", glide: 0.5, d: 0.45, g: 0.16, lp: 400, pan });
+        if (m.e > p.e) for (let k = 0; k < 7; k++) tone(t + k * 0.075, hz(i, k, 1), { type: "triangle", d: 1.4, g: 0.045, lp: 3200, pan: pan + (k - 3) * 0.1 });
+      });
+      if (cur.cdisc > prev.cdisc && cur.cdisc - prev.cdisc < 5) {
+        const who = ((s.cfound && s.cfound[0] && s.cfound[0].who) || "").split(" + ").map(x => NL.LAYER_NAMES.indexOf(x)).filter(i => i >= 0);
+        (who.length ? who : cur.m.map((_, i) => i)).forEach((i, q) => { for (const deg of [0, 2, 5]) tone(t + q * 0.12, hz(i, deg, 1), { type: "triangle", a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - who.length / 2) * 0.4 }); });
+      }
+    }
+    prev = cur;
+  }
+  return { enable, segs, stats, on: () => on, stream: () => on && dest ? dest.stream : null };
+})();
+function setSound(v) {
+  const ok = SFX.enable(v); if (!ok && v) return;
+  $("bSound").setAttribute("aria-pressed", String(v));
+  try { localStorage.setItem("hexfield-sound", v ? "1" : "0"); } catch (e) {}
+}
+$("bSound").addEventListener("click", () => setSound(!SFX.on()));
+// browsers only start sound after a click or key, so a remembered "on" waits for the first one
+try { if (localStorage.getItem("hexfield-sound") === "1") { const arm = () => { removeEventListener("pointerdown", arm, true); removeEventListener("keydown", arm, true); if (!SFX.on()) setSound(true); }; addEventListener("pointerdown", arm, true); addEventListener("keydown", arm, true); } } catch (e) {}
+// ----- evolving rules: stalled layers move to rules they have never used (your locked choices stay)
+function sendEvolve() { simSend({ t: "evolve", v: set.evolve, lock: { pal: set.lockPal || "", blend: set.lockBlend || "", rule: set.lockRule || "" } }); }
+function setEvolve(v) { set.evolve = v; $("cEvo").checked = v; sendEvolve(); if (view) log(view.id, v ? "evolving rules on" : "evolving rules off", v ? "ok" : "echo"); }
+$("cEvo").addEventListener("change", e => setEvolve(e.target.checked));
 // ----- recording: the live view, up to five minutes, as MP4 or WebM
 const rec = { on: false };
 function startRecording() {
   if (!view || rec.on) return;
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { log(view.id, "recording is not supported in this browser", "echo"); return; }
   const size = Math.min(1440, Math.round(S * dpr)) & ~1, c = document.createElement("canvas"); c.width = c.height = size;
-  const types = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  const audio = SFX.stream(), withA = !!(audio && audio.getAudioTracks().length);
+  const types = withA ? ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]
+    : ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
   const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || "";
+  const stream = c.captureStream(30); if (withA) for (const tr of audio.getAudioTracks()) stream.addTrack(tr);
   let mr;
-  try { mr = new MediaRecorder(c.captureStream(30), mime ? { mimeType: mime, videoBitsPerSecond: 14000000 } : undefined); }
+  try { mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 14000000, audioBitsPerSecond: 192000 } : undefined); }
   catch (e) { log(view.id, `recording failed: ${e.message}`, "echo"); return; }
   Object.assign(rec, { on: true, c, x: c.getContext("2d"), mr, chunks: [], t0: performance.now(), mime: mr.mimeType || mime, size });
   mr.ondataavailable = e => { if (e.data && e.data.size) rec.chunks.push(e.data); };
@@ -3226,9 +3370,9 @@ fillSelect("sGlow", GLOWS, v => { set.glow = GLOWS.find(g => g.key === v); GLR.v
 fillSelect("sLayersN", [1, 2, 3, 4].map(n => ({ key: String(n), name: n === 1 ? "1 layer" : `${n} layers working together` })), v => { set.layers = +v; restructure(); }, false, x => x.name, String(set.layers));
 fillSelect("sArrange", NL.ARRANGES, v => { set.arrange = v; restructure(); }, false, x => x.name, set.arrange);
 fillSelect("sSpace", NL.SPACES, v => { set.lockSpace = v; restructure(); }, true, x => x.name, set.lockSpace);
-fillSelect("sPal", NL.PALETTES, v => { set.lockPal = v; if (v) liveConfig({ pal: v }); }, true, x => x.name);
-fillSelect("sBlend", NL.BLENDS, v => { set.lockBlend = v; if (v) liveConfig({ blend: v }); }, true, x => x.name);
-fillSelect("sRule", NL.RULES, v => { set.lockRule = v; if (v) liveConfig({ rule: v }); }, true, x => x.name);
+fillSelect("sPal", NL.PALETTES, v => { set.lockPal = v; if (v) liveConfig({ pal: v }); sendEvolve(); }, true, x => x.name);
+fillSelect("sBlend", NL.BLENDS, v => { set.lockBlend = v; if (v) liveConfig({ blend: v }); sendEvolve(); }, true, x => x.name);
+fillSelect("sRule", NL.RULES, v => { set.lockRule = v; if (v) liveConfig({ rule: v }); sendEvolve(); }, true, x => x.name);
 $("handle").value = net.handle;
 $("fieldName").addEventListener("input", () => { $("fieldName").dataset.auto = "0"; });
 $("bShare").addEventListener("click", shareField);
@@ -3254,6 +3398,8 @@ document.addEventListener("keydown", e => {
   else if (k === "r") setStrict(!set.strict);
   else if (k === "h") home();
   else if (k === "d") setDrift(!set.drift);
+  else if (k === "e") setEvolve(!set.evolve);
+  else if (k === "a") setSound(!SFX.on());
   else if (k === "escape") closeViewer();
 });
 // orbit: drag to turn, wheel or pinch to zoom, double-click to return to the one-point view
@@ -3278,7 +3424,7 @@ tableEl.addEventListener("dblclick", () => { if (view && view.gl) home(); });
   $("rSpeed").value = String(SPEEDS.indexOf(set.speed)); setText($("oSpeed"), set.speed + "×");
   $("rCount").value = String(PCOUNTS.indexOf(set.count)); setText($("oCount"), String(set.count));
   await startSim();
-  simSend({ t: "speed", v: set.speed }); simSend({ t: "strict", v: set.strict }); simSend({ t: "needles", v: set.memView }); sendArchive();
+  simSend({ t: "speed", v: set.speed }); simSend({ t: "strict", v: set.strict }); sendEvolve(); simSend({ t: "needles", v: set.memView }); sendArchive();
   if (inlineMode) log("—", "Web Workers are blocked here, so the simulation runs on the page thread and may stutter", "echo");
   await netCheck();
   if (net.online && net.comp) { await joinComp(net.comp.id); if (view) { requestAnimationFrame(frame); exposeTest(); return; } }
@@ -3302,7 +3448,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
