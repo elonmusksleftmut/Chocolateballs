@@ -45,9 +45,57 @@ export default {
       }
       return new Response("Every arena is full.", { status: 503 });
     }
+    // the jam: one room per shared field, so everyone listening hears each other's notes
+    if (url.pathname === "/jam/ws") {
+      if (!env.JAM) return new Response("The jam isn't running.", { status: 503 });
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket.", { status: 426 });
+      const f = url.searchParams.get("f") || "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(f)) return new Response("Bad field.", { status: 400 });
+      return env.JAM.get(env.JAM.idFromName("jam-" + f)).fetch(req);
+    }
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   },
 };
+
+// ----- the jam room: passes each note on to everyone else in the room, stamped with its player's colour; the
+// notes carry their slot on the field's shared clock, so every browser plays them in time
+const MAX_JAM = 64;
+export class Jam {
+  constructor(ctx, env) { this.ctx = ctx; this.clients = new Map(); this.nextId = 1; this.timer = null; }
+  async fetch(req) {
+    if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket.", { status: 426 });
+    if (this.clients.size >= MAX_JAM) return new Response("The jam is full.", { status: 503 });
+    const pair = new WebSocketPair(), [client, server] = Object.values(pair);
+    server.accept();
+    const id = this.nextId++, c = { id, ws: server, hue: Math.floor(Math.random() * 360), msgs: 0, win: Date.now(), seen: Date.now() };
+    this.clients.set(id, c);
+    server.addEventListener("message", e => this.onMessage(c, e.data));
+    const bye = () => this.leave(c);
+    server.addEventListener("close", bye); server.addEventListener("error", bye);
+    this.send(c, { t: "hi", id, hue: c.hue }); this.who();
+    if (!this.timer) this.timer = setInterval(() => { const now = Date.now(); for (const o of [...this.clients.values()]) if (now - o.seen > 90000) this.leave(o); }, 30000);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  onMessage(c, data) {
+    c.seen = Date.now();
+    // at most 16 messages a second per player
+    if (c.seen - c.win > 1000) { c.win = c.seen; c.msgs = 0; } if (++c.msgs > 16) return;
+    if (typeof data !== "string" || data.length > 200) return;
+    let m; try { m = JSON.parse(data); } catch (e) { return; }
+    if (m.t === "ping") return this.send(c, { t: "pong" });
+    if (m.t !== "n") return;
+    const out = JSON.stringify({ t: "n", id: c.id, hue: c.hue, n: Math.floor(num(m.n, 0, 1e13)), d: num(m.d, 0, 11) | 0, u: num(m.u, 0, 2) | 0, x: num(m.x, 0, 1), y: num(m.y, 0, 1), k: m.k === "turn" ? "turn" : "play" });
+    for (const o of this.clients.values()) if (o !== c) try { o.ws.send(out); } catch (e) {}
+  }
+  leave(c) {
+    if (!this.clients.delete(c.id)) return;
+    try { c.ws.close(1000, "bye"); } catch (e) {}
+    this.who();
+    if (!this.clients.size && this.timer) { clearInterval(this.timer); this.timer = null; }
+  }
+  who() { const m = { t: "who", n: this.clients.size }; for (const o of this.clients.values()) this.send(o, m); }
+  send(c, m) { try { c.ws.send(JSON.stringify(m)); } catch (e) {} }
+}
 
 async function proxy(req, env, url) {
   if (!env.SUPABASE_URL || !env.SUPABASE_KEY) return json({ error: "Shared fields are not connected yet." }, 503);

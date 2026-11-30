@@ -14,6 +14,15 @@ SUPABASE_URL = "https://lzcrnrpiourhdhfcuhbm.supabase.co"
 name = "ARENA"
 class_name = "Arena"
 
+# the jam: one room per shared field
+[[durable_objects.bindings]]
+name = "JAM"
+class_name = "Jam"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Arena"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Jam"]

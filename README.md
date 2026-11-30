@@ -243,6 +243,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - All of it goes through a soft clipper and a resonant low-pass that drifts slowly.
   - The detune widens as the layers grow more different, and widens again in a drop.
   - It plays the bass pattern in a groove and a drop, and holds each chord as a low swell in a break and in Grid mode. The kick ducks it.
+  - In a drop the plucks harmonise with themselves at the Reese's interval of the moment, so the whole band moves through the same intervals.
 - **Harmony panel:** the torus, turning. The notes are labelled and flare as they sound. The tour so far is lit, the chord now is bright and the next is dashed, and the walk is drawn through the chord centres. Under it is the lock, with the moves already made, the next move, and how far through the 24 it is. It runs with the sound off too.
 - **No-repeat rhythm:** within an eight-bar phrase, a slot never plays the same colour twice. A repeat turns to a neighbouring note. If every neighbour is used, it's refused and plays as a muted ghost note. Each new phrase starts with a fresh memory. Strong beats keep to the chord's own tones.
 - **Delay:** plucks echo in a ping-pong delay three sixteenths long.
@@ -258,6 +259,11 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - **Rules:** your notes land on the next sixteenth of the shared clock, keep to the chord on strong beats, and follow the same no-repeat rule as the field. A repeat turns to a neighbouring note (an amber ring) or is refused as a muted ghost note (a red ring). Played notes ring white.
   - **Energy:** every note you play adds a little energy, so playing a lot can push the song into a drop.
   - **Turning on sound:** a tap or key turns sound on if it's off. While sound is on, a double-click no longer resets the camera.
+- **Jam** (on hexfield.org, in a shared field like the Comp, with sound on): everyone listening hears each other play.
+  - Each shared field has its own jam room on the server (a Durable Object). It passes each note on, stamped with its player's colour.
+  - A note carries its slot on the field's shared clock, so every browser plays it in time, or on the next slot if it arrives late. Other players get their own bell-like voice, and their rings show in their colour where they tapped.
+  - Their notes add energy to the song too. The lock line shows how many people are playing.
+  - Limits: 64 per room and 16 messages a second each. Rooms drop anyone silent for 90 seconds.
 - **Loop:** "Loop" captures exactly eight bars of the song from the next eight-bar line and offers it as a WAV.
   - The capture runs on the audio thread, counted in samples on the audio clock. It corrects for the compressor's 6 ms lookahead, so bar 1 starts on the first sample.
   - The 2.5 s still ringing after the last bar is folded back over the start, so the loop repeats without a seam.

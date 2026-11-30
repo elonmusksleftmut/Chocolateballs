@@ -4227,6 +4227,8 @@ registerProcessor("hx-rec",R);`;
       // played by hand, not by a machine: off-beats drift a few milliseconds and no two notes hit equally hard
       const th = strong ? t : t + (Math.random() - 0.5) * 0.008, vel = (strong ? 1.15 : 0.9) * (0.88 + Math.random() * 0.24), g = tb.g * (1 - 0.6 * ev.far) * vel;
       tone(th, hz(i, pick, 1, root), { ...tb, pan: ev.pan, g, lp: (tb.lp || 5000) * (1 - 0.7 * ev.far), bus: pl });
+      // in a drop the plucks harmonise with themselves at the Reese's interval of the moment
+      if (G.sec === "drop" && mode === "beat") { const iv = IVS[ivi][0]; tone(th + 0.004, hz(i, pick, 1, root) * Math.pow(2, iv / 12), { ...tb, pan: -ev.pan * 0.7, g: g * 0.5, lp: (tb.lp || 5000) * (1 - 0.7 * ev.far), bus: pl }); }
       if (ev.far < 0.6) hit(th, { f: 2600 + pick * 180, g: g * 0.22, d: 0.014, pan: ev.pan });
     });
   }
@@ -4249,14 +4251,29 @@ registerProcessor("hx-rec",R);`;
       if (pick < 0) { me.refused++; meNote(t, e.deg, e.up, e.pan, root, "refuse", e.cb); continue; }
       me.mem[s16 * 36 + e.up * 12 + pick] = 1; me.played++; if (pick !== e.deg) me.turned++;
       meNote(t, pick, e.up, e.pan, root, pick === e.deg ? "play" : "turn", e.cb);
+      if (G.onNote) G.onNote({ n, d: pick, u: e.up, x: e.x, y: e.y, k: pick === e.deg ? "play" : "turn" });
     }
   }
-  function player(deg, up, pan, cb) {
+  function player(deg, up, pan, cb, x, y) {
     if (!on || !ac) return false;
     deg = Math.max(0, Math.min(11, deg | 0)); up = Math.max(0, Math.min(2, up | 0));
-    if (!grid()) { meNote(ac.currentTime + 0.005, deg, up, pan, chordAt(Math.floor(Date.now() / 1000 / G.slot)), "play", cb); me.played++; return true; }
-    me.q.push({ deg, up, pan, cb }); if (me.q.length > 6) me.q.shift();
+    if (!grid()) {
+      const n = Math.floor((ac.currentTime + G.off) / G.slot); meNote(ac.currentTime + 0.005, deg, up, pan, chordAt(n), "play", cb); me.played++;
+      if (G.onNote) G.onNote({ n, d: deg, u: up, x, y, k: "play" }); return true;
+    }
+    me.q.push({ deg, up, pan, cb, x, y }); if (me.q.length > 6) me.q.shift();
     return true;
+  }
+  // ----- someone else in the jam: their note plays on its own slot if that is still ahead, else on the next one
+  const THEM = { type: "sine", fm: 2.01, fmi: 2.2, a: 0.002, d: 1.4, g: 0.06, lp: 5200 };
+  function remote(m, cb) {
+    if (!on || !ac || document.hidden) return;
+    const now = ac.currentTime; let n = m.n, t = n * G.slot - G.off + (n % 2 ? G.slot * 0.14 : 0);
+    if (t < now + 0.01) { n = Math.ceil((now + 0.03 + G.off) / G.slot); t = n * G.slot - G.off + (n % 2 ? G.slot * 0.14 : 0); }
+    const ch = chordAt(n), pan = m.x * 1.6 - 0.8, f = hz(0, m.d, m.u, ch);
+    tone(t, f, { ...THEM, pan, bus: pl }); tone(t, f * 3, { type: "sine", a: 0.002, d: 0.25, g: 0.012, pan, bus: pl });
+    G.boost = Math.min(0.6, G.boost + 0.015);
+    setTimeout(() => { lit(0, m.d, m.u, ch); if (cb) cb(); }, Math.max(0, (t - now) * 1000));
   }
   // ----- a loop: exactly eight bars from the next eight-bar line, captured sample by sample. The sound still
   // ringing after the last bar is folded back over the start, so the loop joins without a seam.
@@ -4368,7 +4385,7 @@ registerProcessor("hx-rec",R);`;
     prev = cur;
   }
   function setMode(m) { mode = m; for (const ln of lanes) if (ln) ln.q.length = 0; }
-  return { enable, segs, stats, setMode, player, loop, me: () => ({ played: me.played, turned: me.turned, refused: me.refused }), mode: () => mode, on: () => on, stream: () => on && dest ? dest.stream : null,
+  return { enable, segs, stats, setMode, player, loop, remote, onNote: fn => { G.onNote = fn; }, me: () => ({ played: me.played, turned: me.turned, refused: me.refused }), mode: () => mode, on: () => on, stream: () => on && dest ? dest.stream : null,
     // where the song is on the torus at a wall-clock moment: works with the sound off too
     harmony: ms => { if (!G.field) return null; const n = Math.floor(ms / 1000 / G.slot), w = where(n), ch = w.L.path[w.pos];
       return { ch, name: chordName(ch), pos: w.pos, cycle: w.L.c, ops: w.L.ops, path: w.L.path, iv: IVS[w.L.iv[w.pos]][1], frac: (n % 32) / 32, lit: G.lit, home: G.home, opened: G.opened }; },
@@ -4440,7 +4457,8 @@ function drawTonnetz() {
   const name = `${H.name} · ${H.iv}`;
   if (name !== TZ.name) { TZ.name = name; setText($("hzChord"), name); }
   const code = H.ops.split("").map((o, i) => i === H.pos ? `<b>${o}</b>` : i < H.pos ? `<i>${o}</i>` : o).join("");
-  if (code !== TZ.code) { TZ.code = code; setHTML($("hzLock"), `${code} · ${H.pos + 1}/24`); }
+  const key = code + JAM.n;
+  if (key !== TZ.code) { TZ.code = key; setHTML($("hzLock"), `${code} · ${H.pos + 1}/24${JAM.n > 1 ? ` · ${JAM.n} playing` : ""}`); }
 }
 const SFX_NOTE = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 // ----- play along: keys 1–0, - and = play the twelve notes (Shift for the octave up); a tap on the table plays
@@ -4452,14 +4470,31 @@ function drawRings() {
   for (let i = rings.length - 1; i >= 0; i--) {
     const r = rings[i], k = (now - r.t0) / 1100; if (k >= 1) { rings.splice(i, 1); continue; }
     if (k < 0) continue;
-    hctx.strokeStyle = r.kind === "refuse" ? `rgba(255,138,116,${1 - k})` : r.kind === "turn" ? `rgba(255,210,127,${1 - k})` : `rgba(245,241,230,${1 - k})`;
+    hctx.strokeStyle = r.hue != null ? `hsla(${r.hue},95%,68%,${1 - k})` : r.kind === "refuse" ? `rgba(255,138,116,${1 - k})` : r.kind === "turn" ? `rgba(255,210,127,${1 - k})` : `rgba(245,241,230,${1 - k})`;
     hctx.lineWidth = (r.kind === "refuse" ? 1.2 : 2.2) * dpr; hctx.beginPath(); hctx.arc(r.x * HW, r.y * HW, (8 + 46 * Math.sqrt(k)) * dpr, 0, Math.PI * 2); hctx.stroke();
   }
 }
 function playNote(deg, up, x, y) {
   if (!SFX.on()) { setSound(true); if (!SFX.on()) return; }
-  SFX.player(deg, up, x * 1.6 - 0.8, (kind, d) => rings.push({ x: kind === "turn" ? (d + 0.5) / 12 : x, y, kind, t0: performance.now() }));
+  SFX.player(deg, up, x * 1.6 - 0.8, (kind, d) => rings.push({ x: kind === "turn" ? (d + 0.5) / 12 : x, y, kind, t0: performance.now() }), x, y);
 }
+// ----- the jam: on hexfield.org, everyone listening to the same shared field hears each other play
+const JAM = { ws: null, f: "", n: 0, wait: 2000, next: 0, ping: 0, rx: 0, tx: 0 };
+SFX.onNote(m => { if (JAM.ws && JAM.ws.readyState === 1) try { JAM.ws.send(JSON.stringify({ t: "n", ...m })); JAM.tx++; } catch (e) {} });
+function jamTick() {
+  const sh = view && view.shared, want = SFX.on() && sh && net.online && location.hostname.endsWith("hexfield.org") ? sh.fieldId : "";
+  if (JAM.ws && JAM.f !== want) { const w = JAM.ws; JAM.ws = null; JAM.n = 0; try { w.close(); } catch (e) {} }
+  if (!want || JAM.ws || Date.now() < JAM.next) { if (JAM.ws && JAM.ws.readyState === 1 && Date.now() - JAM.ping > 25000) { JAM.ping = Date.now(); try { JAM.ws.send('{"t":"ping"}'); } catch (e) {} } return; }
+  const ws = new WebSocket(`wss://${location.host}/jam/ws?f=${encodeURIComponent(want)}`); JAM.ws = ws; JAM.f = want; JAM.ping = Date.now();
+  ws.onopen = () => { JAM.wait = 2000; };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+    if (m.t === "who") JAM.n = m.n;
+    else if (m.t === "n") JAM.rx++, SFX.remote(m, () => rings.push({ x: m.x, y: m.y, kind: m.k, hue: m.hue, t0: performance.now() }));
+  };
+  ws.onclose = () => { if (JAM.ws === ws) { JAM.ws = null; JAM.n = 0; JAM.next = Date.now() + JAM.wait; JAM.wait = Math.min(60000, JAM.wait * 2); } };
+}
+setInterval(jamTick, 3000);
 const NOTE_KEYS = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal"];
 const tap = { id: -1, x: 0, y: 0, t: 0 };
 tableEl.addEventListener("pointerdown", e => { if (e.isPrimary) Object.assign(tap, { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() }); });
@@ -5207,7 +5242,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), note: (d, u) => playNote(d, u == null ? 1 : u, (d + 0.5) / 12, 0.5), me: () => SFX.me(), rings: () => rings.map(r => [r.kind, +r.x.toFixed(2), +r.y.toFixed(2)]), harmony: ms => { const H = SFX.harmony(ms || Date.now()); return H && { name: H.name, iv: H.iv, pos: H.pos, ops: H.ops, path: H.path.map(c => c.r * 2 + c.m), cycle: H.cycle, home: H.home.r * 2 + H.home.m }; }, loop: mark => new Promise(res => { const ok = SFX.loop((st, a, info) => { if (st === "done") { window.__loopBlob = a; res(info); } }, mark); if (!ok) res(null); }), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), note: (d, u) => playNote(d, u == null ? 1 : u, (d + 0.5) / 12, 0.5), me: () => SFX.me(), rings: () => rings.map(r => [r.kind, +r.x.toFixed(2), +r.y.toFixed(2)]), jam: () => ({ n: JAM.n, state: JAM.ws ? JAM.ws.readyState : -1, rx: JAM.rx, tx: JAM.tx, rings: rings.filter(r => r.hue != null).length }), jamTick, harmony: ms => { const H = SFX.harmony(ms || Date.now()); return H && { name: H.name, iv: H.iv, pos: H.pos, ops: H.ops, path: H.path.map(c => c.r * 2 + c.m), cycle: H.cycle, home: H.home.r * 2 + H.home.m }; }, loop: mark => new Promise(res => { const ok = SFX.loop((st, a, info) => { if (st === "done") { window.__loopBlob = a; res(info); } }, mark); if (!ok) res(null); }), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
