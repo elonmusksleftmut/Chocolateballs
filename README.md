@@ -221,7 +221,15 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 
 - **Trails:** the light each layer draws plays notes now and then. The particle's colour picks the note (12 colours on a pentatonic scale, each layer in its own key), its position sets the pan, and in depth mode farther notes are quieter and darker.
 - **Events:** a new structure rings a bell whose chord depends on its kind. A ban thuds, a rule change climbs a scale, and an emergent structure plays a chord from the layers that made it.
-- **Drone:** a low drone opens up as the layers grow more different.
+- **Drone:** a low drone opens up as the layers grow more different. It follows the chord.
+- **Rhythm** (in Controls):
+  - **Beat** (the default): notes wait for their slot on a sixteenth-note grid with a little swing. There's also a kick that the rest of the mix breathes around, a rim on beats 2 and 4, hats as loud as the light being drawn, and a bass line on the chord.
+  - **Grid:** the same clock and chords without drums.
+  - **Free:** the original loose timing.
+- **A shared clock:** each field sets its own tempo (84–114 BPM), a four-chord loop that changes every two bars, and where its extra kick and bass notes fall. The clock runs on wall time, so everyone listening to the Comp hears the same bar and chord at the same moment.
+- **Key changes:** each rule change moves the key up a fifth.
+- **No-repeat rhythm:** within an eight-bar phrase, a slot never plays the same colour twice. A repeat turns to a neighbouring note. If every neighbour is used, it's refused and plays as a muted ghost note. Each new phrase starts with a fresh memory. Strong beats keep to the chord's own tones.
+- **Delay:** plucks echo in a ping-pong delay three sixteenths long.
 - **Recording:** with sound on, recordings include it.
 - **Off by default.** Once you turn it on, it comes back on with your first click or key on later visits.
 

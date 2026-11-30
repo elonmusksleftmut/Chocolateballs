@@ -374,6 +374,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <label class="sel" for="sRes">Resolution <select id="sRes"></select></label>
         <label class="sel" for="sNeedle">Memory needles <select id="sNeedle"></select></label>
         <label class="sel" for="sGlow">Afterglow <select id="sGlow"></select></label>
+        <label class="sel" for="sRhythm">Rhythm <select id="sRhythm"><option value="beat">Beat</option><option value="grid">Grid</option><option value="free">Free</option></select></label>
         <label class="sel" for="sLayersN">Layers <select id="sLayersN"></select></label>
         <label class="sel" for="sArrange">Arrangement <select id="sArrange"></select></label>
         <label class="sel" for="sSpace">Space <select id="sSpace"></select></label>
@@ -3930,14 +3931,22 @@ $("bBakeSave").addEventListener("click", () => {
 });
 // ================= sound =================
 // each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
-// new structures ring by kind, bans thud, emergent structures sound the layers together, rule changes climb
+// new structures ring by kind, bans thud, emergent structures sound the layers together, rule changes climb.
+// On the grid, notes land on a shared clock: every listener of a field hears the same tempo, bar and chord at the
+// same moment. The beat obeys the field's own rule: within a phrase a slot never plays the same colour twice, so a
+// repeat turns to a neighbouring note or is refused as a muted ghost note; each new phrase opens a fresh memory.
 const SFX = (() => {
   const SCALE = [0, 2, 3, 7, 9], ROOTS = [0, 7, 3, 10], BASE = 110;
   const TIMBRE = [{ type: "sine", fm: 2, d: 1.5, g: 0.05 }, { type: "triangle", d: 1.1, lp: 2600, g: 0.05 }, { type: "sine", fm: 3.5, d: 1.9, g: 0.045 }, { type: "square", lp: 1100, d: 0.9, g: 0.022 }];
   const CHORD = [[0], [0, 5], [0, 2], [0, 3], [0, 1, 4], [0, 2, 4], [0, 3, 5], [-5, 0], [-5, -3]];
-  let ac = null, out = null, dest = null, drone = null, on = false, prev = null, voices = 0;
+  const PROGS = [[0, -4, 3, -2], [0, 5, -2, 3], [0, -5, -3, -2], [0, 3, -4, 5]], KX = [6, 10, 14, 3], BX = [[0, 10], [0, 6, 10], [0, 7, 14], [0, 3, 8, 11]];
+  const PHRASE = 128;
+  let ac = null, out = null, pl = null, dry = null, dest = null, drone = null, on = false, prev = null, voices = 0, mode = "beat", noise = null;
   const lanes = [];
-  const hz = (layer, deg, up) => BASE * Math.pow(2, (ROOTS[layer % 4] + SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5) + 12 * (up || 0)) / 12);
+  const G = { bpm: 100, slot: 0.15, next: -1, off: 0, offAt: 0, prog: PROGS[0], kx: 6, bx: BX[0], key: 0, field: "", act: 0, timer: 0, notes: 0, turned: 0, refused: 0, kicks: 0, hats: 0 };
+  const hz = (layer, deg, up, root) => BASE * Math.pow(2, (ROOTS[layer % 4] + (root || 0) + SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5) + 12 * (up || 0)) / 12);
+  const rootAt = n => G.key + G.prog[Math.floor(n / 32) % 4];
+  const grid = () => mode !== "free";
   function impulse(sec) {
     const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, n, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
@@ -3945,11 +3954,24 @@ const SFX = (() => {
   }
   function init() {
     ac = new (window.AudioContext || window.webkitAudioContext)();
+    // master (fades on and off) -> compressor -> speakers and recordings
+    // out: every tonal sound, ducked by the kick, sent dry and to the reverb
+    // pl: plucks, into out and a ping-pong delay three sixteenths long; dry: drums, straight to master
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
-    out = ac.createGain(); out.gain.value = 0;
-    const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
-    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(ac.destination);
+    G.master = ac.createGain(); G.master.gain.value = 0; G.master.connect(comp); comp.connect(ac.destination);
     if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); comp.connect(dest); }
+    out = ac.createGain(); out.connect(G.master);
+    const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
+    out.connect(verb); verb.connect(wet); wet.connect(G.master);
+    pl = ac.createGain(); pl.connect(out);
+    const send = ac.createGain(), dl = ac.createDelay(2), dr = ac.createDelay(2), fb = ac.createGain(), damp = ac.createBiquadFilter(), m = ac.createChannelMerger(2), dg = ac.createGain();
+    send.gain.value = 0.32; fb.gain.value = 0.38; damp.type = "lowpass"; damp.frequency.value = 2400; dg.gain.value = 0.55;
+    dl.delayTime.value = dr.delayTime.value = G.slot * 3;
+    pl.connect(send); send.connect(dl); dl.connect(damp); damp.connect(dr); dr.connect(fb); fb.connect(dl);
+    dl.connect(m, 0, 0); dr.connect(m, 0, 1); m.connect(dg); dg.connect(out);
+    G.delay = [dl, dr];
+    dry = ac.createGain(); dry.connect(G.master);
+    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
   }
   function tone(t, f, o) {
     if (voices > 56) return;
@@ -3961,59 +3983,139 @@ const SFX = (() => {
     lp.type = "lowpass"; lp.frequency.value = o.lp || 5000;
     v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(o.g || 0.05, t + a); v.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
     osc.connect(lp); lp.connect(v);
-    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan || 0)); v.connect(p); p.connect(out); } else v.connect(out);
+    const to = o.bus || out;
+    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan || 0)); v.connect(p); p.connect(to); } else v.connect(to);
     voices++; osc.onended = () => { voices--; };
     osc.start(t); osc.stop(t + a + d + 0.05);
+  }
+  function hit(t, o) {
+    if (voices > 60) return;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain();
+    src.buffer = noise; f.type = o.ft || "highpass"; f.frequency.value = o.f || 7000; if (o.q) f.Q.value = o.q;
+    v.gain.setValueAtTime(o.g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + o.d);
+    src.connect(f); f.connect(v);
+    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = o.pan || 0; v.connect(p); p.connect(dry); } else v.connect(dry);
+    voices++; src.onended = () => { voices--; };
+    src.start(t, Math.random() * 0.5); src.stop(t + o.d + 0.02);
+  }
+  function kick(t, g) {
+    const o = ac.createOscillator(), v = ac.createGain();
+    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + 0.004); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    o.connect(v); v.connect(dry); o.start(t); o.stop(t + 0.45); G.kicks++;
+    // everything else breathes around the kick
+    out.gain.setTargetAtTime(0.55, t, 0.01); out.gain.setTargetAtTime(1, t + 0.05, 0.12);
   }
   function startDrone() {
     if (drone) return;
     const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.018; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
-    const os = [hz(0, 0, -1), hz(0, 0, -1) * 1.0045, hz(0, 3, -1)].map(f => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); return o; });
-    lp.connect(g); g.connect(out); drone = { g, lp, os };
+    const os = [[0, 1], [0, 1.0045], [3, 1]].map(([deg, det]) => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(0, deg, -1) * det; o.connect(lp); o.start(); return { o, deg, det }; });
+    lp.connect(g); g.connect(out); drone = { g, lp, os, root: 0 };
   }
-  function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(o => { try { o.stop(); } catch (e) {} }), 1200); }
+  function droneTo(root, t) { if (!drone || drone.root === root) return; drone.root = root; for (const d of drone.os) d.o.frequency.setTargetAtTime(hz(0, d.deg, -1, root) * d.det, t, 0.6); }
+  function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(x => { try { x.o.stop(); } catch (e) {} }), 1200); }
   function enable(v) {
     if (v && !ac) { try { init(); } catch (e) { return false; } }
     if (!ac) return false;
     on = v; const t = ac.currentTime;
-    if (v) { ac.resume(); out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0.9, t, 0.15); startDrone(); }
-    else { out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.1); stopDrone(); }
+    if (v) {
+      ac.resume(); G.master.gain.cancelScheduledValues(t); G.master.gain.setTargetAtTime(0.9, t, 0.15); startDrone();
+      G.off = Date.now() / 1000 - ac.currentTime; G.offAt = 0; G.next = -1; clearInterval(G.timer); G.timer = setInterval(clock, 25);
+    } else { G.master.gain.cancelScheduledValues(t); G.master.gain.setTargetAtTime(0, t, 0.1); stopDrone(); clearInterval(G.timer); }
     return true;
   }
-  // a pluck now and then from the light a layer just drew, sparser the more layers are playing
+  // the field sets the tempo, the chord loop and the drum accents, so everyone listening to it hears the same song
+  function setField(key) {
+    if (key === G.field) return; G.field = key;
+    let h = 2166136261; for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0;
+    G.bpm = 84 + (h % 7) * 5; G.slot = 60 / G.bpm / 4; G.prog = PROGS[(h >>> 3) % 4]; G.kx = KX[(h >>> 5) % 4]; G.bx = BX[(h >>> 7) % 4]; G.next = -1;
+    if (G.delay) { const dt = G.slot * 3; for (const d of G.delay) d.delayTime.setTargetAtTime(dt, ac.currentTime, 0.05); }
+    for (const ln of lanes) if (ln) { ln.mem.fill(0); ln.phrase = -1; }
+  }
+  function clock() {
+    if (!on || !ac) return;
+    const now = ac.currentTime;
+    if (now - G.offAt > 10) { const m = Date.now() / 1000 - now; G.off = G.offAt ? G.off + (m - G.off) * 0.2 : m; G.offAt = now; }
+    const wall = now + G.off;
+    if (G.next < 0 || G.next * G.slot < wall - 1) G.next = Math.ceil((wall + 0.03) / G.slot);
+    // a busy page can run this late, so it schedules well ahead; anything already past plays at once
+    while (G.next * G.slot - G.off < now + 0.35) { const n = G.next, sw = n % 2 ? G.slot * 0.14 : 0; play(n, Math.max(now + 0.005, n * G.slot - G.off + sw)); G.next++; }
+  }
+  const lane = i => lanes[i] || (lanes[i] = { next: 0, flow: 0, q: [], mem: new Uint8Array(16 * 12), phrase: -1 });
+  function play(n, t) {
+    const act = G.act; G.act = 0;
+    if (!view || document.hidden || !grid()) return;
+    const s16 = n % 16, bar = Math.floor(n / 16), root = rootAt(n), strong = s16 % 4 === 0, L = view.layers.length;
+    if (s16 === 0) droneTo(root, t);
+    if (mode === "beat") {
+      if (s16 === 0 || s16 === 8 || (s16 === G.kx && bar % 2)) kick(t, s16 === 0 ? 0.34 : 0.24);
+      if (s16 === 4 || s16 === 12) { hit(t, { ft: "bandpass", f: 1800, q: 1.2, g: 0.05, d: 0.09, pan: 0.15 }); tone(t, 330, { type: "triangle", d: 0.05, g: 0.02, bus: dry }); }
+      const hg = Math.min(0.045, 0.004 * Math.pow(act, 0.7)) * (s16 % 2 ? 0.55 : 1);
+      if (hg > 0.002) { hit(t, { f: 7500, g: hg, d: s16 === 14 && act > 6 ? 0.22 : 0.035, pan: s16 % 2 ? 0.35 : -0.25 }); G.hats++; }
+      if (G.bx.includes(s16)) tone(t, BASE / 2 * Math.pow(2, root / 12), { type: "triangle", a: 0.006, d: G.slot * (s16 === 0 ? 6 : 3), g: 0.09, lp: 320 });
+    }
+    view.layers.forEach((Ly, i) => {
+      const ln = lane(i); if (!ln.q.length) return;
+      const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(L), p = per * G.slot * (strong ? 1.6 : s16 % 2 ? 0.7 : 1.1);
+      if (Math.random() > p) return;
+      if (ln.phrase !== Math.floor(n / PHRASE)) { ln.phrase = Math.floor(n / PHRASE); ln.mem.fill(0); }
+      const tb = TIMBRE[i % 4];
+      // the no-repeat rule on the beat: try the newest light first, then its neighbouring notes
+      let pick = -1, ev = null;
+      for (let qi = ln.q.length - 1; qi >= 0 && pick < 0; qi--) {
+        const e = ln.q[qi];
+        for (const dv of [0, 1, -1, 2, -2]) {
+          let d = e.deg + dv; if (d < 0 || d > 11) continue;
+          if (strong && (d % 5 === 1 || d % 5 === 4)) continue; // strong beats keep to the chord's own tones
+          if (!ln.mem[s16 * 12 + d]) { pick = d; ev = e; if (dv) G.turned++; break; }
+        }
+      }
+      if (pick < 0) { const e = ln.q[ln.q.length - 1]; G.refused++; tone(t, hz(i, e.deg, 1, root), { type: "triangle", d: 0.05, g: tb.g * 0.35, lp: 900, pan: e.pan, bus: pl }); return; }
+      ln.mem[s16 * 12 + pick] = 1; ln.q.splice(ln.q.indexOf(ev), 1); G.notes++;
+      tone(t, hz(i, pick, 1, root), { ...tb, pan: ev.pan, g: tb.g * (1 - 0.6 * ev.far) * (strong ? 1.15 : 0.9), lp: (tb.lp || 5000) * (1 - 0.7 * ev.far), bus: pl });
+    });
+  }
+  // light a layer just drew: free mode plucks it now and then; on the grid it waits for its slot
   function segs(L, s) {
     if (!on || !s || s.length < 8 || !view || document.hidden) return;
-    const now = performance.now(), ln = lanes[L.i] || (lanes[L.i] = { next: 0, flow: 0 });
-    ln.flow = ln.flow * 0.8 + (s.length / 8) * 0.2;
-    if (now < ln.next) return;
+    const ln = lane(L.i); ln.flow = ln.flow * 0.8 + (s.length / 8) * 0.2; G.act += s.length / 8;
+    const j = Math.floor(Math.random() * (s.length / 8)) * 8, deg = Math.round(s[j + 6]) % 12;
+    const zMax = Math.max(1e-6, ...view.layers.map(l => (l.z0 || 0) + (l.Lz || 0))), far = view.space === "3d" ? Math.min(1, s[j + 5] / zMax) : 0, pan = (s[j + 3] * 2 - 1) * 0.8;
+    if (grid()) { ln.q.push({ deg, far, pan }); if (ln.q.length > 6) ln.q.shift(); return; }
+    const now = performance.now(); if (now < ln.next) return;
     const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(view.layers.length);
     ln.next = now + 1000 / per * (0.5 + Math.random());
-    const j = Math.floor(Math.random() * (s.length / 8)) * 8, deg = Math.round(s[j + 6]) % 12;
-    const zMax = Math.max(1e-6, ...view.layers.map(l => (l.z0 || 0) + (l.Lz || 0))), far = view.space === "3d" ? Math.min(1, s[j + 5] / zMax) : 0;
     const tb = TIMBRE[L.i % 4];
-    tone(ac.currentTime + 0.01, hz(L.i, deg, 1), { ...tb, pan: (s[j + 3] * 2 - 1) * 0.8, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far) });
+    tone(ac.currentTime + 0.01, hz(L.i, deg, 1), { ...tb, pan, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far), bus: pl });
   }
+  // the next eighth on the shared clock, so events ring in time
+  function onBeat() { const now = ac.currentTime; if (!grid()) return now + 0.02; let n = Math.ceil((now + 0.03 + G.off) / G.slot); if (n % 2) n++; return n * G.slot - G.off; }
   function stats(id, s) {
     if (!s || !s.members) return;
+    setField(view && view.shared ? view.shared.fieldId : id);
     const cur = { id, cdisc: s.cdisc || 0, m: s.members.map(m => ({ d: m.discoveries, b: m.bans + m.crossBans, e: m.evo || 0, k: m.found && m.found[0] ? m.found[0].kind : 0 })) };
+    // each rule change moves the key a fifth, so a field that keeps changing its rules keeps modulating
+    const evo = cur.m.reduce((a, m) => a + m.e, 0), k = (evo * 7) % 12; G.key = k > 6 ? k - 12 : k;
     if (drone && s.diversity != null) drone.lp.frequency.setTargetAtTime(260 + 900 * s.diversity, ac.currentTime, 1.5);
     if (on && prev && prev.id === id && !document.hidden) {
-      const t = ac.currentTime + 0.02, n = cur.m.length;
+      const t = onBeat(), n = cur.m.length, root = rootAt(Math.round((t + G.off) / G.slot));
       cur.m.forEach((m, i) => {
         const p = prev.m[i]; if (!p) return;
         const pan = n > 1 ? (i / (n - 1)) * 1.2 - 0.6 : 0;
-        if (m.d > p.d) for (const step of CHORD[m.k] || [0]) tone(t + Math.max(0, step) * 0.03, hz(i, step, 2), { type: "sine", fm: 2.76, fmi: 0.8, a: 0.003, d: m.k === 0 ? 1.6 : 3.2, g: m.k === 0 ? 0.035 : 0.07, pan });
-        if (m.b > p.b) tone(t + 0.05, 92, { type: "sine", glide: 0.5, d: 0.45, g: 0.16, lp: 400, pan });
-        if (m.e > p.e) for (let k = 0; k < 7; k++) tone(t + k * 0.075, hz(i, k, 1), { type: "triangle", d: 1.4, g: 0.045, lp: 3200, pan: pan + (k - 3) * 0.1 });
+        if (m.d > p.d) for (const step of CHORD[m.k] || [0]) tone(t + Math.max(0, step) * (grid() ? G.slot / 2 : 0.03), hz(i, step, 2, root), { type: "sine", fm: 2.76, fmi: 0.8, a: 0.003, d: m.k === 0 ? 1.6 : 3.2, g: m.k === 0 ? 0.035 : 0.07, pan });
+        if (m.b > p.b) tone(t + (grid() ? 0 : 0.05), 92, { type: "sine", glide: 0.5, d: 0.45, g: 0.16, lp: 400, pan });
+        if (m.e > p.e) for (let q = 0; q < 7; q++) tone(t + q * (grid() ? G.slot : 0.075), hz(i, q, 1, root), { type: "triangle", d: 1.4, g: 0.045, lp: 3200, pan: pan + (q - 3) * 0.1, bus: pl });
       });
       if (cur.cdisc > prev.cdisc && cur.cdisc - prev.cdisc < 5) {
         const who = ((s.cfound && s.cfound[0] && s.cfound[0].who) || "").split(" + ").map(x => NL.LAYER_NAMES.indexOf(x)).filter(i => i >= 0);
-        (who.length ? who : cur.m.map((_, i) => i)).forEach((i, q) => { for (const deg of [0, 2, 5]) tone(t + q * 0.12, hz(i, deg, 1), { type: "triangle", a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - who.length / 2) * 0.4 }); });
+        (who.length ? who : cur.m.map((_, i) => i)).forEach((i, q) => { for (const deg of [0, 2, 5]) tone(t + q * (grid() ? G.slot * 2 : 0.12), hz(i, deg, 1, root), { type: "triangle", a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - who.length / 2) * 0.4 }); });
       }
     }
     prev = cur;
   }
-  return { enable, segs, stats, on: () => on, stream: () => on && dest ? dest.stream : null };
+  function setMode(m) { mode = m; for (const ln of lanes) if (ln) ln.q.length = 0; }
+  return { enable, segs, stats, setMode, mode: () => mode, on: () => on, stream: () => on && dest ? dest.stream : null,
+    state: () => ({ on, mode, bpm: G.bpm, key: G.key, prog: G.prog, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
@@ -4021,6 +4123,9 @@ function setSound(v) {
   try { localStorage.setItem("hexfield-sound", v ? "1" : "0"); } catch (e) {}
 }
 $("bSound").addEventListener("click", () => setSound(!SFX.on()));
+function setRhythm(m) { if (!["beat", "grid", "free"].includes(m)) m = "beat"; SFX.setMode(m); $("sRhythm").value = m; try { localStorage.setItem("hexfield-rhythm", m); } catch (e) {} }
+$("sRhythm").addEventListener("change", e => setRhythm(e.target.value));
+try { setRhythm(localStorage.getItem("hexfield-rhythm") || "beat"); } catch (e) { setRhythm("beat"); }
 // browsers only start sound after a click or key, so a remembered "on" waits for the first one
 try { if (localStorage.getItem("hexfield-sound") === "1") { const arm = () => { removeEventListener("pointerdown", arm, true); removeEventListener("keydown", arm, true); if (!SFX.on()) setSound(true); }; addEventListener("pointerdown", arm, true); addEventListener("keydown", arm, true); } } catch (e) {}
 // ----- evolving rules: stalled layers move to rules they have never used (your locked choices stay)
@@ -4741,7 +4846,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
