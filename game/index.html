@@ -3,93 +3,63 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap">
 <style>
 :root{--void:#05060a;--ink:#e3e5ef;--dim:#7d8399;--rule:#1b1f2d;--hot:#ff4d6d;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
-html,body{margin:0;height:100%;background:var(--void);color:var(--ink);font:13px/1.4 var(--mono);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
-canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
-.hud{position:fixed;pointer-events:none;text-transform:uppercase;letter-spacing:.12em;font-size:11px;color:var(--dim)}
-.hud b{color:var(--ink);font-size:20px;letter-spacing:0;display:block;font-weight:700}
-#hl{left:max(16px,env(safe-area-inset-left));top:14px;display:flex;gap:22px}
-#hc{left:50%;top:14px;transform:translateX(-50%);text-align:center}
-#hc b{font-size:15px;letter-spacing:.08em}
-#feed{right:max(16px,env(safe-area-inset-right));top:178px;text-align:right;text-transform:none;letter-spacing:0;font-size:12px;line-height:1.6;max-width:46vw}
+html,body{margin:0;height:100%;background:var(--void);color:var(--ink);font:13px/1.4 var(--mono);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;pointer-events:none;text-transform:uppercase;letter-spacing:.12em;font-size:10.5px;color:var(--dim)}
+.hud b{color:var(--ink);font-size:18px;letter-spacing:0;display:block;font-weight:700}
+#hl{left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));display:flex;gap:18px}
+#hc{left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 50px);transform:translateX(-50%);text-align:center;white-space:nowrap}
+#hc b{font-size:13px;letter-spacing:.1em}
+#feed{left:max(14px,env(safe-area-inset-left));top:96px;text-transform:none;letter-spacing:0;font-size:11.5px;line-height:1.55;max-width:70vw}
 #feed span{display:block;color:var(--ink);opacity:.85}
-#mini{position:fixed;right:max(16px,env(safe-area-inset-right));top:14px;width:150px;height:150px;border:1px solid var(--rule);background:rgba(5,6,10,.6);pointer-events:none}
-#banner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font:700 clamp(22px,5vw,44px)/1.1 var(--mono);text-align:center;pointer-events:none;text-shadow:0 0 24px rgba(255,255,255,.35)}
-#banner small{display:block;font-size:13px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;margin-top:10px;font-weight:400}
-#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,6,10,.72);padding:16px}
+#prog{position:fixed;right:max(10px,env(safe-area-inset-right));top:70px;bottom:70px;width:8px;border-radius:4px;background:rgba(255,255,255,.07);pointer-events:none}
+#banner{position:fixed;left:50%;top:34%;transform:translate(-50%,-50%);font:700 clamp(20px,6vw,40px)/1.15 var(--mono);text-align:center;pointer-events:none;text-shadow:0 0 24px rgba(255,255,255,.35);width:min(92vw,640px)}
+#banner small{display:block;font-size:12.5px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;margin-top:10px;font-weight:400;line-height:1.5}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,6,10,.78);padding:16px;overflow:auto}
 #start[hidden]{display:none}
-.card{width:min(380px,100%);border:1px solid var(--rule);background:var(--void);padding:26px 24px}
-.card h1{margin:0 0 18px;font-size:22px;letter-spacing:.06em}
-.card label{display:block;color:var(--dim);text-transform:uppercase;letter-spacing:.12em;font-size:11px;margin-bottom:6px}
+.card{width:min(400px,100%);border:1px solid var(--rule);background:var(--void);padding:24px 20px}
+.card h1{margin:0 0 16px;font-size:22px;letter-spacing:.06em}
+.card label{display:block;color:var(--dim);text-transform:uppercase;letter-spacing:.12em;font-size:11px;margin:14px 0 6px}
 .card input{width:100%;box-sizing:border-box;background:#0b0d14;border:1px solid var(--rule);color:var(--ink);font:14px var(--mono);padding:10px 12px;outline:none}
 .card input:focus{border-color:#3a4160}
-.card button{margin-top:16px;width:100%;padding:12px;background:var(--ink);color:var(--void);border:0;font:700 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
-.card button.alt{background:transparent;color:var(--ink);border:1px solid var(--rule);margin-top:8px}
-.card p{margin:14px 0 0;color:var(--dim);font-size:11.5px}
-.chars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.chars button{margin:0;padding:6px 0 4px;background:#0b0d14;border:1px solid var(--rule);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;width:auto}
-.chars button[aria-pressed=true]{border-color:var(--ink);background:#141826}
-.chars canvas{width:32px;height:32px;image-rendering:pixelated}
-.chars span{font:600 9px var(--mono);color:var(--dim);letter-spacing:.04em;text-transform:none}
+.card > button{margin-top:16px;width:100%;padding:12px;background:var(--ink);color:var(--void);border:0;font:700 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.card > button.alt{background:transparent;color:var(--ink);border:1px solid var(--rule);margin-top:8px}
+.card p{margin:12px 0 0;color:var(--dim);font-size:11.5px}
 .card a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule)}
-.card a:hover{border-color:var(--ink)}
-.touch{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));display:none;gap:12px;right:max(16px,env(safe-area-inset-right))}
-.touch button{width:66px;height:66px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:var(--ink);font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase}
-body.is-touch .touch{display:flex}
-#stick{position:fixed;width:120px;height:120px;border-radius:50%;border:1px solid rgba(255,255,255,.18);pointer-events:none;display:none;transform:translate(-50%,-50%)}
-#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.18)}
+.chars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.chars button{margin:0;padding:6px 0 4px;background:#0b0d14;border:1px solid var(--rule);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.chars button[aria-pressed=true]{border-color:var(--ink);background:#141826}
+.chars canvas{width:30px;height:30px;image-rendering:pixelated}
+.chars span{font:600 8.5px var(--mono);color:var(--dim);letter-spacing:.02em}
 </style>
 <canvas id="c"></canvas>
-<div class="hud" id="hl"><div>On field<b id="hAlive">0</b></div><div>Escaped<b id="hKills">0</b></div><div>Ping<b id="hPing">–</b></div><div id="hAbBox"><span id="hAbName">Skill</span><b id="hAb">–</b></div></div>
+<div class="hud" id="hl"><div>Running<b id="hRun">0</b></div><div>Out<b id="hOut">0</b></div><div>Ping<b id="hPing">–</b></div></div>
 <div class="hud" id="hc"><b id="hPhase"></b><span id="hSub"></span></div>
 <div class="hud" id="feed"></div>
-<canvas id="mini" width="300" height="300"></canvas>
+<canvas id="prog" width="16" height="400"></canvas>
 <div id="banner"></div>
-<div id="stick"><i></i></div>
-<div class="touch"><button id="tAb" type="button">Skill</button><button id="tShove" type="button">Shove</button><button id="tJump" type="button">Jump</button></div>
 <div id="start">
   <div class="card">
     <h1>Hexfield 1</h1>
     <label for="nm">Name</label>
     <input id="nm" maxlength="20" autocomplete="nickname" spellcheck="false">
-    <label style="margin-top:14px">Element</label>
+    <label>Element</label>
     <div class="chars" id="chars"></div>
-    <p id="charInfo" style="margin-top:8px"></p>
+    <p id="charInfo"></p>
     <button id="play" type="button">Play</button>
     <button id="solo" type="button" class="alt">Play offline</button>
-    <p id="keys">WASD move · Space jump · Click shove · E or right-click skill</p>
+    <p id="keys">← → or A D to steer · Space or click to jump</p>
     <p id="msg"></p>
-    <p><a href="/sim" id="simLink">The field</a></p>
+    <p><a href="/sim">The field</a></p>
   </div>
 </div>
 <script>
 /*__CORE__*/
 (() => {
 "use strict";
-// links to moments and timeline frames were made when the sim was the main page: send them on to it
-if (/^#(m|t)=\d+$/.test(location.hash) && location.pathname !== "/sim") { location.replace("/sim" + location.hash); return; }
 const $ = id => document.getElementById(id);
-const cv = $("c"), ctx = cv.getContext("2d"), mini = $("mini"), mctx = mini.getContext("2d");
-const { W, CS, G, P_R, ST, COL } = HX;
-const PAL = ["#f2f4ff", "#ff4d6d", "#ff9f1c", "#ffd23f", "#b7f04a", "#3ddc97", "#2ee6d6", "#3ab0ff", "#5b6cff", "#9b5cff", "#e14cff", "#ff5cb4", "#8ff7ff", "#ffe08a", "#a6ff8f", "#c9b6ff"];
-const S = { abCd: 0, myChar: 0, known: new Map(), doorsIn: new Set(), diodesIn: new Set(), hint: null, ws: null, mode: "", myId: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Array(16).fill(0), wallList: [], roster: new Map(), snaps: [], last: null, me: null, phase: "warmup", pt: 0, zone: null, bolts: [], feed: [], ping: 0, win: null, spect: 0, local: null, dirty: true, crumble: new Set(), lastRecv: 0, round: 0 };
-let dpr = 1, vw = 0, vh = 0;
-function resize() { dpr = Math.min(2, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); }
-addEventListener("resize", resize); resize();
-if (matchMedia("(pointer: coarse)").matches) { document.body.classList.add("is-touch"); $("keys").textContent = "Left thumb move · buttons jump, shove, skill"; }
-// ----- isometric: x and y run along the diamond's edges, height goes up the screen
-const R2 = Math.SQRT2, HZ = 0.8, THICK = 30;
-const isoU = (x, y) => (x - y) / R2, isoV = (x, y, z) => (x + y) / (2 * R2) - z * HZ;
-// the map is drawn once into its own canvas, back to front, and patched locally as cells change
-const MS = Math.min(1.5, Math.max(1, (devicePixelRatio || 1) * 0.75)), U0 = W / R2 + 8, V0 = 8;
-const mapC = document.createElement("canvas"); mapC.width = Math.ceil((2 * W / R2 + 16) * MS); mapC.height = Math.ceil((W / R2 + THICK * HZ + 24) * MS); const mapX = mapC.getContext("2d");
-const miniC = document.createElement("canvas"); miniC.width = miniC.height = G; const miniX = miniC.getContext("2d"); const miniImg = miniX.createImageData(G, G);
-const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-const PALRGB = PAL.map(rgbOf);
-const mx_ = (x, y) => (isoU(x, y) + U0) * MS, my_ = (x, y, z) => (isoV(x, y, z) + V0) * MS;
-const solidK = k => k >= 0 && ST(S.cells[k]) !== 0;
-const hash = k => { let h = Math.imul(k ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const shade = (c, f) => `rgb(${Math.min(255, c[0] * f) | 0},${Math.min(255, c[1] * f) | 0},${Math.min(255, c[2] * f) | 0})`;
-function poly(pts, fill) { mapX.beginPath(); mapX.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) mapX.lineTo(pts[i], pts[i + 1]); mapX.closePath(); mapX.fillStyle = fill; mapX.fill(); }
+const cv = $("c"), ctx = cv.getContext("2d"), prog = $("prog"), pctx = prog.getContext("2d");
+const { CS, W, L, GX, GY, P_R, ST } = HX;
 // ----- characters: pixel elements, 16×16, drawn from these maps (k outline, a body, b light, c shade, h glow, w/p eyes)
 const SPR = {
   ember: { pal: { k: "#2a0c06", a: "#e2421b", b: "#ff9a2e", c: "#a32a10", h: "#ffe27a", w: "#fff", p: "#2a0c06" }, map: [
@@ -131,267 +101,175 @@ function spriteFrames(key) {
   }
   return (SPRC[key] = out);
 }
-// ----- floor textures rendered by our own sim: billiard particles on a torus that never take a heading twice in a coarse
-// cell, drawn as trails. The torus wraps, so every texture tiles without seams; each round gets new ones.
-const MATSIM = [
-  { base: "#3a3f4d", cols: ["#9aa3b5", "#6f7789", "#c7ccd6"], parts: 16, steps: 240, len: 6, width: 1, alpha: 0.28, glow: false, turn: 0 },
-  { base: "#5c9cb6", cols: ["#ffffff", "#d6f6ff", "#a9e8ff"], parts: 6, steps: 46, len: 20, width: 1.3, alpha: 0.55, glow: true, turn: 0 },
-  { base: "#22381e", cols: ["#6aa84f", "#9ccc65", "#3e6b2f", "#c5e17a"], parts: 22, steps: 260, len: 3, width: 2, alpha: 0.34, glow: false, turn: 0.32 },
-  { base: "#1b0c09", cols: ["#ff6a1a", "#ffb43a", "#ff3d1a"], parts: 10, steps: 160, len: 8, width: 1.5, alpha: 0.6, glow: true, turn: 0.05 },
+const S = { ws: null, mode: "", myId: 0, myChar: 0, cells: new Uint8Array(GX * GY), band: new Uint8Array(HX.ROWS), sweepers: [], diodes: [], doors: [], roster: new Map(), snaps: [], me: null, phase: "warmup", pt: 0, lava: -400, feed: [], ping: 0, local: null, mine: null, res: null, running: 0, out: 0, steer: 0, seed: 1 };
+let dpr = 1, vw = 0, vh = 0;
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); chunks.clear(); }
+const touch = matchMedia("(pointer: coarse)").matches;
+if (touch) $("keys").textContent = "Hold the left or right side to steer · double-tap to jump";
+
+// ----- deep-sim textures. For each material a small 3D Hexfield billiard runs in a cube that wraps on every side,
+// never giving out a heading twice in a coarse cell. Its trails are drawn three ways: from above for every
+// up-facing plane, along one axis for left-facing planes and along the other for right-facing planes, so each
+// block reads as a slice of one volume. New every round.
+const DEEP = [
+  { base: [58, 63, 77], cols: ["#9aa3b5", "#6f7789", "#c7ccd6", "#8f98ad"], parts: 18, steps: 260, len: 7, width: 1, alpha: 0.32, glow: false },
+  { base: [86, 150, 178], cols: ["#ffffff", "#d6f6ff", "#a9e8ff"], parts: 9, steps: 70, len: 18, width: 1.2, alpha: 0.55, glow: true },
+  { base: [32, 56, 30], cols: ["#6aa84f", "#9ccc65", "#3e6b2f", "#c5e17a"], parts: 24, steps: 260, len: 4, width: 1.8, alpha: 0.38, glow: false },
+  { base: [27, 12, 9], cols: ["#ff6a1a", "#ffb43a", "#ff3d1a"], parts: 12, steps: 170, len: 8, width: 1.4, alpha: 0.62, glow: true },
 ];
-function simTexture(m, seed) {
-  const n = 256, P = MATSIM[m], c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d");
-  let a = (seed * 2654435761 + m * 97) >>> 0; const r = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  x.fillStyle = P.base; x.fillRect(0, 0, n, n);
-  x.globalCompositeOperation = P.glow ? "lighter" : "source-over"; x.lineWidth = P.width; x.lineCap = "round";
-  const heads = new Uint16Array(16 * 16), seg = (x0, y0, x1, y1) => { for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { x.moveTo(x0 + ox, y0 + oy); x.lineTo(x1 + ox, y1 + oy); } };
+// 26 headings: every neighbour direction of a cube cell
+const DIRS = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) if (a || b || c) { const l = Math.hypot(a, b, c); DIRS.push([a / l, b / l, c / l]); }
+function deepTextures(m, seed) {
+  const n = 192, P = DEEP[m];
+  let st = (seed * 2654435761 + m * 7919) >>> 0; const r = () => { st |= 0; st = (st + 0x6d2b79f5) | 0; let t = Math.imul(st ^ (st >>> 15), 1 | st); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const segs = [], used = new Uint32Array(8 * 8 * 8);
   for (let i = 0; i < P.parts; i++) {
-    let px = r() * n, py = r() * n, h = r() * Math.PI * 2, cell = -1; const spin = r() < 0.5 ? 1 : -1;
-    x.strokeStyle = P.cols[i % P.cols.length]; x.globalAlpha = P.alpha * (0.6 + r() * 0.4); x.beginPath();
+    let x = r() * n, y = r() * n, z = r() * n, d = Math.floor(r() * 26), cell = -1; const col = i % P.cols.length;
     for (let k = 0; k < P.steps; k++) {
-      h += P.turn * spin * (0.5 + r());
-      // the no-repeat rule, in miniature: a cell that already gave out this heading turns the path
-      const ci = (Math.floor(((py % n) + n) % n / 16)) * 16 + Math.floor(((px % n) + n) % n / 16);
-      if (ci !== cell) { cell = ci; let b = ((Math.floor((h % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) / (Math.PI / 6))) % 12 + 12) % 12; if ((heads[ci] >> b) & 1) { for (let q = 1; q <= 6; q++) { const nb = (b + q * spin + 12) % 12; if (!((heads[ci] >> nb) & 1)) { h += q * spin * Math.PI / 6; b = nb; break; } } } heads[ci] = (heads[ci] | (1 << b)) === 0xfff ? 0 : heads[ci] | (1 << b); }
-      const nx = px + Math.cos(h) * P.len, ny = py + Math.sin(h) * P.len; seg(px, py, nx, ny);
-      px = ((nx % n) + n) % n; py = ((ny % n) + n) % n;
+      const ci = (Math.floor(((z % n) + n) % n / 24) * 8 + Math.floor(((y % n) + n) % n / 24)) * 8 + Math.floor(((x % n) + n) % n / 24);
+      if (ci !== cell) { cell = ci; if ((used[ci] >>> d) & 1) { let best = -1, bv = -2; for (let q = 0; q < 26; q++) { if ((used[ci] >>> q) & 1) continue; const v = DIRS[q][0] * DIRS[d][0] + DIRS[q][1] * DIRS[d][1] + DIRS[q][2] * DIRS[d][2]; if (v > bv) { bv = v; best = q; } } if (best >= 0) d = best; else used[ci] = 0; } used[ci] |= 1 << d; }
+      const nx = x + DIRS[d][0] * P.len, ny = y + DIRS[d][1] * P.len, nz = z + DIRS[d][2] * P.len;
+      segs.push([x, y, z, nx, ny, nz, col]);
+      x = ((nx % n) + n) % n; y = ((ny % n) + n) % n; z = ((nz % n) + n) % n;
     }
-    x.stroke();
   }
-  x.globalAlpha = 1; x.globalCompositeOperation = "source-over";
-  if (P.glow) { const g = document.createElement("canvas"); g.width = g.height = n; const gx = g.getContext("2d"); gx.filter = "blur(3px)"; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) gx.drawImage(c, ox, oy); x.globalCompositeOperation = "lighter"; x.globalAlpha = 0.5; x.drawImage(g, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = "source-over"; }
-  return c;
+  // three projections of the same trails: (x, y) from above, (y, z) and (x, z) from the sides
+  const view = (ia, ib) => {
+    const c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d");
+    x.fillStyle = `rgb(${P.base.join(",")})`; x.fillRect(0, 0, n, n);
+    x.globalCompositeOperation = P.glow ? "lighter" : "source-over"; x.lineWidth = P.width; x.lineCap = "round";
+    for (let ci = 0; ci < P.cols.length; ci++) {
+      x.strokeStyle = P.cols[ci]; x.globalAlpha = P.alpha; x.beginPath();
+      for (const s of segs) { if (s[6] !== ci) continue; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { x.moveTo(s[ia] + ox, s[ib] + oy); x.lineTo(s[ia + 3] + ox, s[ib + 3] + oy); } }
+      x.stroke();
+    }
+    x.globalAlpha = 1; x.globalCompositeOperation = "source-over";
+    if (P.glow) { const g = document.createElement("canvas"); g.width = g.height = n; const gx = g.getContext("2d"); gx.filter = "blur(3px)"; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) gx.drawImage(c, ox, oy); x.globalCompositeOperation = "lighter"; x.globalAlpha = 0.45; x.drawImage(g, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = "source-over"; }
+    return c;
+  };
+  return { up: view(0, 1), left: view(1, 2), right: view(0, 2) };
 }
-// ----- floor materials: a texture per material, mapped continuously across the tiles on the ground plane
-const MAT_BASE = [[92, 98, 116], [150, 208, 228], [64, 98, 56], [52, 26, 22]];
-const MAT_SIDE = [[70, 74, 90], [96, 150, 176], [74, 58, 40], [70, 28, 18]];
-function noiseTex(n, fn) { const c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d"), id = x.createImageData(n, n); for (let y = 0; y < n; y++) for (let i = 0; i < n; i++) { const [r, g, b] = fn(i / n, y / n); const o = (y * n + i) * 4; id.data[o] = r; id.data[o + 1] = g; id.data[o + 2] = b; id.data[o + 3] = 255; } x.putImageData(id, 0, 0); return c; }
-// tileable value noise and cell edges, so the textures repeat without seams
-const tn = (u, v, f, s) => { const h = (a, b) => { let q = Math.imul((a % f + f) % f * 73856093 ^ (b % f + f) % f * 19349663 ^ s * 83492791, 0x9e3779b1); q ^= q >>> 15; return ((q >>> 0) % 1000) / 1000; }; const x = u * f, y = v * f, xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, sm = t => t * t * (3 - 2 * t); const a = h(xi, yi), b = h(xi + 1, yi), c = h(xi, yi + 1), d = h(xi + 1, yi + 1); return a + (b - a) * sm(xf) + (c - a) * sm(yf) + (a - b - c + d) * sm(xf) * sm(yf); };
-const fbmT = (u, v, s) => tn(u, v, 4, s) * 0.5 + tn(u, v, 8, s + 1) * 0.3 + tn(u, v, 16, s + 2) * 0.2;
-const vorT = (u, v, f, s) => { let d1 = 9, d2 = 9; const x = u * f, y = v * f, xi = Math.floor(x), yi = Math.floor(y); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const cx = xi + i, cy = yi + j, w = (a) => ((a % f) + f) % f; let q = Math.imul(w(cx) * 92837111 ^ w(cy) * 689287499 ^ s, 0x85ebca6b); q ^= q >>> 13; const px = cx + ((q >>> 0) % 1000) / 1000, py = cy + ((q >>> 10) % 1000) / 1000, dd = Math.hypot(px - x, py - y); if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd; } return d2 - d1; };
-const TEX_NOISE = [
-  noiseTex(128, (u, v) => { const n = fbmT(u, v, 3), c = vorT(u, v, 5, 7); const k = 0.82 + n * 0.3 - (c < 0.04 ? 0.25 : 0); return MAT_BASE[0].map(x => x * k); }),
-  noiseTex(128, (u, v) => { const n = fbmT(u, v, 11), st = Math.pow(Math.max(0, Math.sin((u + v * 0.6) * Math.PI * 6 + n * 3)), 18); return MAT_BASE[1].map((x, i) => Math.min(255, x * (0.85 + n * 0.25) + st * 70)); }),
-  noiseTex(128, (u, v) => { const n = fbmT(u, v, 21), sp = tn(u, v, 32, 23) > 0.78 ? 1 : 0, dk = tn(u, v, 16, 25) < 0.2 ? 1 : 0; return [MAT_BASE[2][0] * (0.8 + n * 0.4) + sp * 40 - dk * 18, MAT_BASE[2][1] * (0.8 + n * 0.4) + sp * 50 - dk * 22, MAT_BASE[2][2] * (0.8 + n * 0.3) + sp * 14 - dk * 10]; }),
-  noiseTex(128, (u, v) => { const c = vorT(u, v, 6, 31), n = fbmT(u, v, 33), g = Math.max(0, 1 - c / 0.07) * (0.6 + n * 0.6); return [MAT_BASE[3][0] + g * 220, MAT_BASE[3][1] + g * 100, MAT_BASE[3][2] + g * 20]; }),
-];
-const TEX = [0, 1, 2, 3].map(m => simTexture(m, 1)), LOOKTEX = [];
-let PAT = null;
-function patterns() { if (PAT) return PAT; PAT = TEX.map((t, m) => { const src = LOOKTEX[m] || t, p = mapX.createPattern(src, "repeat"); p.setTransform(new DOMMatrix().scale(96 / src.width)); return p; }); return PAT; }
-function seedTextures(seed) { for (let m = 0; m < 4; m++) TEX[m] = simTexture(m, seed); PAT = null; }
-// your saved looks (from the sim on this site) become the floor: water ice, flame ember, wood or fur moss, marble or skin stone
-async function looksToFloor() {
-  try {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open("nullLight", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-    const lib = await new Promise(res => { const q = db.transaction("kv").objectStore("kv").get("looks"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
-    if (!Array.isArray(lib) || !lib.length) return;
-    const want = { water: 1, flame: 3, wood: 2, fur: 2, marble: 0, skin: 0 }, best = [];
-    for (const sw of lib) { const m = want[sw.look]; if (m === undefined) continue; if (!best[m] || sw.score > best[m].score) best[m] = sw; }
-    await Promise.all(best.map((sw, m) => sw && new Promise(res => { const im = new Image(); im.onload = () => {
-      const t = document.createElement("canvas"); t.width = t.height = 256; const x = t.getContext("2d");
-      // mirrored 2×2 so it tiles, then tinted toward the material so it still reads as ice, moss, ember or stone
-      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.save(); x.translate(sx < 0 ? 256 : 0, sy < 0 ? 256 : 0); x.scale(sx, sy); x.drawImage(im, 0, 0, 128, 128); x.restore(); }
-      x.globalCompositeOperation = "color"; x.globalAlpha = 0.55; x.fillStyle = `rgb(${MAT_BASE[m].join(",")})`; x.fillRect(0, 0, 256, 256);
-      x.globalCompositeOperation = "multiply"; x.globalAlpha = 0.35; x.fillRect(0, 0, 256, 256);
-      LOOKTEX[m] = t; res(); }; im.onerror = res; im.src = sw.img; })));
-    PAT = null; rebuildMap();
-  } catch (e) {}
+let TEX = null, PATS = null;
+function seedTextures(seed) { TEX = [0, 1, 2, 3].map(m => deepTextures(m, seed)); PATS = null; chunks.clear(); }
+function pats() { if (PATS) return PATS; PATS = TEX.map(t => ({ up: ctx.createPattern(t.up, "repeat"), left: ctx.createPattern(t.left, "repeat"), right: ctx.createPattern(t.right, "repeat") })); return PATS; }
+
+// ----- isometric: the grid is diamonds in course space; course point (x across, y along, z up) lands on the screen at
+// u = x, v = -y/2 - z * HZ, so the course runs straight up. Every plane is one of three: up-facing (the tops),
+// left-facing (a cell's low-X edge, facing down-left) and right-facing (its low-Y edge, facing down-right).
+const HZ = 0.82, THICK = 56, R2 = Math.SQRT2;
+const scr = (x, y, z) => [x, -y / 2 - z * HZ];
+const gridPt = (X, Y) => HX.fromXY(X, Y);
+// a plane's affine map from its own coordinates to the screen, so a texture lies flat on it
+function planeUp(c, X0, Y0, o) { const [x, y] = gridPt(X0, Y0), [u, v] = scr(x, y, o.z || 0); c.setTransform(o.s / R2, -o.s / (2 * R2), -o.s / R2, -o.s / (2 * R2), o.ox + u * o.s, o.oy + v * o.s); }
+function planeLeft(c, X0, Y0, o) { const [x, y] = gridPt(X0, Y0), [u, v] = scr(x, y, 0); c.setTransform(-o.s / R2, -o.s / (2 * R2), 0, -o.s * HZ, o.ox + u * o.s, o.oy + v * o.s); }
+function planeRight(c, X0, Y0, o) { const [x, y] = gridPt(X0, Y0), [u, v] = scr(x, y, 0); c.setTransform(o.s / R2, -o.s / (2 * R2), 0, -o.s * HZ, o.ox + u * o.s, o.oy + v * o.s); }
+const PALC = ["#f2f4ff", "#ff4d6d", "#ff9f1c", "#ffd23f", "#b7f04a", "#3ddc97", "#2ee6d6", "#3ab0ff", "#5b6cff", "#9b5cff", "#e14cff", "#ff5cb4", "#8ff7ff", "#ffe08a", "#a6ff8f", "#c9b6ff"];
+const isFloor = k => k >= 0 && (S.cells[k] & HX.FLOOR) !== 0;
+const kOf = (cx, cy) => cx < 0 || cy < 0 || cx >= GX || cy >= GY ? -1 : cy * GX + cx;
+const matOfCell = k => { const [, y] = HX.cellCentre(k); return S.band[Math.max(0, Math.min(HX.ROWS - 1, Math.floor(y / CS)))] || 0; };
+// one floor cell: cliffs on its open sides, then its textured top, then a glow where the trail cut beside it
+function drawCell(c, k, o) {
+  const cx = k % GX, cy = Math.floor(k / GX), X0 = cx * CS, Y0 = cy * CS, m = matOfCell(k), P = pats()[m];
+  const openL = !isFloor(kOf(cx - 1, cy)), openR = !isFloor(kOf(cx, cy - 1));
+  if (openL) { planeLeft(c, X0, Y0, o); c.fillStyle = P.left; c.fillRect(0, -THICK, CS, THICK); const g = c.createLinearGradient(0, 0, 0, -THICK); g.addColorStop(0, "rgba(0,0,0,.25)"); g.addColorStop(1, "rgba(3,4,10,.95)"); c.fillStyle = g; c.fillRect(0, -THICK, CS, THICK); }
+  if (openR) { planeRight(c, X0, Y0, o); c.fillStyle = P.right; c.fillRect(0, -THICK, CS, THICK); const g = c.createLinearGradient(0, 0, 0, -THICK); g.addColorStop(0, "rgba(0,0,0,.42)"); g.addColorStop(1, "rgba(3,4,10,.97)"); c.fillStyle = g; c.fillRect(0, -THICK, CS, THICK); }
+  planeUp(c, X0, Y0, o); c.fillStyle = P.up; c.fillRect(0, 0, CS, CS);
+  c.fillStyle = (cx + cy) % 2 ? "rgba(255,255,255,.035)" : "rgba(0,0,0,.05)"; c.fillRect(0, 0, CS, CS);
+  if (S.cells[k] & HX.PAD) { c.strokeStyle = "rgba(150,255,235,.95)"; c.lineWidth = 2.5; c.beginPath(); c.arc(CS / 2, CS / 2, CS * 0.28, 0, Math.PI * 2); c.stroke(); c.fillStyle = "rgba(120,255,225,.3)"; c.fill(); }
+  // edges next to a gap glow in the colour of the trail that cut it
+  const edge = (q, x0, y0, x1, y1) => { if (q < 0 || isFloor(q) || !S.cells[q]) return; c.strokeStyle = PALC[HX.COL(S.cells[q])]; c.lineWidth = 2; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+  edge(kOf(cx - 1, cy), 0, 0, 0, CS); edge(kOf(cx, cy - 1), 0, 0, CS, 0); edge(kOf(cx + 1, cy), CS, 0, CS, CS); edge(kOf(cx, cy + 1), 0, CS, CS, CS);
 }
-const ISO_GROUND = () => [MS / R2, MS / (2 * R2), -MS / R2, MS / (2 * R2), U0 * MS, V0 * MS];
-function drawIsoCell(k) {
-  const v = S.cells[k]; if (ST(v) === 0) return;
-  const cx = k % G, cy = Math.floor(k / G), x = cx * CS, y = cy * CS, c = PALRGB[COL(v)], n = hash(k), mat = S.mats[COL(v)] || 0;
-  // the cliff takes the material's colour with a hint of the trail's
-  const sd = MAT_SIDE[mat], base = [sd[0] * 0.8 + c[0] * 0.2, sd[1] * 0.8 + c[1] * 0.2, sd[2] * 0.8 + c[2] * 0.2];
-  const front = cy + 1 < G ? solidK(k + G) : false, right = cx + 1 < G ? solidK(k + 1) : false;
-  if (!front) { const g = mapX.createLinearGradient(0, my_(x, y + CS, 0), 0, my_(x, y + CS, -THICK)); g.addColorStop(0, shade(base, 0.62)); g.addColorStop(1, "rgba(5,6,10,0)"); poly([mx_(x, y + CS), my_(x, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, -THICK), mx_(x, y + CS), my_(x, y + CS, -THICK)], g); }
-  if (!right) { const g = mapX.createLinearGradient(0, my_(x + CS, y, 0), 0, my_(x + CS, y, -THICK)); g.addColorStop(0, shade(base, 0.42)); g.addColorStop(1, "rgba(5,6,10,0)"); poly([mx_(x + CS, y), my_(x + CS, y, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, -THICK), mx_(x + CS, y), my_(x + CS, y, -THICK)], g); }
-  // the top: the material's texture on the ground plane, a touch of the trail's colour, a little per-tile variation
-  mapX.save(); mapX.setTransform(...ISO_GROUND());
-  mapX.fillStyle = patterns()[mat]; mapX.fillRect(x - 0.05, y - 0.05, CS + 0.1, CS + 0.1);
-  mapX.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.13)`; mapX.fillRect(x, y, CS, CS);
-  mapX.fillStyle = n > 0.5 ? `rgba(255,255,255,${(n - 0.5) * 0.1})` : `rgba(0,0,0,${(0.5 - n) * 0.16})`; mapX.fillRect(x, y, CS, CS);
-  if (S.walls[k] & 4) { mapX.strokeStyle = "rgba(160,255,240,.9)"; mapX.lineWidth = 1.4; mapX.beginPath(); mapX.arc(x + CS / 2, y + CS / 2, 3.2, 0, Math.PI * 2); mapX.stroke(); mapX.fillStyle = "rgba(120,255,230,.35)"; mapX.fill(); }
-  mapX.restore();
-  // the trail's colour glows along exposed edges
-  mapX.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},.85)`; mapX.lineWidth = 1.2 * MS; mapX.beginPath();
-  if (!front) { mapX.moveTo(mx_(x, y + CS), my_(x, y + CS, 0)); mapX.lineTo(mx_(x + CS, y + CS), my_(x + CS, y + CS, 0)); }
-  if (!right) { mapX.moveTo(mx_(x + CS, y), my_(x + CS, y, 0)); mapX.lineTo(mx_(x + CS, y + CS), my_(x + CS, y + CS, 0)); }
-  if (cy > 0 && !solidK(k - G)) { mapX.moveTo(mx_(x, y), my_(x, y, 0)); mapX.lineTo(mx_(x + CS, y), my_(x + CS, y, 0)); }
-  if (cx > 0 && !solidK(k - 1)) { mapX.moveTo(mx_(x, y), my_(x, y, 0)); mapX.lineTo(mx_(x, y + CS), my_(x, y + CS, 0)); }
-  mapX.stroke();
+// the floor is drawn in chunks of diagonal rows, far to near, and cached
+const CH = 20, chunks = new Map();
+function chunkFor(i, s) {
+  const key = i + ":" + s.toFixed(3); if (chunks.has(key)) return chunks.get(key);
+  // rows of the grid where X + Y (in cells) falls in [i*CH, (i+1)*CH): a band across the course
+  const d0 = i * CH, d1 = d0 + CH, y0 = (d0 * CS) / R2 - W / 2 - CS * 2, y1 = (d1 * CS) / R2 - W / 2 + CS * 2;
+  const pad = 40, wpx = Math.ceil((W + pad * 2) * s), top = -y1 / 2, bot = -y0 / 2 + THICK * HZ + 4, hpx = Math.ceil((bot - top) * s) + 2;
+  const c = document.createElement("canvas"); c.width = wpx; c.height = hpx; const x = c.getContext("2d");
+  const o = { s, ox: pad * s, oy: -top * s };
+  for (let d = d1 - 1; d >= d0; d--) for (let cx = Math.max(0, d - GY + 1); cx <= Math.min(GX - 1, d); cx++) { const k = (d - cx) * GX + cx; if (isFloor(k)) drawCell(x, k, o); }
+  const out = { c, pad, top }; chunks.set(key, out);
+  if (chunks.size > 40) chunks.delete(chunks.keys().next().value);
+  return out;
 }
-function setMini(k) { const v = S.cells[k], o = k * 4, d = miniImg.data; if (ST(v) === 0) { d[o + 3] = 0; return; } const c = PALRGB[COL(v)]; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 210; }
-function rebuildMap() {
-  mapX.clearRect(0, 0, mapC.width, mapC.height); S.crumble.clear(); S.pending = [];
-  for (let d = 0; d <= 2 * (G - 1); d++) for (let cx = Math.max(0, d - G + 1); cx <= Math.min(G - 1, d); cx++) drawIsoCell((d - cx) * G + cx);
-  for (let k = 0; k < G * G; k++) { setMini(k); if (ST(S.cells[k]) === 2) S.crumble.add(k); }
-  S.dirty = true;
-}
-// a changed cell: clear the patch it and its neighbours cover, then redraw every cell that reaches into it, back to front
-function patchCell(k) {
-  const cx = k % G, cy = Math.floor(k / G), x0 = (cx - 1) * CS, y0 = (cy - 1) * CS, x1 = (cx + 2) * CS, y1 = (cy + 2) * CS;
-  const L = Math.floor(mx_(x0, y1) - 2), R = Math.ceil(mx_(x1, y0) + 2), T = Math.floor(my_(x0, y0, 0) - 2), B = Math.ceil(my_(x1, y1, -THICK) + 2);
-  mapX.save(); mapX.beginPath(); mapX.rect(L, T, R - L, B - T); mapX.clip(); mapX.clearRect(L, T, R - L, B - T);
-  // every cell whose drawing (top, faces and edge strokes) reaches into the patch
-  const list = [];
-  for (let j = -16; j <= 12; j++) for (let i = -16; i <= 12; i++) {
-    const X = cx + i, Y = cy + j; if (X < 0 || Y < 0 || X >= G || Y >= G) continue;
-    const x = X * CS, y = Y * CS, l = mx_(x, y + CS) - 2, r = mx_(x + CS, y) + 2, t = my_(x, y, 0) - 2, b = my_(x + CS, y + CS, -THICK) + 2;
-    if (r >= L && l <= R && b >= T && t <= B) list.push(Y * G + X);
-  }
-  list.sort((a, b) => (a % G + Math.floor(a / G)) - (b % G + Math.floor(b / G)) || (a % G) - (b % G));
-  for (const q of list) drawIsoCell(q);
-  mapX.restore();
-}
-function applyCell(k, v) { S.cells[k] = v; if (!v) S.walls[k] = 0; setMini(k); if (ST(v) === 2) S.crumble.add(k); else S.crumble.delete(k); (S.pending = S.pending || []).push(k); }
-function flushPatches() {
-  const p = S.pending; if (!p || !p.length) return;
-  if (p.length > 600) { S.pending = []; rebuildMap(); return; }
-  const seen = new Set(); for (const k of p.splice(0, 160)) if (!seen.has(k)) { seen.add(k); patchCell(k); }
-  S.dirty = true;
-}
-let miniAt = 0;
-function refreshMini(now) { if (!S.dirty || now - miniAt < 400) return; S.dirty = false; miniAt = now; miniX.putImageData(miniImg, 0, 0); }
 // ----- messages: the same handler serves the server and offline play
 function onMsg(m) {
   if (m.t === "w") { S.myId = m.id; S.me = null; }
   else if (m.t === "m") {
-    S.known = new Map(); S.hint = null; S.reveal = null;
     const s = atob(m.cells); for (let i = 0; i < s.length; i++) S.cells[i] = s.charCodeAt(i);
-    S.walls.fill(0); const wl = m.wl || []; for (let i = 0; i < wl.length; i += 2) S.walls[wl[i]] = wl[i + 1];
-    S.mats = m.mats || S.mats; S.W = { cells: S.cells, walls: S.walls, mats: S.mats };
-    S.wallList = []; for (let i = 0; i < wl.length; i += 2) if (wl[i + 1] & 3) S.wallList.push(wl[i]);
-    // the belt brings the next field in: keep a copy of the old one to slide out
-    if (S.mapReady) { const o = document.createElement("canvas"); o.width = mapC.width; o.height = mapC.height; o.getContext("2d").drawImage(mapC, 0, 0); S.oldMap = o; S.slideAt = performance.now(); }
-    seedTextures(m.seed >>> 0);
-    S.round = m.round; rebuildMap(); S.snaps = []; S.me = null; S.mapReady = true;
+    S.band = Uint8Array.from(m.band); S.sweepers = m.sweepers.map(([row, len, w, a0]) => ({ y: (row + 0.5) * CS, x: W / 2, len, w, a0 })); S.diodes = m.diodes; S.doors = m.doors;
+    S.seed = m.seed >>> 0; seedTextures(S.seed); S.snaps = []; S.me = null; S.res = null; S.mine = null; S.pillars = [];
+    for (let k = 0; k < GX * GY; k++) if (S.cells[k] & HX.PILLAR) S.pillars.push(k);
   }
-  else if (m.t === "r") { S.roster = new Map(m.list.map(([id, name, hue, bot, ch]) => [id, { name, hue, bot, ch: ch || 0 }])); const mine = S.roster.get(S.myId); if (mine) S.myChar = mine.ch; }
+  else if (m.t === "r") { S.roster = new Map(m.list.map(([id, name, hue, bot, ch]) => [id, { name, hue, bot, ch: ch || 0 }])); }
   else if (m.t === "s") {
-    S.lastRecv = performance.now();
-    for (let i = 0; i < m.d.length; i += 2) applyCell(m.d[i], m.d[i + 1]);
-    S.phase = m.ph; S.pt = m.pt; S.zone = null; if (S.room && m.rm) S.roomMoving = [0, 1, 2, 3].map(i => Math.abs(m.rm[i] - S.room[i]) > 0.01); S.room = m.rm; if (m.ab != null && Math.abs(m.ab - S.abCd) > 0.4) S.abCd = m.ab; S.bolts = m.b; S.win = m.win; S.left = m.left; S.esc = m.esc; S.vis = m.vis || 290; S.reveal = m.reveal;
-    // doors and diodes you've seen stay on your map; what's in sight right now is drawn brighter
-    S.doorsIn = new Set(); for (const [id, x, y] of m.doors || []) { S.known.set("d" + id, { kind: "door", id, x, y }); S.doorsIn.add("d" + id); }
-    S.diodesIn = new Set(); for (const [id, x, y, used] of m.diodes || []) { S.known.set("i" + id, { kind: "diode", id, x, y, used }); S.diodesIn.add("i" + id); }
-    if (m.hint && (!S.hint || Math.abs(S.hint.a - m.hint[0]) > 0.001 || m.hint[1] < S.hint.age)) S.hint = { a: m.hint[0], age: m.hint[1], at: performance.now() - m.hint[1] * 1000 };
-    if (m.ph !== "play") S.hint = null;
+    S.phase = m.ph; S.pt = m.pt; S.lava = m.lava; S.running = m.running; S.out = m.out; S.mine = m.me; S.res = m.res;
+    // the sweepers turn on the server's clock
+    S.clock = m.tm; S.clockAt = performance.now();
     m.recv = performance.now(); S.snaps.push(m); if (S.snaps.length > 30) S.snaps.shift();
     for (const f of m.f) feedEvent(f);
     reconcile(m);
   } else if (m.t === "pong") S.ping = Math.round(performance.now() - m.c);
 }
 const nameOf = id => (S.roster.get(id) || {}).name || "?";
-const ord = n => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
 function feedEvent(f) {
   let text = "";
-  if (f.k === "out") text = f.by ? `${nameOf(f.by)} knocked ${nameOf(f.a)} into the void` : `${nameOf(f.a)} fell`;
-  else if (f.k === "win") text = f.a ? `${nameOf(f.a)} got out first` : "nobody got out";
-  else if (f.k === "start") text = "find the way out";
-  else if (f.k === "esc") text = `${nameOf(f.a)} got out (${ord(f.n)})`;
-  else if (f.k === "false") text = "that door was false";
-  else if (f.k === "squish") text = `${nameOf(f.a)} got squished`;
+  if (f.k === "fall") text = `${nameOf(f.a)} fell`;
+  else if (f.k === "lava") text = `the lava took ${nameOf(f.a)}`;
+  else if (f.k === "hint") { text = `a diode: door ${f.door + 1} isn't it`; }
+  else if (f.k === "door") text = `you chose door ${f.door + 1}`;
+  else if (f.k === "start") text = "go";
   if (!text) return;
-  S.feed.unshift({ text, t: performance.now() }); S.feed.length = Math.min(S.feed.length, 6);
+  S.feed.unshift({ text, t: performance.now() }); S.feed.length = Math.min(S.feed.length, 4);
   $("feed").innerHTML = S.feed.map(x => `<span>${x.text.replace(/[<&>]/g, "")}</span>`).join("");
 }
-// ----- your own player is predicted locally with the shared movement code and nudged toward the server
+// your own runner is predicted locally with the shared movement code and nudged toward the server
 function reconcile(m) {
   const row = m.ps.find(r => r[0] === S.myId); if (!row) return;
-  const [, x, y, z, , fl, , vx, vy, esc] = row; S.myEsc = esc || 0;
-  if (!S.me || !(fl & 1) || (fl & 2)) { S.me = { x, y, z, vx, vy, vz: 0, stun: 0, inp: S.inp, alive: !!(fl & 1), falling: !!(fl & 2) }; return; }
-  const me = S.me; me.alive = true; me.falling = false;
+  const [, x, y, z, fl, vx, vy] = row, busy = (fl & 2) || (fl & 4) || (fl & 16) || !(fl & 1);
+  if (!S.me || busy || S.phase !== "play") { S.me = { x, y, z, vx, vy, vz: 0, stun: 0, padCd: 0, inp: S.inp, ch: S.myChar, busy }; return; }
+  const me = S.me; me.busy = false;
+  if (fl & 8) { me.vx = vx; me.vy = vy; me.stun = 0.3; }
   const lat = Math.min(0.15, S.ping / 2000), tx = x + vx * lat, ty = y + vy * lat, err = Math.hypot(tx - me.x, ty - me.y);
-  if (fl & 4) { me.vx = vx; me.vy = vy; me.stun = 0.3; }
-  if (err > 70) { me.x = tx; me.y = ty; } else { me.x += (tx - me.x) * 0.2; me.y += (ty - me.y) * 0.2; }
-  if (Math.abs(z - me.z) > 40) { me.z = z; }
+  if (err > 60) { me.x = tx; me.y = ty; } else { me.x += (tx - me.x) * 0.2; me.y += (ty - me.y) * 0.2; }
+  if (Math.abs(z - me.z) > 40) me.z = z;
 }
-// ----- input
-S.inp = { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 };
-const keys = new Set(); let mouseX = 0, mouseY = 0, touchAim = null;
+// ----- input: steer and jump. Phones: hold the left or right side, double-tap to jump.
+S.inp = { mx: 0, j: 0 };
+const keys = new Set();
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT") { if (e.key === "Enter") $("play").click(); return; }
   const k = e.key.toLowerCase(); keys.add(k);
-  if (k === " ") { e.preventDefault(); jump(); } else if (k === "f" || k === "shift") shove(); else if (k === "e" || k === "q") skill();
+  if (k === " " || k === "w" || k === "arrowup") { e.preventDefault(); jump(); }
 });
 addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
-cv.addEventListener("mousemove", e => { mouseX = e.clientX; mouseY = e.clientY; });
-cv.addEventListener("mousedown", e => { mouseX = e.clientX; mouseY = e.clientY; if (e.button === 2) skill(); else shove(); });
-cv.addEventListener("contextmenu", e => e.preventDefault());
-function jump() { S.inp.j++; if (S.me && S.me.z === 0 && S.me.alive && !S.me.falling) S.me.vz = HX.JUMP_V; sendInput(true); }
-// ----- walls: drawn every frame as blocks, sorted by depth with the players so pillars hide whoever is behind them
-const WALL_TOP = [null, [150, 156, 176], [118, 124, 142], [96, 100, 120]];
-function wallBlock(k, c, t) {
-  const cls = S.walls[k] & 3, h = HX.WALL_H[cls]; if (!h || ST(S.cells[k]) === 0) return;
-  const cx = k % G, cy = Math.floor(k / G), x = cx * CS, y = cy * CS, col = PALRGB[COL(S.cells[k])], base = WALL_TOP[cls];
-  const P = (X, Y, Z) => [isoU(X, Y), isoV(X, Y, Z)];
-  const quad = (a, b, cc, d, fill) => { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...cc); ctx.lineTo(...d); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
-  const hAt = q => q < 0 || ST(S.cells[q]) === 0 ? 0 : HX.WALL_H[S.walls[q] & 3];
-  const hf = cy + 1 < G ? hAt(k + G) : 0, hr = cx + 1 < G ? hAt(k + 1) : 0;
-  if (hf < h) quad(P(x, y + CS, hf), P(x + CS, y + CS, hf), P(x + CS, y + CS, h), P(x, y + CS, h), shade(base, 0.62));
-  if (hr < h) quad(P(x + CS, y, hr), P(x + CS, y + CS, hr), P(x + CS, y + CS, h), P(x + CS, y, h), shade(base, 0.45));
-  quad(P(x, y, h), P(x + CS, y, h), P(x + CS, y + CS, h), P(x, y + CS, h), shade(base, 1));
-  // the trail's colour runs round the top of each block
-  ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${cls === 3 ? 0.9 : 0.7})`; ctx.lineWidth = 1;
-  ctx.beginPath();
-  if (hf < h) { ctx.moveTo(...P(x, y + CS, h)); ctx.lineTo(...P(x + CS, y + CS, h)); }
-  if (hr < h) { ctx.moveTo(...P(x + CS, y, h)); ctx.lineTo(...P(x + CS, y + CS, h)); }
-  if (hAt(cy > 0 ? k - G : -1) < h) { ctx.moveTo(...P(x, y, h)); ctx.lineTo(...P(x + CS, y, h)); }
-  if (hAt(cx > 0 ? k - 1 : -1) < h) { ctx.moveTo(...P(x, y, h)); ctx.lineTo(...P(x, y + CS, h)); }
-  ctx.stroke();
-  // pillars carry a glowing band at mid height
-  if (cls === 3 && hf < h) { ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.55 + 0.25 * Math.sin(t / 400 + k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...P(x, y + CS, h * 0.55)); ctx.lineTo(...P(x + CS, y + CS, h * 0.55)); ctx.stroke(); }
-}
-function shove() { S.inp.s++; sendInput(true); }
-// your skill; Gale's dash and Stone's anchor are predicted here too, so they feel instant
-function skill() {
-  S.inp.b++; sendInput(true);
-  const me = S.me; if (!me || !me.alive || me.falling || S.abCd > 0.05) return;
-  const key = HX.CHARS[S.myChar].key, m = Math.hypot(S.inp.mx, S.inp.my), dx = m > 0.2 ? S.inp.mx / m : Math.cos(S.inp.aim), dy = m > 0.2 ? S.inp.my / m : Math.sin(S.inp.aim);
-  if (key === "gale") { me.vx = dx * 560; me.vy = dy * 560; me.dash = 0.22; }
-  else if (key === "stone") me.anchor = 3;
-  S.abCd = HX.CHARS[S.myChar].cd;
-}
-// touch: a floating stick on the left half, buttons on the right; actions aim at the nearest rival
-let stickId = null, sx0 = 0, sy0 = 0;
-cv.addEventListener("touchstart", e => { for (const t of e.changedTouches) if (t.clientX < vw * 0.55 && stickId === null) { stickId = t.identifier; sx0 = t.clientX; sy0 = t.clientY; const st = $("stick"); st.style.display = "block"; st.style.left = sx0 + "px"; st.style.top = sy0 + "px"; } e.preventDefault(); }, { passive: false });
-cv.addEventListener("touchmove", e => { for (const t of e.changedTouches) if (t.identifier === stickId) { let dx = t.clientX - sx0, dy = t.clientY - sy0; const d = Math.hypot(dx, dy), m = Math.min(1, d / 50); if (d > 0) { dx /= d; dy /= d; } S.touchMove = [dx * m, dy * m]; $("stick").firstChild.style.transform = `translate(${dx * m * 36}px,${dy * m * 36}px)`; } e.preventDefault(); }, { passive: false });
-const endStick = e => { for (const t of e.changedTouches) if (t.identifier === stickId) { stickId = null; S.touchMove = null; $("stick").style.display = "none"; $("stick").firstChild.style.transform = ""; } };
-cv.addEventListener("touchend", endStick); cv.addEventListener("touchcancel", endStick);
-for (const [id, fn] of [["tJump", jump], ["tShove", shove], ["tAb", skill]]) $(id).addEventListener("touchstart", e => { e.preventDefault(); fn(); }, { passive: false });
-// screen directions to world: up the screen is world (-1,-1)
-const toWorld = (sx, sy) => [(sx + sy) / R2, (sy - sx) / R2];
-function screenToGround(px, py, z) {
-  const c = camera(), u = (px * dpr - cv.width / 2) / c.s + c.u, v = (py * dpr - cv.height / 2) / c.s + c.v + z * HZ, w = 2 * v;
-  return [(u + w) / R2 * 1, (w - u) / R2];
-}
+cv.addEventListener("mousedown", e => { if (!touch) jump(); });
+const held = new Map(); let lastTap = 0;
+cv.addEventListener("touchstart", e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) held.set(t.identifier, t.clientX < vw / 2 ? -1 : 1);
+  const now = performance.now(); if (now - lastTap < 300) { jump(); lastTap = 0; } else lastTap = now;
+}, { passive: false });
+const lift = e => { for (const t of e.changedTouches) held.delete(t.identifier); };
+cv.addEventListener("touchend", lift); cv.addEventListener("touchcancel", lift);
+cv.addEventListener("touchmove", e => { e.preventDefault(); for (const t of e.changedTouches) if (held.has(t.identifier)) held.set(t.identifier, t.clientX < vw / 2 ? -1 : 1); }, { passive: false });
+function jump() { S.inp.j++; const me = S.me; if (me && !me.busy && me.z === 0 && S.phase === "play") me.vz = HX.JUMP_V * (HX.CHARS[S.myChar].key === "volt" ? 1.12 : 1); sendInput(true); }
 function readInput() {
-  let mx = 0, my = 0;
-  if (keys.has("a") || keys.has("arrowleft")) mx -= 1; if (keys.has("d") || keys.has("arrowright")) mx += 1;
-  if (keys.has("w") || keys.has("arrowup")) my -= 1; if (keys.has("s") || keys.has("arrowdown")) my += 1;
-  if (S.touchMove) [mx, my] = S.touchMove;
-  let [wx, wy] = toWorld(mx, my * 2); const m = Math.hypot(wx, wy), want = Math.min(1, Math.hypot(mx, my));
-  if (m > 0) { wx = wx / m * want; wy = wy / m * want; }
-  S.inp.mx = Math.round(wx * 100) / 100; S.inp.my = Math.round(wy * 100) / 100;
-  if (S.me) {
-    if (document.body.classList.contains("is-touch")) {
-      // aim assist on touch: the nearest rival in reach, otherwise the way you're moving
-      let best = 360, a = null; for (const o of S.view || []) { if (o.id === S.myId || !o.alive) continue; const d = Math.hypot(o.x - S.me.x, o.y - S.me.y); if (d < best) { best = d; a = Math.atan2(o.y - S.me.y, o.x - S.me.x); } }
-      S.inp.aim = a !== null ? a : (wx || wy ? Math.atan2(wy, wx) : S.inp.aim);
-    } else { const [gx, gy] = screenToGround(mouseX, mouseY, S.me.z); S.inp.aim = Math.atan2(gy - S.me.y, gx - S.me.x); }
-    S.inp.aim = Math.round(S.inp.aim * 100) / 100;
-  }
+  let s = 0;
+  if (keys.has("a") || keys.has("arrowleft")) s -= 1; if (keys.has("d") || keys.has("arrowright")) s += 1;
+  for (const v of held.values()) s += v;
+  S.inp.mx = Math.max(-1, Math.min(1, s));
 }
 let lastSent = "", sentAt = 0;
 function sendInput(force) {
-  const now = performance.now(), msg = JSON.stringify({ t: "i", mx: S.inp.mx, my: S.inp.my, aim: S.inp.aim, j: S.inp.j, s: S.inp.s, b: S.inp.b });
+  const now = performance.now(), msg = JSON.stringify({ t: "i", mx: S.inp.mx, my: 0, aim: 0, j: S.inp.j, s: 0, b: 0 });
   if (!force && msg === lastSent && now - sentAt < 250) return;
   if (!force && now - sentAt < 50) return;
   lastSent = msg; sentAt = now;
   if (S.mode === "online" && S.ws && S.ws.readyState === 1) S.ws.send(msg);
-  else if (S.mode === "offline" && S.local) { const p = S.local.w.players.get(S.myId); if (p) p.inp = { ...S.inp }; }
+  else if (S.mode === "offline" && S.local) { const p = S.local.w.players.get(S.myId); if (p) p.inp = { mx: S.inp.mx, j: S.inp.j }; }
 }
 setInterval(() => { if (S.mode === "online" && S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ t: "ping", c: performance.now() })); }, 2000);
 // ----- online: the arena on the server; offline: the same simulation here, with bots
@@ -410,234 +288,165 @@ function connect(name) {
 function offline(name) {
   S.mode = "offline";
   let id = 0; const next = () => ++id;
-  const mk = seed => { const w = HX.newWorld(seed); return w; };
-  const L = S.local = { w: mk((Math.random() * 4294967296) >>> 0) };
-  S.myId = next(); HX.addPlayer(L.w, S.myId, name, false, S.myChar); HX.fillBots(L.w, next);
-  onMsg({ t: "w", id: S.myId }); onMsg(HX.mapMsg(L.w)); onMsg(HX.roster(L.w));
-  L.timer = setInterval(() => {
-    const r = HX.step(L.w, 0.05);
-    if (r === "next") {
-      const old = L.w; L.w = mk(old.seed + 1);
-      for (const p of old.players.values()) { const q = HX.addPlayer(L.w, p.id, p.name, p.bot, p.ch); q.hue = p.hue; }
-      onMsg(HX.mapMsg(L.w)); onMsg(HX.roster(L.w));
+  const L2 = S.local = { w: HX.newWorld((Math.random() * 4294967296) >>> 0) };
+  S.myId = next(); HX.addPlayer(L2.w, S.myId, name, false, S.myChar); HX.fillBots(L2.w, next);
+  onMsg({ t: "w", id: S.myId }); onMsg(HX.mapMsg(L2.w)); onMsg(HX.roster(L2.w));
+  L2.timer = setInterval(() => {
+    if (HX.step(L2.w, 0.05) === "next") {
+      const old = L2.w; L2.w = HX.newWorld((Math.random() * 4294967296) >>> 0);
+      for (const p of old.players.values()) { const q = HX.addPlayer(L2.w, p.id, p.name, p.bot, p.ch); q.hue = p.hue; }
+      onMsg(HX.mapMsg(L2.w)); onMsg(HX.roster(L2.w));
     }
-    onMsg(JSON.parse(JSON.stringify(HX.view(L.w, S.myId, HX.common(L.w)))));
+    onMsg(JSON.parse(JSON.stringify(HX.view(L2.w, S.myId, HX.common(L2.w)))));
   }, 50);
 }
-// ----- drawing
-function camera() {
-  const sc = Math.max(0.6, Math.min(1.7, Math.min(vw, vh) / 600)) * dpr;
-  const f = S.me && S.me.alive ? S.me : (S.view || []).find(o => o.id === S.spect && o.alive) || (S.view || []).find(o => o.alive) || { x: HX.C0, y: HX.C0, z: 0 };
-  if (!(S.me && S.me.alive) && f.id) S.spect = f.id;
-  return { u: isoU(f.x, f.y), v: isoV(f.x, f.y, 0), s: sc, f };
-}
-// other players: interpolated 100 ms behind the newest snapshot
+// other runners: drawn 100 ms behind the newest snapshot
 function interp(now) {
   const sn = S.snaps; if (!sn.length) return [];
   const rt = now - 100; let a = sn[sn.length - 1], b = a;
   for (let i = sn.length - 1; i > 0; i--) if (sn[i - 1].recv <= rt) { a = sn[i - 1]; b = sn[i]; break; }
   const k = b === a ? 1 : Math.max(0, Math.min(1, (rt - a.recv) / (b.recv - a.recv || 1)));
   const amap = new Map(a.ps.map(r => [r[0], r]));
-  return b.ps.map(r => { const o = amap.get(r[0]) || r; const L = (i) => o[i] + (r[i] - o[i]) * k; return { id: r[0], x: L(1), y: L(2), z: L(3), aim: r[4], fl: r[5], kills: r[6], alive: !!(r[5] & 1), falling: !!(r[5] & 2), esc: r[9] || 0 }; });
+  return b.ps.map(r => { const o = amap.get(r[0]) || r; const Lp = i => o[i] + (r[i] - o[i]) * k; return { id: r[0], x: Lp(1), y: Lp(2), z: Lp(3), fl: r[4], vx: r[5], vy: r[6], done: r[7] }; });
 }
-const stars = Array.from({ length: 260 }, () => [Math.random() * 5000 - 1800, Math.random() * 5000 - 1800, Math.random() * 1.4 + 0.2, Math.random()]);
-const fallT = new Map(); S.lastPos = new Map();
+// ----- drawing
+const stars = Array.from({ length: 220 }, () => [Math.random(), Math.random(), Math.random() * 1.3 + 0.3, Math.random()]);
+function camera() {
+  const s = Math.max(0.55, Math.min(1.7, vw / (W + 80))) * dpr;
+  const f = S.me || { x: W / 2, y: 0, z: 0 };
+  return { s, ox: cv.width / 2 - (W / 2) * s, oy: cv.height * 0.72 + (f.y / 2) * s, f };
+}
+const sp = (c, x, y, z) => [c.ox + x * c.s, c.oy + (-y / 2 - z * HZ) * c.s];
+function box(c, k, H, tint) {
+  // a pillar: a block on its cell, its three visible planes each wrapped with their own deep-sim view
+  const cx = k % GX, cy = Math.floor(k / GX), X0 = cx * CS, Y0 = cy * CS, P = pats()[matOfCell(k)], o = { s: c.s, ox: c.ox, oy: c.oy };
+  const pil = q => q >= 0 && (S.cells[q] & HX.PILLAR);
+  if (!pil(kOf(cx - 1, cy))) { planeLeft(ctx, X0, Y0, o); ctx.fillStyle = P.left; ctx.fillRect(0, 0, CS, H); ctx.fillStyle = "rgba(10,10,20,.35)"; ctx.fillRect(0, 0, CS, H); }
+  if (!pil(kOf(cx, cy - 1))) { planeRight(ctx, X0, Y0, o); ctx.fillStyle = P.right; ctx.fillRect(0, 0, CS, H); ctx.fillStyle = "rgba(10,10,20,.5)"; ctx.fillRect(0, 0, CS, H); }
+  planeUp(ctx, X0, Y0, { ...o, z: H }); ctx.fillStyle = P.up; ctx.fillRect(0, 0, CS, CS); ctx.fillStyle = tint || "rgba(255,255,255,.12)"; ctx.fillRect(0, 0, CS, CS);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+let fallT = new Map(), lastPos = new Map();
+function runner(c, o, t) {
+  const r = S.roster.get(o.id) || { name: "?", ch: 0 }, key = HX.CHARS[r.ch || 0].key, fr = spriteFrames(key);
+  let z = o.z, alpha = 1;
+  if (o.fl & 2) { if (!fallT.has(o.id)) fallT.set(o.id, t); const ft = (t - fallT.get(o.id)) / 1000; z = -ft * ft * 700; alpha = Math.max(0, 1 - ft * 1.6); } else fallT.delete(o.id);
+  if (o.fl & 4) return;
+  const prev = lastPos.get(o.id), moving = prev && Math.hypot(prev[0] - o.x, prev[1] - o.y) > 0.4; lastPos.set(o.id, [o.x, o.y]);
+  const frame = Math.floor(t / (moving ? 110 : 420) + o.id) % 2, bob = moving && frame ? -1 : 0;
+  const [gx, gy] = sp(c, o.x, o.y, 0), [bx, by] = sp(c, o.x, o.y, z), PX = 2.2 * c.s, wpx = 16 * PX, hpx = 16 * PX * (o.z > 4 ? 1.1 : 1);
+  if (!(o.fl & 2)) { ctx.fillStyle = `rgba(0,0,0,${0.45 - Math.min(0.3, o.z / 300)})`; ctx.beginPath(); ctx.ellipse(gx, gy, 12 * c.s, 5 * c.s, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = alpha * ((o.fl & 8) && Math.sin(t / 40) > 0 ? 0.55 : 1);
+  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(bx, by - hpx + bob * c.s); if (o.vx < -30) ctx.scale(-1, 1); ctx.drawImage(fr[frame], -wpx / 2, 0, wpx, hpx); ctx.restore();
+  ctx.globalAlpha = alpha;
+  ctx.font = `600 ${Math.max(9, 10 * dpr)}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = o.id === S.myId ? "#fff" : "rgba(227,229,239,.8)";
+  ctx.fillText(r.name, bx, by - hpx - 4 * dpr);
+  ctx.globalAlpha = 1;
+}
+function sweeper(c, s, t) {
+  const now = S.clock != null ? S.clock + (performance.now() - S.clockAt) / 1000 : t / 1000, a = HX.sweepAngle(s, now);
+  const ex = Math.cos(a) * s.len, ey = Math.sin(a) * s.len, [px, py] = sp(c, s.x, s.y, 0), [ax, ay] = sp(c, s.x - ex, s.y - ey, 16), [bx2, by2] = sp(c, s.x + ex, s.y + ey, 16), [tx, ty] = sp(c, s.x, s.y, 22);
+  ctx.strokeStyle = "#1a1a1a"; ctx.lineWidth = 6 * c.s; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.lineCap = "round"; ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 11 * c.s; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke();
+  ctx.setLineDash([10 * c.s, 10 * c.s]); ctx.strokeStyle = "#f2c230"; ctx.lineWidth = 7 * c.s; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = "butt";
+  ctx.fillStyle = "#ff3048"; ctx.beginPath(); ctx.arc(tx, ty, 4 * c.s, 0, Math.PI * 2); ctx.fill();
+}
+function door(c, d, i, t) {
+  const [x, y] = d, H = 66, half = 17, crossed = S.mine && S.mine.hints && S.mine.hints.includes(i), chosen = S.mine && S.mine.done === i + 1, won = S.res && S.res.door === i;
+  const L = sp(c, x - half, y, 0), R = sp(c, x + half, y, 0), Lt = sp(c, x - half, y, H), Rt = sp(c, x + half, y, H);
+  const g = ctx.createLinearGradient(0, Lt[1], 0, L[1]);
+  g.addColorStop(0, won ? "rgba(140,255,200,.75)" : `rgba(170,215,255,${0.35 + 0.15 * Math.sin(t / 300 + i)})`); g.addColorStop(1, won ? "rgba(120,255,180,.95)" : "rgba(120,170,255,.7)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(...L); ctx.lineTo(...R); ctx.lineTo(...Rt); ctx.lineTo(...Lt); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = chosen ? "#ffd23f" : "#eef4ff"; ctx.lineWidth = (chosen ? 5 : 3.5) * c.s; ctx.beginPath(); ctx.moveTo(...L); ctx.lineTo(...Lt); ctx.lineTo(...Rt); ctx.lineTo(...R); ctx.stroke();
+  ctx.fillStyle = "#05060a"; ctx.font = `700 ${16 * c.s}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillText(String(i + 1), (L[0] + R[0]) / 2, (Lt[1] + L[1]) / 2 + 6 * c.s);
+  // a diode crossed this door off for you
+  if (crossed) { ctx.strokeStyle = "#ff3048"; ctx.lineWidth = 5 * c.s; ctx.beginPath(); ctx.moveTo(Lt[0] + 4, Lt[1] + 4); ctx.lineTo(R[0] - 4, R[1] - 4); ctx.moveTo(Rt[0] - 4, Rt[1] + 4); ctx.lineTo(L[0] + 4, L[1] - 4); ctx.stroke(); }
+  if (won) { const gg = ctx.createLinearGradient(0, Lt[1] - 300 * c.s, 0, Lt[1]); gg.addColorStop(0, "rgba(140,255,200,0)"); gg.addColorStop(1, "rgba(140,255,200,.5)"); ctx.fillStyle = gg; ctx.fillRect(L[0], Lt[1] - 300 * c.s, R[0] - L[0], 300 * c.s); }
+}
+function diode(c, d, t) {
+  const [id, x, y] = d, used = S.mine && S.mine.used && S.mine.used.includes(id), [u, v] = sp(c, x, y, 0), col = used ? "150,150,160" : "255,190,80";
+  ctx.fillStyle = `rgba(${col},${used ? 0.15 : 0.22 + 0.15 * Math.sin(t / 280 + id)})`; ctx.beginPath(); ctx.ellipse(u, v, 16 * c.s, 8 * c.s, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgb(${col})`; ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 2.2 * c.s;
+  ctx.beginPath(); ctx.moveTo(u - 7 * c.s, v - 4 * c.s); ctx.lineTo(u + 4 * c.s, v); ctx.lineTo(u - 7 * c.s, v + 4 * c.s); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(u + 5 * c.s, v - 5 * c.s); ctx.lineTo(u + 5 * c.s, v + 5 * c.s); ctx.stroke();
+}
 let lastT = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - (lastT || t)) / 1000); lastT = t;
   if (S.mode) {
     readInput(); sendInput(false);
-    if (S.me && S.me.alive && !S.me.falling) { S.me.inp = S.inp; HX.movePlayer(S.W || null, S.me, dt); S.me.stun = Math.max(0, (S.me.stun || 0) - dt); }
+    if (S.me && !S.me.busy && S.phase === "play") { S.me.inp = S.inp; S.me.ch = S.myChar; HX.movePlayer({ cells: S.cells, band: S.band }, S.me, dt); }
   }
-  flushPatches(); refreshMini(t);
-  if (S.room) {
-    S.lastFront = S.room[4];
-  }
-  { const fd = [[1, 0], [-1, 0], [0, 1], [0, -1]][S.lastFront || 0], v = S.phase === "play" ? 26 : 8; S.belt = S.belt || [0, 0]; S.belt[0] += isoU(fd[0], fd[1]) * v * dt; S.belt[1] += isoV(fd[0], fd[1], 0) * v * dt; }
-  if (S.abCd > 0) S.abCd = Math.max(0, S.abCd - dt);
-  const view = S.view = interp(t);
-  if (S.me && S.me.alive) { const mine = view.find(o => o.id === S.myId); if (mine && mine.alive && !mine.falling) { mine.x = S.me.x; mine.y = S.me.y; mine.z = S.me.z; mine.aim = S.inp.aim; } }
-  draw(t, view);
-  hud(view);
+  const view = interp(t), mine = view.find(o => o.id === S.myId);
+  if (mine && S.me && !S.me.busy) { mine.x = S.me.x; mine.y = S.me.y; mine.z = S.me.z; mine.vx = S.me.vx; }
+  draw(t, view); hud(view);
   requestAnimationFrame(frame);
 }
-const CHAR_DESC = ["see much further for 5 s", "a wide wave that shoves everyone ahead", "a burst of speed, even across a gap", "3 s where nothing can knock you back", "a short teleport, even over the void", "an ice bridge across the void for 8 s", "4 s invisible to everyone"];
-function ball(o, t, c) {
-  const r = S.roster.get(o.id) || { name: "?", hue: 0, ch: 0 }, key = HX.CHARS[r.ch || 0].key, fr = spriteFrames(key), pal = SPR[key].pal;
-  // falling players sink below the rim and fade
-  let z = o.z, alpha = 1;
-  if (o.falling) { if (!fallT.has(o.id)) fallT.set(o.id, t); const ft = (t - fallT.get(o.id)) / 1000; z = -ft * ft * 900; alpha = Math.max(0, 1 - ft * 1.3); } else fallT.delete(o.id);
-  const prev = S.lastPos.get(o.id), moving = prev && Math.hypot(prev[0] - o.x, prev[1] - o.y) > 0.4; S.lastPos.set(o.id, [o.x, o.y]);
-  const frame = Math.floor(t / (moving ? 125 : 420) + o.id) % 2, bob = moving ? (frame ? -1 : 0) : Math.round(Math.sin(t / 380 + o.id) * 0.8);
-  const gx = isoU(o.x, o.y), gy = isoV(o.x, o.y, z), PX = 2.1, wpx = 16 * PX, hpx = 16 * PX * (o.z > 4 ? 1.12 : 1);
-  const ax = Math.cos(o.aim), ay = Math.sin(o.aim), pu = isoU(ax, ay), flip = pu < 0;
-  ctx.globalAlpha = alpha * ((o.fl & 4) && Math.sin(t / 40) > 0 ? 0.55 : 1) * ((o.fl & 128) ? 0.35 : 1);
-  // flare: a warm light round them; anchor: a stone ring; skill used: a burst in their colour
-  if (o.fl & 256) { const g = ctx.createRadialGradient(gx, gy - 14, 2, gx, gy - 14, 46); g.addColorStop(0, "rgba(255,190,90,.45)"); g.addColorStop(1, "rgba(255,150,60,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(gx, gy - 14, 46, 0, Math.PI * 2); ctx.fill(); }
-  if (o.fl & 512) { ctx.strokeStyle = pal.b; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(gx, gy, 22, 11, 0, 0, Math.PI * 2); ctx.stroke(); }
-  // dash: two after-images trailing behind
-  if (o.fl & 64) for (let i = 1; i <= 2; i++) { const bx = gx - pu * 16 * i, by = gy - isoV(ax, ay, 0) * 16 * i; ctx.save(); ctx.globalAlpha *= 0.35 / i; ctx.translate(bx, by - hpx + bob); if (flip) { ctx.scale(-1, 1); } ctx.drawImage(fr[frame], -wpx / 2, 0, wpx, hpx); ctx.restore(); }
-  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(gx, gy - hpx + bob); if (flip) ctx.scale(-1, 1); ctx.drawImage(fr[frame], -wpx / 2, 0, wpx, hpx); ctx.restore();
-  if (o.fl & 32) { ctx.strokeStyle = "rgba(200,190,170,.9)"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.ellipse(gx, gy, 20, 10, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
-  ctx.globalAlpha = alpha;
-  ctx.font = `600 ${11 * dpr / c.s}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = o.id === S.myId ? "#fff" : "rgba(227,229,239,.82)";
-  ctx.fillText(r.name, gx, gy - hpx - 6 * dpr / c.s + bob);
-  ctx.globalAlpha = 1;
-}
-// a door: two posts and a lintel round a shimmering pane. Every door looks the same; only one is the way out.
-function doorFrame(o, t) {
-  const live = S.doorsIn.has("d" + o.id), x = o.x, y = o.y, H = 60, half = 15;
-  // the door faces the viewer, spanning the screen-horizontal (x - y) direction
-  const ax = half / Math.SQRT2, P = (dx, dy, z) => [isoU(x + dx, y + dy), isoV(x + dx, y + dy, z)];
-  const L = P(-ax, ax, 0), R = P(ax, -ax, 0), Lt = P(-ax, ax, H), Rt = P(ax, -ax, H);
-  ctx.globalAlpha = live ? 1 : 0.4;
-  // light spilling onto the floor
-  const fu = isoU(x, y), fv = isoV(x, y, 0), fg = ctx.createRadialGradient(fu, fv, 2, fu, fv, 34); fg.addColorStop(0, "rgba(150,255,230,.45)"); fg.addColorStop(1, "rgba(150,255,230,0)");
-  ctx.fillStyle = fg; ctx.beginPath(); ctx.ellipse(fu, fv, 34, 17, 0, 0, Math.PI * 2); ctx.fill();
-  const g = ctx.createLinearGradient(0, Lt[1], 0, L[1]); g.addColorStop(0, `rgba(170,255,235,${0.4 + 0.2 * Math.sin(t / 250 + o.id)})`); g.addColorStop(1, "rgba(120,220,255,.8)");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(...L); ctx.lineTo(...R); ctx.lineTo(...Rt); ctx.lineTo(...Lt); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = "rgba(230,245,255,1)"; ctx.lineWidth = 4.5; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(...L); ctx.lineTo(...Lt); ctx.lineTo(...Rt); ctx.lineTo(...R); ctx.stroke();
-  ctx.lineCap = "butt"; ctx.globalAlpha = 1;
-}
-// ----- the room: iron walls closing in. The front is the crusher (red, toothed), the others are pistons (hazard stripes).
-const WALL_T = 44, WALL_H = 92;
-function roomWall(e, t) {
-  const R = S.room; if (!R) return;
-  const [x0, y0, x1, y1, front] = R, T = WALL_T, H = WALL_H, crusher = e === front;
-  const moving = S.roomMoving && S.roomMoving[e];
-  // slabs reach past the corners so the walls meet
-  const box = [[x0 - T, y0 - T, x0, y1 + T], [x1, y0 - T, x1 + T, y1 + T], [x0, y0 - T, x1, y0], [x0, y1, x1, y1 + T]][e];
-  const [bx0, by0, bx1, by1] = box, P = (X, Y, Z) => [isoU(X, Y), isoV(X, Y, Z)];
-  const poly4 = (a, b, cc, d, f) => { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...cc); ctx.lineTo(...d); ctx.closePath(); ctx.fillStyle = f; ctx.fill(); };
-  const base = crusher ? [92, 30, 34] : [58, 62, 74];
-  poly4(P(bx1, by0, 0), P(bx1, by1, 0), P(bx1, by1, H), P(bx1, by0, H), shade(base, 0.62));
-  poly4(P(bx0, by1, 0), P(bx1, by1, 0), P(bx1, by1, H), P(bx0, by1, H), shade(base, 0.8));
-  poly4(P(bx0, by0, H), P(bx1, by0, H), P(bx1, by1, H), P(bx0, by1, H), shade(base, 1.15));
-  // the face toward the room: teeth on the crusher, hazard stripes on the pistons
-  const inner = [[x0, y0 - T, x0, y1 + T], [x1, y0 - T, x1, y1 + T], [x0, y0, x1, y0], [x0, y1, x1, y1]][e];
-  const [ix0, iy0, ix1, iy1] = inner, len = Math.hypot(ix1 - ix0, iy1 - iy0), n = Math.max(1, Math.floor(len / 20)), ux = (ix1 - ix0) / len, uy = (iy1 - iy0) / len;
-  if (crusher) {
-    ctx.fillStyle = "rgba(255,120,110,.85)";
-    for (let i = 0; i < n; i++) { const a = i * 20 + ((t / 30) % 20), bx = ix0 + ux * a, by = iy0 + uy * a; ctx.beginPath(); ctx.moveTo(...P(bx, by, H * 0.15)); ctx.lineTo(...P(bx + ux * 10, by + uy * 10, H * 0.55)); ctx.lineTo(...P(bx + ux * 20, by + uy * 20, H * 0.15)); ctx.closePath(); ctx.fill(); }
-  } else {
-    for (let i = 0; i < n; i++) { const a = i * 20, bx = ix0 + ux * a, by = iy0 + uy * a; ctx.strokeStyle = i % 2 ? "#151515" : "#f2c230"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(...P(bx, by, H - 8)); ctx.lineTo(...P(bx + ux * 20, by + uy * 20, H - 8)); ctx.stroke(); }
-  }
-  // warning lights blink while the wall is moving
-  if (moving && Math.floor(t / 250) % 2) { ctx.fillStyle = "#ff3048"; for (let i = 0; i <= n; i += 3) { const bx = ix0 + ux * i * 20, by = iy0 + uy * i * 20, q = P(bx, by, H + 4); ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, Math.PI * 2); ctx.fill(); } }
-}
-function ground(c) { const a = c.s / R2, b = c.s / (2 * R2), w = cv.width, h = cv.height; ctx.setTransform(a, b, -a, b, w / 2 - c.u * c.s, h / 2 - c.v * c.s); }
-function screen(c) { const w = cv.width, h = cv.height; ctx.setTransform(c.s, 0, 0, c.s, w / 2 - c.u * c.s, h / 2 - c.v * c.s); }
 function draw(t, view) {
   const c = camera(), w = cv.width, h = cv.height;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#070914"); bg.addColorStop(1, "#020206");
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-  // stars far below the field, drifting slower than it
-  const du = S.belt ? S.belt[0] : 0, dv = S.belt ? S.belt[1] : 0;
-  for (const [sx0, sy0, r, tw] of stars) { const sx = ((sx0 + du) % 5000 + 5000) % 5000 - 1800, sy = ((sy0 + dv) % 5000 + 5000) % 5000 - 1800; const x = (sx - c.u * 0.3) * c.s * 0.55 + w / 2, y = (sy - c.v * 0.3) * c.s * 0.55 + h / 2; if (x < -4 || y < -4 || x > w + 4 || y > h + 4) continue; ctx.globalAlpha = 0.2 + 0.35 * Math.sin(t / 900 + tw * 9) ** 2; ctx.fillStyle = "#9fb0ff"; ctx.fillRect(x, y, r * dpr, r * dpr); }
+  const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#090c1a"); bg.addColorStop(1, "#030308"); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  for (const [sx, sy, r, tw] of stars) { const y = ((sy * h + (c.f.y * 0.08) * c.s) % h + h) % h; ctx.globalAlpha = 0.25 + 0.35 * Math.sin(t / 900 + tw * 9) ** 2; ctx.fillStyle = "#9fb0ff"; ctx.fillRect(sx * w, y, r * dpr, r * dpr); }
   ctx.globalAlpha = 1;
-  // falling players drop behind the field
-  screen(c);
-  const order = [...view].filter(o => o.alive).sort((a, b) => (a.x + a.y) - (b.x + b.y));
-  for (const o of order) if (o.falling) ball(o, t, c);
-  // the field; between rounds the belt carries the old one out and the new one in
-  const sk = S.oldMap ? Math.min(1, (performance.now() - S.slideAt) / 1400) : 1, ease = sk * sk * (3 - 2 * sk);
-  const fd = [[1, 0], [-1, 0], [0, 1], [0, -1]][S.lastFront || 0], so = (d, k) => [isoU(fd[0] * d * k, fd[1] * d * k), isoV(fd[0] * d * k, fd[1] * d * k, 0)];
-  if (S.oldMap && sk < 1) { const [ou, ov] = so(W * 1.1, ease); ctx.drawImage(S.oldMap, -U0 + ou, -V0 + ov, mapC.width / MS, mapC.height / MS); }
-  const [nu, nv] = so(-W * 1.1, 1 - ease);
-  ctx.drawImage(mapC, -U0 + nu, -V0 + nv, mapC.width / MS, mapC.height / MS);
-  if (sk >= 1) S.oldMap = null;
-  // ground-plane things: crumbling cells, the zone, shadows, shoves, bolts
-  ground(c);
-  if (S.crumble.size) { ctx.fillStyle = `rgba(255,70,90,${0.3 + 0.35 * Math.sin(t / 70) ** 2})`; for (const k of S.crumble) ctx.fillRect((k % G) * CS, Math.floor(k / G) * CS, CS, CS); }
-  // outside the room: the crushed dark
-  if (S.room) { const [x0, y0, x1, y1] = S.room; ctx.beginPath(); ctx.rect(-2400, -2400, W + 4800, W + 4800); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fill("evenodd"); }
-  for (const o of order) {
-    if (o.falling) continue; const r = S.roster.get(o.id) || { hue: 0 };
-    ctx.fillStyle = `rgba(0,0,0,${0.5 - Math.min(0.35, o.z / 260)})`; ctx.beginPath(); ctx.arc(o.x + 2, o.y + 2, P_R * (1 - Math.min(0.45, o.z / 300)), 0, Math.PI * 2); ctx.fill();
-    if (o.fl & 8) { ctx.strokeStyle = `hsla(${r.hue},100%,75%,.85)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(o.x, o.y, HX.SHOVE_REACH, o.aim - 0.9, o.aim + 0.9); ctx.stroke(); }
+  if (!TEX) return;
+  // what part of the course is on screen
+  const yTop = 2 * c.oy / c.s + 200, yBot = -2 * (h - c.oy) / c.s - 200;
+  const iOf = y => Math.floor(((y + W / 2) * R2 / CS) / CH);
+  const order = view.filter(o => !(o.fl & 16) && o.fl & 1).sort((a, b) => b.y - a.y);
+  for (const o of order) if (o.fl & 2) runner(c, o, t);
+  for (let i = iOf(yTop); i >= Math.max(0, iOf(yBot)); i--) { const ch = chunkFor(i, c.s); ctx.drawImage(ch.c, c.ox - ch.pad * c.s, c.oy + ch.top * c.s); }
+  for (const d of S.diodes) if (d[2] < yTop && d[2] > yBot) diode(c, d, t);
+  // everything that stands up, far to near
+  const items = [];
+  for (const k of S.pillars || []) { const [x, y] = HX.cellCentre(k); if (y < yTop && y > yBot) items.push([y, 0, k]); }
+  for (const s of S.sweepers) if (s.y < yTop + 200 && s.y > yBot - 200) items.push([s.y, 1, s]);
+  S.doors.forEach((d, i) => items.push([d[1] - 1, 2, d, i]));
+  for (const o of order) if (!(o.fl & 2)) items.push([o.y, 3, o]);
+  items.sort((a, b) => b[0] - a[0]);
+  for (const it of items) { if (it[1] === 0) box(c, it[2], HX.PILLAR_H); else if (it[1] === 1) sweeper(c, it[2], t); else if (it[1] === 2) door(c, it[2], it[3], t); else runner(c, it[2], t); }
+  // the lava, rising from behind
+  const [, lv] = sp(c, 0, S.lava, 0);
+  if (lv < h) {
+    const g = ctx.createLinearGradient(0, lv - 30 * c.s, 0, h); g.addColorStop(0, "rgba(255,120,30,0)"); g.addColorStop(0.08, "rgba(255,150,40,.95)"); g.addColorStop(0.3, "rgba(220,50,10,.97)"); g.addColorStop(1, "rgba(90,10,4,1)");
+    ctx.fillStyle = g; ctx.fillRect(0, lv - 30 * c.s, w, h - lv + 30 * c.s);
+    if (TEX) { ctx.save(); ctx.beginPath(); ctx.rect(0, lv, w, h - lv); ctx.clip(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.5; const p = pats()[3].up; p.setTransform(new DOMMatrix().translate(Math.sin(t / 1400) * 40, t / 25).scale(1.2)); ctx.fillStyle = p; ctx.fillRect(0, lv, w, h - lv); ctx.restore(); pats()[3].up.setTransform(new DOMMatrix()); }
+    ctx.fillStyle = "rgba(255,230,140,.9)"; ctx.fillRect(0, lv - 2 * dpr, w, 3 * dpr);
   }
-  // diodes: a glyph on the floor, an arrow into a bar; spent ones go grey
-  for (const o of S.known.values()) {
-    if (o.kind !== "diode") continue;
-    const live = S.diodesIn.has("i" + o.id), a = live ? 1 : 0.35, glow = o.used ? "150,150,160" : "255,190,80";
-    ctx.save(); ctx.translate(o.x, o.y); ctx.globalAlpha = a;
-    ctx.fillStyle = `rgba(${glow},${o.used ? 0.12 : 0.18 + 0.12 * Math.sin(t / 300 + o.id)})`; ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = `rgb(${glow})`; ctx.fillStyle = `rgb(${glow})`; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(-6, -5); ctx.lineTo(3, 0); ctx.lineTo(-6, 5); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(4, -5.5); ctx.lineTo(4, 5.5); ctx.stroke();
-    ctx.restore(); ctx.globalAlpha = 1;
-  }
-  // players who just touched a diode light up (you see that they got a signal, not what it said)
-  for (const o of order) if (o.fl & 16) { ctx.strokeStyle = "rgba(255,190,80,.9)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(o.x, o.y, 18 + (t % 400) / 40, 0, Math.PI * 2); ctx.stroke(); }
-  // your signal: an arrow round you toward the exit, fading
-  const me = view.find(o => o.id === S.myId);
-  if (S.hint && me && me.alive) {
-    const age = (performance.now() - S.hint.at) / 1000, a = Math.max(0, 1 - age / 7);
-    if (a > 0) {
-      ctx.save(); ctx.translate(me.x, me.y); ctx.rotate(S.hint.a); ctx.globalAlpha = a;
-      ctx.strokeStyle = "rgba(255,200,90,.9)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 30, -0.5, 0.5); ctx.stroke();
-      ctx.fillStyle = "rgba(255,210,110,.95)"; ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(34, -8); ctx.lineTo(34, 8); ctx.closePath(); ctx.fill();
-      for (let i = 0; i < 3; i++) { const d = 60 + ((t / 6 + i * 40) % 120); ctx.globalAlpha = a * (1 - (d - 60) / 120); ctx.beginPath(); ctx.moveTo(d + 8, 0); ctx.lineTo(d, -5); ctx.lineTo(d, 5); ctx.closePath(); ctx.fill(); }
-      ctx.restore(); ctx.globalAlpha = 1;
-    }
-  }
-  // walls and players together, back to front; the room's far walls first, its near walls last
-  screen(c);
-  roomWall(0, t); roomWall(2, t);
-  const halfW = cv.width / 2 / c.s + 60, halfH = cv.height / 2 / c.s + 120, items = [];
-  for (const k of S.wallList) { if (!(S.walls[k] & 3) || ST(S.cells[k]) === 0) continue; const x = (k % G + 0.5) * CS, y = (Math.floor(k / G) + 0.5) * CS; if (Math.abs(isoU(x, y) - c.u) > halfW || Math.abs(isoV(x, y, 0) - c.v) > halfH) continue; items.push([x + y + CS * 0.5, k, null]); }
-  for (const o of order) if (!o.falling) items.push([o.x + o.y, -1, o]);
-  for (const o of S.known.values()) if (o.kind === "door") items.push([o.x + o.y + 4, -2, o]);
-  items.sort((a, b) => a[0] - b[0]);
-  for (const [, k, o] of items) if (k === -2) doorFrame(o, t); else if (o) ball(o, t, c); else wallBlock(k, c, t);
-  roomWall(1, t); roomWall(3, t);
-  // the exit, revealed once the round is over
-  if (S.reveal) { const [rx, ry] = S.reveal, u = isoU(rx, ry), v = isoV(rx, ry, 0), g = ctx.createLinearGradient(0, v - 260, 0, v); g.addColorStop(0, "rgba(140,255,220,0)"); g.addColorStop(1, "rgba(140,255,220,.55)"); ctx.fillStyle = g; ctx.fillRect(u - 10, v - 260, 20, 260); }
-  // fog: you only see so far, and the server only tells you about what's in sight
-  if (me && me.alive && S.phase === "play") {
-    ground(c);
-    const R = S.vis, g = ctx.createRadialGradient(me.x, me.y, R * 0.72, me.x, me.y, R);
-    g.addColorStop(0, "rgba(3,4,10,0)"); g.addColorStop(1, "rgba(3,4,10,.78)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(me.x, me.y, R, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.rect(-2400, -2400, W + 4800, W + 4800); ctx.arc(me.x, me.y, R, 0, Math.PI * 2, true); ctx.fillStyle = "rgba(3,4,10,.78)"; ctx.fill("evenodd");
-  }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  // minimap, turned so up matches the screen
-  mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, 300, 300);
-  mctx.translate(150, 150); mctx.rotate(Math.PI / 4); mctx.scale(0.72, 0.72); mctx.translate(-150, -150);
-  mctx.imageSmoothingEnabled = false; mctx.drawImage(miniC, 0, 0, 300, 300);
-  const k = 300 / W;
-  if (S.room) { const [x0, y0, x1, y1, fr] = S.room; mctx.strokeStyle = "rgba(242,194,48,.9)"; mctx.lineWidth = 2.5; mctx.strokeRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k); mctx.strokeStyle = "rgba(255,70,80,1)"; mctx.lineWidth = 4; mctx.beginPath(); if (fr === 0) { mctx.moveTo(x0 * k, y0 * k); mctx.lineTo(x0 * k, y1 * k); } else if (fr === 1) { mctx.moveTo(x1 * k, y0 * k); mctx.lineTo(x1 * k, y1 * k); } else if (fr === 2) { mctx.moveTo(x0 * k, y0 * k); mctx.lineTo(x1 * k, y0 * k); } else { mctx.moveTo(x0 * k, y1 * k); mctx.lineTo(x1 * k, y1 * k); } mctx.stroke(); }
-  for (const o of S.known.values()) { mctx.fillStyle = o.kind === "door" ? "#bff" : o.used ? "#777" : "#ffbe50"; mctx.fillRect(o.x * k - (o.kind === "door" ? 5 : 3), o.y * k - (o.kind === "door" ? 5 : 3), o.kind === "door" ? 10 : 6, o.kind === "door" ? 10 : 6); }
-  if (S.reveal) { mctx.strokeStyle = "#8fffd8"; mctx.lineWidth = 3; mctx.beginPath(); mctx.arc(S.reveal[0] * k, S.reveal[1] * k, 12, 0, Math.PI * 2); mctx.stroke(); }
-  for (const o of view) { if (!o.alive) continue; mctx.fillStyle = o.id === S.myId ? "#fff" : SPR[HX.CHARS[(S.roster.get(o.id) || { ch: 0 }).ch || 0].key].pal.a; mctx.beginPath(); mctx.arc(o.x * k, o.y * k, o.id === S.myId ? 6 : 4, 0, Math.PI * 2); mctx.fill(); }
-  mctx.setTransform(1, 0, 0, 1, 0, 0);
+  // progress: start at the bottom, the doors at the top
+  pctx.clearRect(0, 0, 16, 400); const P = y => 396 - Math.max(0, Math.min(1, y / (HX.DOOR_ROW * CS))) * 392;
+  pctx.fillStyle = "rgba(255,90,40,.85)"; const ly = P(S.lava); pctx.fillRect(0, ly, 16, 400 - ly);
+  for (const o of view) { if (o.id === S.myId || !(o.fl & 1) || (o.fl & 16)) continue; pctx.fillStyle = "rgba(220,225,240,.7)"; pctx.fillRect(3, P(o.y) - 2, 10, 4); }
+  if (S.me) { pctx.fillStyle = "#fff"; pctx.fillRect(0, P(S.me.y) - 4, 16, 8); }
 }
 function hud(view) {
-  const alive = S.left != null ? S.left : view.filter(o => o.alive).length, mine = view.find(o => o.id === S.myId);
-  $("hAlive").textContent = alive; $("hKills").textContent = S.esc || 0; $("hPing").textContent = S.mode === "offline" ? "solo" : S.ping ? S.ping : "–";
-  const C = HX.CHARS[S.myChar || 0]; $("hAbName").textContent = C.ab; $("hAb").textContent = S.abCd > 0.05 ? S.abCd.toFixed(1) : "ready";
+  $("hRun").textContent = S.running; $("hOut").textContent = S.out; $("hPing").textContent = S.mode === "offline" ? "solo" : S.ping ? S.ping : "–";
   let ph = "", sub = "", ban = "";
-  if (S.phase === "warmup") { ph = `Starting in ${Math.max(0, Math.ceil(10 - S.pt))}`; sub = `${S.roster.size} on the field`; }
-  else if (S.phase === "play") { ph = S.pt < 25 ? `Find the way out · walls in ${Math.ceil(25 - S.pt)}` : `Crushed in ${Math.max(0, Math.ceil(182 - S.pt))}`; if (mine && !mine.alive) { sub = `Watching ${nameOf(S.spect)}`; } }
-  else if (S.phase === "end") { ban = S.myEsc ? `You got out · ${ord(S.myEsc)}` : S.win ? `${nameOf(S.win)} got out first` : "Nobody got out"; ban += `<small>Next field in ${Math.max(0, Math.ceil(7 - S.pt))}</small>`; }
-  if (S.phase === "play" && S.myEsc) ban = `You got out · ${ord(S.myEsc)}<small>${alive} still on the field</small>`;
-  else if (S.phase === "play" && mine && !mine.alive && S.me && !S.me.alive) ban = `Fell<small>${alive} still on the field</small>`;
+  const ord = n => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+  if (S.phase === "warmup") { ph = `Starting in ${Math.max(0, Math.ceil(8 - S.pt))}`; sub = `${S.roster.size} runners`; }
+  else if (S.phase === "play") {
+    ph = S.pt < 5 ? "Run" : "Lava rising";
+    if (S.mine && S.mine.done) ban = `Door ${S.mine.done}<small>through ${ord(S.mine.place)} · nobody will see which door you took</small>`;
+    else if (S.mine && !S.mine.alive) ban = `The lava got you<small>${S.running} still running</small>`;
+  } else if (S.phase === "end" && S.res) {
+    const r = S.res;
+    if (r.won) ban = `You won<small>first through door ${r.door + 1}</small>`;
+    else if (r.picked === r.door + 1) ban = `Right door<small>but someone got there first · maybe a bot</small>`;
+    else if (r.picked) ban = `Door ${r.picked} wasn't it<small>door ${r.door + 1} was · the winner may have been a bot</small>`;
+    else ban = `The lava got you<small>door ${r.door + 1} was the way out</small>`;
+    ban = ban.replace("</small>", ` · next course in ${Math.max(0, Math.ceil(9 - S.pt))}</small>`);
+  }
   $("hPhase").textContent = ph; $("hSub").textContent = sub; $("banner").innerHTML = ban;
 }
-// ----- start
-// the element picker
+// ----- start: name and element
 try { S.myChar = Math.max(0, Math.min(HX.CHARS.length - 1, +localStorage.getItem("hx1.char") || 0)); } catch (e) { S.myChar = 0; }
 HX.CHARS.forEach((C, i) => {
   const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", String(i === S.myChar)); b.title = `${C.name} · ${C.ab}`;
-  const cv2 = document.createElement("canvas"); cv2.width = cv2.height = 16; cv2.getContext("2d").drawImage(spriteFrames(C.key)[0], 0, 0);
-  const sp = document.createElement("span"); sp.textContent = C.name; b.append(cv2, sp);
+  const c2 = document.createElement("canvas"); c2.width = c2.height = 16; c2.getContext("2d").drawImage(spriteFrames(C.key)[0], 0, 0);
+  const sp2 = document.createElement("span"); sp2.textContent = C.name; b.append(c2, sp2);
   b.addEventListener("click", () => { S.myChar = i; try { localStorage.setItem("hx1.char", String(i)); } catch (e) {} [...$("chars").children].forEach((x, j) => x.setAttribute("aria-pressed", String(j === i))); charInfo(); });
   $("chars").append(b);
 });
-function charInfo() { const C = HX.CHARS[S.myChar]; $("charInfo").textContent = `${C.name} · ${C.ab}: ${CHAR_DESC[S.myChar]}`; }
+function charInfo() { const C = HX.CHARS[S.myChar]; $("charInfo").textContent = `${C.name} · ${C.ab}: ${C.desc}`; }
 charInfo();
 const nm = $("nm"); try { nm.value = localStorage.getItem("nl.handle") || ""; } catch (e) {}
 if (!nm.value) nm.value = "guest-" + Math.random().toString(16).slice(2, 6);
@@ -649,14 +458,10 @@ $("play").addEventListener("click", async () => {
   else { $("msg").textContent = "Couldn't reach the arena, so you're playing offline against bots."; offline(name()); setTimeout(() => { $("start").hidden = true; }, 1200); }
 });
 $("solo").addEventListener("click", () => { offline(name()); $("start").hidden = true; });
-looksToFloor();
-window.__hx1 = { S, onMsg, mapC, rebuildMap, applyCell, G, mx_, my_, CS, flush: () => { while ((S.pending || []).length) flushPatches(); }, mapCheck: () => {
-  const queued = (S.pending || []).length; while ((S.pending || []).length) flushPatches();
-  // compare the patched map with a full redraw; returns how many pixels differ and where
-  const a = mapX.getImageData(0, 0, mapC.width, mapC.height).data.slice(); rebuildMap(); const b = mapX.getImageData(0, 0, mapC.width, mapC.height).data;
-  let n = 0, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 3] - b[i + 3]) > 24) { n++; const x = (i / 4) % mapC.width, y = Math.floor(i / 4 / mapC.width); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  return { queued, n, box: [x0, y0, x1, y1] };
-} };
+addEventListener("resize", resize); resize();
+// links to moments and timeline frames were made when the sim was the main page: send them on to it
+if (/^#(m|t)=\d+$/.test(location.hash)) location.replace("/sim" + location.hash);
+window.__hx1 = { S, onMsg };
 requestAnimationFrame(frame);
 })();
 </script>
