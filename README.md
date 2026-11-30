@@ -99,6 +99,17 @@ In the Comp, each person runs one layer, all at the same time.
 - **Record:** captures the live view (up to 1440 px, 5 minutes) as MP4 where the browser supports it, otherwise WebM.
 - **Phones and slow connections:** pulses go out and come in every 8 s instead of 4, carry at most 2,500 new segments instead of 8,000, and full saves keep 12,000 segments instead of 25,000.
 
+## Changing settings while a field runs
+
+- **Palette, blend, colour rule and particle count** apply to the running field immediately. In the Comp they apply to your own layers, and reach everyone else through your pulses.
+- **A new palette recolours the existing light too.** The GPU redraws it from its buffer; the canvas renderer redraws it from the geometry the simulation keeps, with older light faded as the afterglow would have left it.
+- **Flat fields move between the GPU and the canvas** when a blend needs it (Additive, Screen, Lighten and Paint over run on the GPU, the others on the canvas).
+- **Space, layers and arrangement** change the field's structure, so a solo field restarts with them at once. In the Comp they apply to your next solo field.
+
+## Particles
+
+Particles are small lit spheres: a diffuse body lit from the upper left, a tight highlight, a coloured rim and a soft halo. They're smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
+
 ## Brightness
 
 Depth fields, and flat fields using GPU blends, get a glow made from the light buffer's coarser mip levels. It's laid over the sharp lines and tone-mapped with automatic exposure. A soft, hue-preserving shoulder means dense areas never clip to white. Use the Brightness and Glow sliders to tune it. Trail strength scales with supersampling, so higher resolutions don't look dimmer.

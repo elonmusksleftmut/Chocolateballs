@@ -930,8 +930,36 @@ class Field {
   fingerprint() { return fpOf(this.fpCounts, this.macroCap); }
   forcedRate() { return this.remote ? this.rForced : this.ringFill ? this.ringSum / this.ringFill : 0; }
   arrays() { return [this.mask, this.layer, this.used, this.owner, this.wall, this.fpCounts, this.recent, this.banMask, this.banUntil]; }
+  // change palette, blend, colour rule or particle count while the field runs
+  setRecipe(part) {
+    const r = { ...this.r, ...part };
+    const recolor = r.pal !== this.r.pal || r.blend !== this.r.blend || r.hueBase !== this.r.hueBase;
+    this.r = r; if (recolor) this.colors = NL.colorsFor(r);
+    if (part.count != null) this.setCount(part.count);
+  }
+  setCount(n) {
+    n = Math.max(1, Math.min(256, n | 0));
+    if (n < this.parts.length) { for (const P of this.parts.slice(n)) this.emit(P); this.parts.length = n; }
+    else {
+      const r = this.rng;
+      for (let i = this.parts.length; i < n; i++) {
+        let x = 0.5, y = 0.5, z = 0;
+        for (let k = 0; k < 400; k++) { x = 0.05 + r() * 0.9; y = 0.05 + r() * 0.9; if (this.d3) z = this.Lz * (0.1 + r() * 0.8); if (this.sdf2(x, y) < -0.04) break; }
+        let vx, vy, vz = 0;
+        if (this.d3) { const u = r() * 2 - 1, a = r() * Math.PI * 2, q = Math.sqrt(1 - u * u); vx = q * Math.cos(a) * V; vy = q * Math.sin(a) * V; vz = u * V; }
+        else { const a = r() * Math.PI * 2; vx = Math.cos(a) * V; vy = Math.sin(a) * V; }
+        this.parts.push(this.particle(i, x, y, z, vx, vy, vz, r() < 0.5 ? 1 : -1, i % this.colors.length));
+      }
+    }
+    this.ord = null; this.r = { ...this.r, count: n };
+  }
+  segsFromGeo() {
+    const n = this.gcap ? this.gcount : 0, s = new Float32Array(n * 8);
+    for (let j = 0; j < n; j++) { const i = ((this.ghead - n + j) % this.gcap + this.gcap) % this.gcap, k = j * 8; for (let q = 0; q < 6; q++) s[k + q] = this.gq[i * 6 + q] / 65535; s[k + 6] = this.gc[i]; s[k + 7] = this.gb[i]; }
+    return s;
+  }
   headState() {
-    const keys = ["marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
+    const keys = ["r", "marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
       "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest"];
     const o = {}; for (const k of keys) o[k] = this[k];
     o.parts = this.parts.map(p => [p.x, p.y, p.z, p.vx, p.vy, p.vz, p.spin, p.g]);
@@ -956,7 +984,7 @@ class Field {
   async loadLayer(gz) {
     const { head, parts } = unpackBin(await zip(new Uint8Array(gz), true));
     this.arrays().forEach((a, i) => { if (parts[i] && parts[i].byteLength === a.byteLength) new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(parts[i]); });
-    this.restore(head); this.step = head.step || this.step;
+    this.restore(head); this.step = head.step || this.step; this.colors = NL.colorsFor(this.r);
   }
   // newest trail segments since the last pulse, quantized like saved geometry
   geoTail(cap) {
@@ -970,7 +998,7 @@ class Field {
   async packPulse(stride, tailCap) {
     const keys = ["marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
       "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest"];
-    const head = { step: this.step, forcedRate: this.forcedRate() }; for (const k of keys) head[k] = this[k];
+    const head = { step: this.step, forcedRate: this.forcedRate(), r: this.r }; for (const k of keys) head[k] = this[k];
     const nd = this.d3 ? needleData(this, stride) : null, map = memImage(this), tail = this.gcap ? this.geoTail(tailCap || 8000) : [new Uint16Array(0), new Uint8Array(0), new Uint32Array(0)];
     head.mapW = map.w;
     const arrs = [this.recent, this.fpCounts, this.banMask, this.banUntil, map.data, ...tail];
@@ -980,12 +1008,14 @@ class Field {
   async applyPulse(gz) {
     const { head, parts } = unpackBin(await zip(new Uint8Array(gz), true));
     const f32 = u => new Float32Array(u.slice().buffer), u16 = u => new Uint16Array(u.slice().buffer), u32 = u => new Uint32Array(u.slice().buffer);
-    for (const k in head) if (!["step", "forcedRate", "mapW"].includes(k)) this[k] = head[k];
+    for (const k in head) if (!["step", "forcedRate", "mapW", "r"].includes(k)) this[k] = head[k];
+    if (head.r && JSON.stringify(head.r) !== JSON.stringify(this.r)) { this.r = head.r; this.colors = NL.colorsFor(this.r); }
     this.step = head.step; this.rForced = head.forcedRate || 0;
     this.recent.set(f32(parts[0])); this.fpCounts.set(f32(parts[1])); this.banMask.set(u16(parts[2])); this.banUntil.set(u32(parts[3]));
     this.rMap = { w: head.mapW, data: new Uint8ClampedArray(parts[4].slice().buffer) };
     const q = u16(parts[5]), c = parts[6], b = u32(parts[7]), n = c.length, segs = new Float32Array(n * 8);
     for (let j = 0; j < n; j++) { for (let k = 0; k < 6; k++) segs[j * 8 + k] = q[j * 6 + k] / 65535; segs[j * 8 + 6] = c[j]; segs[j * 8 + 7] = b[j]; }
+    if (this.gcap) for (let j = 0; j < n; j++) this.geoPush(segs[j * 8], segs[j * 8 + 1], segs[j * 8 + 2], segs[j * 8 + 3], segs[j * 8 + 4], segs[j * 8 + 5], segs[j * 8 + 6], segs[j * 8 + 7]);
     if (parts.length > 8) this.rNeedles = { cell: u16(parts[8]), mask: u16(parts[9]), layer: u16(parts[10]), owner: new Uint8Array(parts[11]) };
     return segs;
   }
@@ -1364,7 +1394,8 @@ class Ensemble {
       m.restore(legacy ? head : head.members[i]);
     });
     E.step = head.step || 0; E.time = head.time || 0; E.lastAna = head.lastAna || E.step; E.baseStep = E.step;
-    for (const m of E.members) m.step = E.step;
+    for (const m of E.members) { m.step = E.step; m.colors = NL.colorsFor(m.r); }
+    E.recipe.members = E.members.map(m => m.r);
     if (!legacy && head.c) Object.assign(E, head.c);
     E.judge();
     return E;
@@ -1439,6 +1470,7 @@ function overlayData(E, target) {
 let E = null, speed = 4, running = true, watching = false, needlesOn = true, needleStride = 2, target = -1;
 let lastT = 0, carry = 0, lastPost = 0, lastStats = 0, lastMem = 0, rateSteps = 0, rateTime = 0, geoCap = 0;
 function post(m, tr) { self.postMessage(m, tr || []); }
+function postRecipe() { post({ t: "recipe", id: E.id, members: E.members.map(f => f.r) }); }
 function postFrame(now) {
   const ms = E.members, segs = ms.map(m => m.takeSegs()), heads = ms.map(m => m.heads());
   post({ t: "frame", id: E.id, step: E.dstep(), clock: E.step, steps: ms.map(m => m.step), segs, heads }, segs.map(s => s.buffer).concat(heads.map(h => h.buffer)));
@@ -1520,10 +1552,17 @@ self.onmessage = async e => {
       const segs = m.geo ? await E.loadGeoMember(m.idx, m.geo) : new Float32Array(0);
       post({ t: "layerLoaded", req: m.req, step: f.step, segs }, [segs.buffer]);
     } else if (m.t === "pulse") {
-      const f = E.members[m.idx];
+      const f = E.members[m.idx], before = JSON.stringify(f.r);
       const segs = f.remote ? await f.applyPulse(m.data) : new Float32Array(0);
+      if (JSON.stringify(f.r) !== before) { E.recipe.members[f.idx] = f.r; postRecipe(); }
       if (E.ownedCount() === 0) E.analyse();
       post({ t: "pulsed", req: m.req, step: f.step, segs }, [segs.buffer]);
+    } else if (m.t === "config" && E) {
+      for (const f of E.members) if (E.local(f)) { f.setRecipe(m.part); E.recipe.members[f.idx] = f.r; }
+      postRecipe();
+    } else if (m.t === "geoSegs" && E) {
+      const segs = E.members.map(f => f.segsFromGeo());
+      post({ t: "geoSegsOut", req: m.req, segs }, segs.map(x => x.buffer));
     } else if (m.t === "collective" && E) E.mergeCollective(m.catalog || {});
   } catch (err) { post({ t: "error", req: m.req, message: String(err && err.message || err) }); }
 };
@@ -1609,6 +1648,7 @@ const simSend = (msg, tr) => sim && sim.postMessage(msg, tr || []);
 function onSim(m) {
   if (m.req && pending.has(m.req)) { const p = pending.get(m.req); pending.delete(m.req); if (m.t === "error") p.rej(new Error(m.message)); else p.res(m); return; }
   if (m.t === "frame") onFrame(m);
+  else if (m.t === "recipe") applyRecipe(m);
   else if (m.t === "stats") onStats(m);
   else if (m.t === "mem") onMem(m);
   else if (m.t === "error") log("—", `simulation error: ${m.message}`, "echo");
@@ -1643,19 +1683,32 @@ const VS_POINTS = `#version 300 es
 layout(location=0) in vec3 a_pos; layout(location=2) in float a_col;
 uniform mat4 u_mvp; uniform mat4 u_mv; uniform vec3 u_cols[12]; uniform float u_px;
 out vec3 v_c; out float v_a;
+// the sprite holds a halo around a lit sphere; the sphere fills the inner 40%
 void main() {
   vec3 w = vec3(a_pos.x - 0.5, 0.5 - a_pos.y, -a_pos.z);
   gl_Position = u_mvp * vec4(w, 1.0);
   float d = max(0.05, -(u_mv * vec4(w, 1.0)).z);
-  gl_PointSize = clamp(u_px * ${CAMS} / d, 2.0, 64.0);
-  v_c = u_cols[int(a_col + 0.5)]; v_a = clamp(${CAMS} / d, 0.35, 1.0);
+  gl_PointSize = clamp(2.0 * u_px * ${CAMS} / d / 0.4, 3.0, 200.0);
+  v_c = u_cols[int(a_col + 0.5)]; v_a = clamp(${CAMS} / d, 0.45, 1.0);
 }`;
 const FS_POINTS = `#version 300 es
 precision mediump float; in vec3 v_c; in float v_a; out vec4 o;
 void main() {
-  vec2 p = gl_PointCoord * 2.0 - 1.0; float r2 = dot(p, p); if (r2 > 1.0) discard;
-  float glow = exp(-r2 * 4.0) * v_a, core = exp(-r2 * 28.0) * v_a;
-  o = vec4(v_c * glow * 0.85 + vec3(core) * 0.9, glow);
+  vec2 p = gl_PointCoord * 2.0 - 1.0; float r = length(p); if (r > 1.0) discard;
+  const float core = 0.4;
+  float halo = exp(-pow(r / 0.75, 2.0) * 3.0) * 0.32 * v_a;
+  vec3 col = v_c * halo; float a = halo;
+  float rc = r / core;
+  if (rc < 1.0) {
+    // a small sphere lit from the upper left: diffuse, a tight highlight and a coloured rim
+    float z = sqrt(1.0 - rc * rc); vec3 n = vec3(p / core, z);
+    vec3 L = normalize(vec3(-0.45, -0.6, 0.66));
+    float diff = max(dot(n, L), 0.0), spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 28.0), rim = pow(1.0 - z, 2.5);
+    vec3 sph = v_c * (0.22 + 0.95 * diff) + vec3(1.0) * spec * 0.85 + mix(v_c, vec3(1.0), 0.4) * rim * 0.55;
+    float edge = (1.0 - smoothstep(0.86, 1.0, rc)) * mix(0.65, 1.0, v_a);
+    col = mix(col, sph, edge); a = mix(a, 1.0, edge);
+  }
+  o = vec4(col, a);
 }`;
 const VS_NEEDLES = `#version 300 es
 layout(location=0) in uint a_cell; layout(location=1) in uint a_mask; layout(location=2) in uint a_layer; layout(location=3) in uint a_owner;
@@ -1928,9 +1981,11 @@ function drawOverlays(mats, pxScale, dim) {
   for (const [L, l0, ln] of ranges) { gl.uniform3fv(U(P.lines, "u_cols"), L.colsFlat); gl.uniform1f(U(P.lines, "u_gain"), 0.8); gl.drawArrays(gl.LINES, l0, ln); }
   gl.useProgram(P.points);
   gl.uniformMatrix4fv(U(P.points, "u_mvp"), false, mats.mvp); gl.uniformMatrix4fv(U(P.points, "u_mv"), false, mats.mv);
-  const npts = ranges.reduce((a, r) => a + r[4], 0), shrink = npts > 200 ? 0.6 : npts > 80 ? 0.8 : 1;
-  gl.uniform1f(U(P.points, "u_px"), 14 * dpr * pxScale * shrink);
+  const npts = ranges.reduce((a, r) => a + r[4], 0), shrink = npts > 400 ? 0.6 : npts > 120 ? 0.8 : 1;
+  gl.uniform1f(U(P.points, "u_px"), 3.6 * dpr * pxScale * shrink);
+  setBlend("over");
   for (const [L, , , p0, pn] of ranges) { gl.uniform3fv(U(P.points, "u_cols"), L.colsFlat); gl.drawArrays(gl.POINTS, p0, pn); }
+  setBlend("add");
 }
 function composite(T, outFbo, w, h, dim) {
   const gl = GLR.gl, P = GLR.P;
@@ -2001,7 +2056,7 @@ function setupField(info) {
   const recipe = info.recipe, space = NL.spaceOf(recipe);
   const gpuBlends = recipe.members.every(m => (NL.BLENDS.find(b => b.key === m.blend) || {}).gl);
   const useGL = (space === "3d" || gpuBlends) && (GLR.ok || (!GLR.tried && (GLR.tried = true, initGL())));
-  view = { id: info.id, recipe, space, gl: useGL, step: info.step, clock: info.step, lastStep: info.step, decay: 0, shared: null, layers: [] };
+  view = { id: info.id, recipe, space, gl: useGL, step: info.step, clock: info.step, lastStep: info.step, decay: 0, shared: null, layers: [], info: { ...info, geoSegs: null } };
   view.layers = info.members.map((mi, i) => {
     const r = recipe.members[i], colors = NL.colorsFor(r), pal = NL.PALETTES.find(p => p.key === r.pal) || NL.PALETTES[0];
     let blend = NL.BLENDS.find(b => b.key === r.blend) || NL.BLENDS[0];
@@ -2098,19 +2153,49 @@ function drawHeads() {
   if (set.structView && overlay && (!view.gl || isHome())) drawStructures();
   if (view.gl || phase !== "draw" || isWatching()) return;
   drawPending();
-  hctx.globalCompositeOperation = "lighter";
+  let total = 0; for (const L of view.layers) if (L.heads) total += L.heads.length / 7;
+  const base = 3.6 * dpr * (total > 400 ? 0.6 : total > 120 ? 0.8 : 1);
+  hctx.lineWidth = 1.05 * dpr; hctx.globalCompositeOperation = "lighter";
   for (const L of view.layers) {
     const hd = L.heads; if (!hd) continue;
     for (let i = 0; i < hd.length; i += 7) {
       const col = L.colors[hd[i + 3]] || L.colors[0], [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]), [lx, ly] = proj(hd[i + 4], hd[i + 5], hd[i + 6]);
-      const near = view.space === "3d" ? (CAMD / (hd[i + 2] + CAMD) - 0.545) / 0.455 : 1;
-      hctx.strokeStyle = col.stroke; hctx.lineWidth = 1.05 * dpr; hctx.beginPath(); hctx.moveTo(lx * HW, ly * HW); hctx.lineTo(x * HW, y * HW); hctx.stroke();
-      const r = 8 * dpr * (0.5 + 0.5 * near), g = hctx.createRadialGradient(x * HW, y * HW, 0, x * HW, y * HW, r);
-      g.addColorStop(0, "rgba(255,255,255,0.95)"); g.addColorStop(0.22, `hsla(${col.h},${col.s}%,${Math.min(80, col.l + 4)}%,0.75)`); g.addColorStop(1, `hsla(${col.h},${col.s}%,${col.l}%,0)`);
-      hctx.fillStyle = g; hctx.beginPath(); hctx.arc(x * HW, y * HW, r, 0, Math.PI * 2); hctx.fill();
+      hctx.strokeStyle = col.stroke; hctx.beginPath(); hctx.moveTo(lx * HW, ly * HW); hctx.lineTo(x * HW, y * HW); hctx.stroke();
     }
   }
   hctx.globalCompositeOperation = "source-over";
+  for (const L of view.layers) {
+    const hd = L.heads; if (!hd) continue;
+    for (let i = 0; i < hd.length; i += 7) {
+      const col = L.colors[hd[i + 3]] || L.colors[0], [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]);
+      const near = view.space === "3d" ? Math.max(0, (CAMD / (hd[i + 2] + CAMD) - 0.545) / 0.455) : 1;
+      const r = base * (0.6 + 0.4 * near), spr = sphereSprite(col), size = r / 0.4 * 2;
+      hctx.globalAlpha = 0.65 + 0.35 * near;
+      hctx.drawImage(spr, x * HW - size / 2, y * HW - size / 2, size, size);
+    }
+  }
+  hctx.globalAlpha = 1;
+}
+// a lit sphere with a soft halo, drawn once per colour and reused for every particle
+const sprites = new Map();
+function sphereSprite(col) {
+  let c = sprites.get(col.css); if (c) return c;
+  const n = 96, R = n * 0.2, cx = n / 2;
+  c = document.createElement("canvas"); c.width = c.height = n;
+  const x = c.getContext("2d"), [r, g, b] = col.rgb;
+  const halo = x.createRadialGradient(cx, cx, R * 0.6, cx, cx, n / 2);
+  halo.addColorStop(0, `rgba(${r},${g},${b},0.35)`); halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = halo; x.fillRect(0, 0, n, n);
+  const lift = v => Math.min(255, Math.round(v + (255 - v) * 0.55)), dark = v => Math.round(v * 0.28);
+  const body = x.createRadialGradient(cx - R * 0.38, cx - R * 0.42, R * 0.05, cx, cx, R);
+  body.addColorStop(0, "rgba(255,255,255,1)"); body.addColorStop(0.18, `rgb(${lift(r)},${lift(g)},${lift(b)})`);
+  body.addColorStop(0.62, `rgb(${r},${g},${b})`); body.addColorStop(1, `rgb(${dark(r)},${dark(g)},${dark(b)})`);
+  x.fillStyle = body; x.beginPath(); x.arc(cx, cx, R, 0, Math.PI * 2); x.fill();
+  const rim = x.createRadialGradient(cx, cx, R * 0.72, cx, cx, R);
+  rim.addColorStop(0, `rgba(${lift(r)},${lift(g)},${lift(b)},0)`); rim.addColorStop(1, `rgba(${lift(r)},${lift(g)},${lift(b)},0.55)`);
+  x.fillStyle = rim; x.beginPath(); x.arc(cx, cx, R, 0, Math.PI * 2); x.fill();
+  sprites.set(col.css, c); if (sprites.size > 400) sprites.clear();
+  return c;
 }
 function drawStructures() {
   const cs = HW / SR;
@@ -2161,6 +2246,59 @@ function dripTick() {
     }
     L.drips = L.drips.filter(d => d.done < d.s.length / 8);
   }
+}
+// a palette, blend, colour rule or particle count changed while the field runs (here or in a peer's layer)
+let recipeBusy = false;
+async function applyRecipe(m) {
+  if (!view || m.id !== view.id) return;
+  const members = m.members, old = view.recipe.members;
+  const changed = members.some((r, i) => !old[i] || r.pal !== old[i].pal || r.blend !== old[i].blend || r.hueBase !== old[i].hueBase);
+  view.recipe = { ...view.recipe, members }; view.info.recipe = view.recipe;
+  members.forEach((r, i) => {
+    const L = view.layers[i]; if (!L) return;
+    L.recipe = r; if (!changed) return;
+    L.colors = NL.colorsFor(r); L.blend = NL.BLENDS.find(b => b.key === r.blend) || NL.BLENDS[0]; L.glBlend = L.blend.gl || "add";
+    L.palName = (NL.PALETTES.find(p => p.key === r.pal) || NL.PALETTES[0]).name;
+    L.tint = L.colors[0].rgb.map(v => (v / 255) * 0.5 + 0.45);
+    L.colors.forEach((c, j) => { L.colsFlat[j * 3] = c.rgb[0] / 255; L.colsFlat[j * 3 + 1] = c.rgb[1] / 255; L.colsFlat[j * 3 + 2] = c.rgb[2] / 255; });
+  });
+  fieldLabels(); buildCollab(); if (stats) updateCollab(); if (view.shared) sharedUI();
+  if (!changed || recipeBusy) return;
+  recipeBusy = true;
+  try {
+    const wantGL = view.space === "3d" || members.every(r => (NL.BLENDS.find(b => b.key === r.blend) || {}).gl);
+    if (!!(wantGL && GLR.ok) !== view.gl) {
+      // flat fields move between the GPU and the canvas when a blend needs it; the picture is rebuilt from stored geometry
+      const keep = { shared: view.shared, step: view.step, clock: view.clock }, steps = view.layers.map(L => L.step);
+      setupField(view.info); Object.assign(view, keep); view.layers.forEach((L, i) => { L.step = steps[i]; });
+      if (view.shared) { sharedUI(); buildCollab(); }
+    }
+    await redrawFromGeometry();
+  } catch (e) {}
+  recipeBusy = false;
+}
+// redraw every layer from the trail geometry the simulation keeps, so a recolour shows on the old light too
+async function redrawFromGeometry() {
+  const r = await simCall({ t: "geoSegs" }); if (!view) return;
+  if (!view.gl) { tctx.clearRect(0, 0, W, W); view.decay = 0; }
+  r.segs.forEach((s, i) => {
+    const L = view.layers[i]; if (!L) return;
+    L.lastBirth = -1; L.drips = [];
+    if (view.gl) { ringReset(L); drawLayerSegs(L, s); return; }
+    L.pend = []; L.pendN = 0;
+    // older light is drawn fainter, as the afterglow would have left it
+    const half = glowHalf(), now = L.step || view.step, bands = [[], [], [], [], []];
+    for (let j = 0; j < s.length; j += 8) { const age = Math.max(0, now - s[j + 7]); bands[half ? Math.min(4, Math.floor(age / half * 2)) : 0].push(j); }
+    const keep = L.alphaMul;
+    bands.forEach((idx, b) => {
+      if (!idx.length || (half && b === 4)) return;
+      const sub = new Float32Array(idx.length * 8); idx.forEach((j, q) => sub.set(s.subarray(j, j + 8), q * 8));
+      for (let k = 7; k < sub.length; k += 8) if (sub[k] > L.lastBirth) L.lastBirth = sub[k];
+      L.alphaMul = keep * Math.pow(2, -b / 2); strokeSegs(L, sub);
+    });
+    L.alphaMul = keep;
+  });
+  GLR.valid = false; GLR.ndlDirty = true;
 }
 function onFrame(m) {
   if (!view || m.id !== view.id) return;
@@ -3019,7 +3157,15 @@ $("bDrift").addEventListener("click", () => setDrift(!set.drift));
 $("bStill").addEventListener("click", saveStill);
 $("cRule").addEventListener("change", e => setStrict(e.target.checked));
 $("rSpeed").addEventListener("input", e => { set.speed = SPEEDS[+e.target.value]; setText($("oSpeed"), set.speed >= 999 ? "Max" : set.speed + "×"); simSend({ t: "speed", v: set.speed }); });
-$("rCount").addEventListener("input", e => { set.count = PCOUNTS[+e.target.value]; setText($("oCount"), String(set.count)); });
+let countTimer = 0;
+$("rCount").addEventListener("input", e => {
+  set.count = PCOUNTS[+e.target.value]; setText($("oCount"), String(set.count));
+  clearTimeout(countTimer); countTimer = setTimeout(() => simSend({ t: "config", part: { count: set.count } }), 150);
+});
+// palette, blend and colour rule apply to the running field at once (your own layers in the Comp)
+const liveConfig = part => simSend({ t: "config", part });
+// space, layers and arrangement change the field's structure, so a solo field restarts with them straight away
+function restructure() { if (view && !view.shared && phase === "draw") skipField("settings changed"); else if (view && view.shared) log(view.id, "applies to your next solo field", ""); }
 $("rBright").addEventListener("input", e => { set.bright = +e.target.value; setText($("oBright"), set.bright.toFixed(2) + "×"); });
 $("rGlow").addEventListener("input", e => { set.glowAmt = +e.target.value; setText($("oGlow"), set.glowAmt.toFixed(2)); });
 $("bMem").addEventListener("click", () => { GLR.ndlDirty = true; });
@@ -3033,12 +3179,12 @@ function fillSelect(id, list, onSet, auto, label, value) {
 fillSelect("sRes", RES, v => { set.res = RES.find(r => r.key === v); resize(true); GLR.valid = false; if (view && !view.gl) log(view.id, `drawing at ${W} × ${W} px`, ""); }, false, x => x.name, set.res.key);
 fillSelect("sNeedle", [{ key: "1", name: "Every cell" }, { key: "2", name: "Every 2nd cell" }, { key: "3", name: "Every 3rd cell" }], v => { set.ndStride = +v; simSend({ t: "needles", v: set.memView, stride: set.ndStride }); GLR.ndlDirty = true; }, false, x => x.name, "2");
 fillSelect("sGlow", GLOWS, v => { set.glow = GLOWS.find(g => g.key === v); GLR.valid = false; }, false, x => x.name, set.glow.key);
-fillSelect("sLayersN", [1, 2, 3, 4].map(n => ({ key: String(n), name: n === 1 ? "1 layer" : `${n} layers working together` })), v => { set.layers = +v; }, false, x => x.name, String(set.layers));
-fillSelect("sArrange", NL.ARRANGES, v => { set.arrange = v; }, false, x => x.name, set.arrange);
-fillSelect("sSpace", NL.SPACES, v => { set.lockSpace = v; }, true, x => x.name, set.lockSpace);
-fillSelect("sPal", NL.PALETTES, v => { set.lockPal = v; }, true, x => x.name);
-fillSelect("sBlend", NL.BLENDS, v => { set.lockBlend = v; }, true, x => x.name);
-fillSelect("sRule", NL.RULES, v => { set.lockRule = v; }, true, x => x.name);
+fillSelect("sLayersN", [1, 2, 3, 4].map(n => ({ key: String(n), name: n === 1 ? "1 layer" : `${n} layers working together` })), v => { set.layers = +v; restructure(); }, false, x => x.name, String(set.layers));
+fillSelect("sArrange", NL.ARRANGES, v => { set.arrange = v; restructure(); }, false, x => x.name, set.arrange);
+fillSelect("sSpace", NL.SPACES, v => { set.lockSpace = v; restructure(); }, true, x => x.name, set.lockSpace);
+fillSelect("sPal", NL.PALETTES, v => { set.lockPal = v; if (v) liveConfig({ pal: v }); }, true, x => x.name);
+fillSelect("sBlend", NL.BLENDS, v => { set.lockBlend = v; if (v) liveConfig({ blend: v }); }, true, x => x.name);
+fillSelect("sRule", NL.RULES, v => { set.lockRule = v; if (v) liveConfig({ rule: v }); }, true, x => x.name);
 $("handle").value = net.handle;
 $("fieldName").addEventListener("input", () => { $("fieldName").dataset.auto = "0"; });
 $("bShare").addEventListener("click", shareField);
@@ -3113,7 +3259,7 @@ function exposeTest() {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
-    lock: o => Object.assign(set, o), still: saveStill, cam, home, comp: () => ({ comp: net.comp, shared: view && view.shared }),
+    lock: o => Object.assign(set, o), still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
 })();
