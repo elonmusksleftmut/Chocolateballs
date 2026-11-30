@@ -68,30 +68,69 @@ let dpr = 1, vw = 0, vh = 0;
 function resize() { dpr = Math.min(2, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); }
 addEventListener("resize", resize); resize();
 if (matchMedia("(pointer: coarse)").matches) { document.body.classList.add("is-touch"); $("keys").textContent = "Left thumb move · buttons jump, shove, bolt"; }
-// ----- the map, drawn once into its own canvas and touched up as cells change
-const mapC = document.createElement("canvas"); mapC.width = mapC.height = W; const mapX = mapC.getContext("2d");
-const glowC = document.createElement("canvas"); glowC.width = glowC.height = 400; const glowX = glowC.getContext("2d");
+// ----- isometric: x and y run along the diamond's edges, height goes up the screen
+const R2 = Math.SQRT2, HZ = 0.8, THICK = 30;
+const isoU = (x, y) => (x - y) / R2, isoV = (x, y, z) => (x + y) / (2 * R2) - z * HZ;
+// the map is drawn once into its own canvas, back to front, and patched locally as cells change
+const MS = Math.min(1.5, Math.max(1, (devicePixelRatio || 1) * 0.75)), U0 = W / R2 + 8, V0 = 8;
+const mapC = document.createElement("canvas"); mapC.width = Math.ceil((2 * W / R2 + 16) * MS); mapC.height = Math.ceil((W / R2 + THICK * HZ + 24) * MS); const mapX = mapC.getContext("2d");
 const miniC = document.createElement("canvas"); miniC.width = miniC.height = G; const miniX = miniC.getContext("2d"); const miniImg = miniX.createImageData(G, G);
 const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const PALRGB = PAL.map(rgbOf);
-function drawCell(k) {
-  const v = S.cells[k], x = (k % G) * CS, y = Math.floor(k / G) * CS, st = ST(v);
-  mapX.clearRect(x, y, CS, CS);
-  const o = k * 4, d = miniImg.data;
-  if (st === 0) { S.crumble.delete(k); d[o + 3] = 0; return; }
-  const c = PALRGB[COL(v)];
-  mapX.fillStyle = `rgb(${c[0] * 0.32 | 0},${c[1] * 0.32 | 0},${c[2] * 0.32 | 0})`; mapX.fillRect(x, y, CS, CS);
-  mapX.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.42)`; mapX.fillRect(x + 1, y + 1, CS - 2, CS - 2);
-  if (st === 2) S.crumble.add(k); else S.crumble.delete(k);
-  d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 200;
+const mx_ = (x, y) => (isoU(x, y) + U0) * MS, my_ = (x, y, z) => (isoV(x, y, z) + V0) * MS;
+const solidK = k => k >= 0 && ST(S.cells[k]) !== 0;
+const hash = k => { let h = Math.imul(k ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const shade = (c, f) => `rgb(${Math.min(255, c[0] * f) | 0},${Math.min(255, c[1] * f) | 0},${Math.min(255, c[2] * f) | 0})`;
+function poly(pts, fill) { mapX.beginPath(); mapX.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) mapX.lineTo(pts[i], pts[i + 1]); mapX.closePath(); mapX.fillStyle = fill; mapX.fill(); }
+function drawIsoCell(k) {
+  const v = S.cells[k]; if (ST(v) === 0) return;
+  const cx = k % G, cy = Math.floor(k / G), x = cx * CS, y = cy * CS, c = PALRGB[COL(v)], n = hash(k);
+  // a muted stone tinted by the trail that laid it, lit from the upper left
+  const base = [c[0] * 0.42 + 38, c[1] * 0.42 + 40, c[2] * 0.42 + 52], top = 0.92 + n * 0.16;
+  const front = cy + 1 < G ? solidK(k + G) : false, right = cx + 1 < G ? solidK(k + 1) : false;
+  if (!front) { const g = mapX.createLinearGradient(0, my_(x, y + CS, 0), 0, my_(x, y + CS, -THICK)); g.addColorStop(0, shade(base, 0.62)); g.addColorStop(1, "rgba(5,6,10,0)"); poly([mx_(x, y + CS), my_(x, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, -THICK), mx_(x, y + CS), my_(x, y + CS, -THICK)], g); }
+  if (!right) { const g = mapX.createLinearGradient(0, my_(x + CS, y, 0), 0, my_(x + CS, y, -THICK)); g.addColorStop(0, shade(base, 0.42)); g.addColorStop(1, "rgba(5,6,10,0)"); poly([mx_(x + CS, y), my_(x + CS, y, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, -THICK), mx_(x + CS, y), my_(x + CS, y, -THICK)], g); }
+  poly([mx_(x, y), my_(x, y, 0), mx_(x + CS, y), my_(x + CS, y, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x, y + CS), my_(x, y + CS, 0)], shade(base, top));
+  // the trail's colour glows along exposed edges
+  mapX.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},.85)`; mapX.lineWidth = 1.2 * MS; mapX.beginPath();
+  if (!front) { mapX.moveTo(mx_(x, y + CS), my_(x, y + CS, 0)); mapX.lineTo(mx_(x + CS, y + CS), my_(x + CS, y + CS, 0)); }
+  if (!right) { mapX.moveTo(mx_(x + CS, y), my_(x + CS, y, 0)); mapX.lineTo(mx_(x + CS, y + CS), my_(x + CS, y + CS, 0)); }
+  if (cy > 0 && !solidK(k - G)) { mapX.moveTo(mx_(x, y), my_(x, y, 0)); mapX.lineTo(mx_(x + CS, y), my_(x + CS, y, 0)); }
+  if (cx > 0 && !solidK(k - 1)) { mapX.moveTo(mx_(x, y), my_(x, y, 0)); mapX.lineTo(mx_(x, y + CS), my_(x, y + CS, 0)); }
+  mapX.stroke();
 }
-function rebuildMap() { mapX.clearRect(0, 0, W, W); for (let k = 0; k < G * G; k++) drawCell(k); S.dirty = true; }
-let glowAt = 0;
-function refreshGlow(now) {
-  if (!S.dirty || now - glowAt < 500) return;
-  S.dirty = false; glowAt = now; miniX.putImageData(miniImg, 0, 0);
-  glowX.clearRect(0, 0, 400, 400); glowX.filter = "blur(5px)"; glowX.drawImage(mapC, 0, 0, 400, 400); glowX.filter = "none";
+function setMini(k) { const v = S.cells[k], o = k * 4, d = miniImg.data; if (ST(v) === 0) { d[o + 3] = 0; return; } const c = PALRGB[COL(v)]; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 210; }
+function rebuildMap() {
+  mapX.clearRect(0, 0, mapC.width, mapC.height); S.crumble.clear(); S.pending = [];
+  for (let d = 0; d <= 2 * (G - 1); d++) for (let cx = Math.max(0, d - G + 1); cx <= Math.min(G - 1, d); cx++) drawIsoCell((d - cx) * G + cx);
+  for (let k = 0; k < G * G; k++) { setMini(k); if (ST(S.cells[k]) === 2) S.crumble.add(k); }
+  S.dirty = true;
 }
+// a changed cell: clear the patch it and its neighbours cover, then redraw every cell that reaches into it, back to front
+function patchCell(k) {
+  const cx = k % G, cy = Math.floor(k / G), x0 = (cx - 1) * CS, y0 = (cy - 1) * CS, x1 = (cx + 2) * CS, y1 = (cy + 2) * CS;
+  const L = Math.floor(mx_(x0, y1) - 2), R = Math.ceil(mx_(x1, y0) + 2), T = Math.floor(my_(x0, y0, 0) - 2), B = Math.ceil(my_(x1, y1, -THICK) + 2);
+  mapX.save(); mapX.beginPath(); mapX.rect(L, T, R - L, B - T); mapX.clip(); mapX.clearRect(L, T, R - L, B - T);
+  // every cell whose drawing (top, faces and edge strokes) reaches into the patch
+  const list = [];
+  for (let j = -16; j <= 12; j++) for (let i = -16; i <= 12; i++) {
+    const X = cx + i, Y = cy + j; if (X < 0 || Y < 0 || X >= G || Y >= G) continue;
+    const x = X * CS, y = Y * CS, l = mx_(x, y + CS) - 2, r = mx_(x + CS, y) + 2, t = my_(x, y, 0) - 2, b = my_(x + CS, y + CS, -THICK) + 2;
+    if (r >= L && l <= R && b >= T && t <= B) list.push(Y * G + X);
+  }
+  list.sort((a, b) => (a % G + Math.floor(a / G)) - (b % G + Math.floor(b / G)) || (a % G) - (b % G));
+  for (const q of list) drawIsoCell(q);
+  mapX.restore();
+}
+function applyCell(k, v) { S.cells[k] = v; setMini(k); if (ST(v) === 2) S.crumble.add(k); else S.crumble.delete(k); (S.pending = S.pending || []).push(k); }
+function flushPatches() {
+  const p = S.pending; if (!p || !p.length) return;
+  if (p.length > 600) { S.pending = []; rebuildMap(); return; }
+  const seen = new Set(); for (const k of p.splice(0, 160)) if (!seen.has(k)) { seen.add(k); patchCell(k); }
+  S.dirty = true;
+}
+let miniAt = 0;
+function refreshMini(now) { if (!S.dirty || now - miniAt < 400) return; S.dirty = false; miniAt = now; miniX.putImageData(miniImg, 0, 0); }
 // ----- messages: the same handler serves the server and offline play
 function onMsg(m) {
   if (m.t === "w") { S.myId = m.id; S.me = null; }
@@ -99,8 +138,7 @@ function onMsg(m) {
   else if (m.t === "r") { S.roster = new Map(m.list.map(([id, name, hue, bot]) => [id, { name, hue, bot }])); }
   else if (m.t === "s") {
     S.lastRecv = performance.now();
-    for (let i = 0; i < m.d.length; i += 2) { S.cells[m.d[i]] = m.d[i + 1]; drawCell(m.d[i]); }
-    if (m.d.length) S.dirty = true;
+    for (let i = 0; i < m.d.length; i += 2) applyCell(m.d[i], m.d[i + 1]);
     S.phase = m.ph; S.pt = m.pt; S.zone = m.z; S.bolts = m.b; S.win = m.win;
     m.recv = performance.now(); S.snaps.push(m); if (S.snaps.length > 30) S.snaps.shift();
     for (const f of m.f) feedEvent(f);
@@ -150,18 +188,26 @@ cv.addEventListener("touchmove", e => { for (const t of e.changedTouches) if (t.
 const endStick = e => { for (const t of e.changedTouches) if (t.identifier === stickId) { stickId = null; S.touchMove = null; $("stick").style.display = "none"; $("stick").firstChild.style.transform = ""; } };
 cv.addEventListener("touchend", endStick); cv.addEventListener("touchcancel", endStick);
 for (const [id, fn] of [["tJump", jump], ["tShove", shove], ["tBolt", bolt]]) $(id).addEventListener("touchstart", e => { e.preventDefault(); fn(); }, { passive: false });
+// screen directions to world: up the screen is world (-1,-1)
+const toWorld = (sx, sy) => [(sx + sy) / R2, (sy - sx) / R2];
+function screenToGround(px, py, z) {
+  const c = camera(), u = (px * dpr - cv.width / 2) / c.s + c.u, v = (py * dpr - cv.height / 2) / c.s + c.v + z * HZ, w = 2 * v;
+  return [(u + w) / R2 * 1, (w - u) / R2];
+}
 function readInput() {
   let mx = 0, my = 0;
   if (keys.has("a") || keys.has("arrowleft")) mx -= 1; if (keys.has("d") || keys.has("arrowright")) mx += 1;
   if (keys.has("w") || keys.has("arrowup")) my -= 1; if (keys.has("s") || keys.has("arrowdown")) my += 1;
   if (S.touchMove) [mx, my] = S.touchMove;
-  S.inp.mx = Math.round(mx * 100) / 100; S.inp.my = Math.round(my * 100) / 100;
+  let [wx, wy] = toWorld(mx, my * 2); const m = Math.hypot(wx, wy), want = Math.min(1, Math.hypot(mx, my));
+  if (m > 0) { wx = wx / m * want; wy = wy / m * want; }
+  S.inp.mx = Math.round(wx * 100) / 100; S.inp.my = Math.round(wy * 100) / 100;
   if (S.me) {
     if (document.body.classList.contains("is-touch")) {
       // aim assist on touch: the nearest rival in reach, otherwise the way you're moving
       let best = 360, a = null; for (const o of S.view || []) { if (o.id === S.myId || !o.alive) continue; const d = Math.hypot(o.x - S.me.x, o.y - S.me.y); if (d < best) { best = d; a = Math.atan2(o.y - S.me.y, o.x - S.me.x); } }
-      S.inp.aim = a !== null ? a : (mx || my ? Math.atan2(my, mx) : S.inp.aim);
-    } else { const c = camera(); S.inp.aim = Math.atan2(mouseY - (S.me.y - S.me.z * 0.5 - c.y) * c.s / dpr - vh / 2, mouseX - (S.me.x - c.x) * c.s / dpr - vw / 2); }
+      S.inp.aim = a !== null ? a : (wx || wy ? Math.atan2(wy, wx) : S.inp.aim);
+    } else { const [gx, gy] = screenToGround(mouseX, mouseY, S.me.z); S.inp.aim = Math.atan2(gy - S.me.y, gx - S.me.x); }
     S.inp.aim = Math.round(S.inp.aim * 100) / 100;
   }
 }
@@ -207,10 +253,10 @@ function offline(name) {
 }
 // ----- drawing
 function camera() {
-  const s = Math.max(0.55, Math.min(1.6, Math.min(vw, vh) / 640)) * dpr;
+  const sc = Math.max(0.6, Math.min(1.7, Math.min(vw, vh) / 600)) * dpr;
   const f = S.me && S.me.alive ? S.me : (S.view || []).find(o => o.id === S.spect && o.alive) || (S.view || []).find(o => o.alive) || { x: HX.C0, y: HX.C0, z: 0 };
   if (!(S.me && S.me.alive) && f.id) S.spect = f.id;
-  return { x: f.x, y: f.y - (f.z || 0) * 0.5, s, f };
+  return { u: isoU(f.x, f.y), v: isoV(f.x, f.y, 0), s: sc, f };
 }
 // other players: interpolated 100 ms behind the newest snapshot
 function interp(now) {
@@ -221,7 +267,8 @@ function interp(now) {
   const amap = new Map(a.ps.map(r => [r[0], r]));
   return b.ps.map(r => { const o = amap.get(r[0]) || r; const L = (i) => o[i] + (r[i] - o[i]) * k; return { id: r[0], x: L(1), y: L(2), z: L(3), aim: r[4], fl: r[5], kills: r[6], alive: !!(r[5] & 1), falling: !!(r[5] & 2) }; });
 }
-const stars = Array.from({ length: 220 }, () => [Math.random() * 4000 - 1200, Math.random() * 4000 - 1200, Math.random() * 1.4 + 0.2, Math.random()]);
+const stars = Array.from({ length: 260 }, () => [Math.random() * 5000 - 1800, Math.random() * 5000 - 1800, Math.random() * 1.4 + 0.2, Math.random()]);
+const fallT = new Map();
 let lastT = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - (lastT || t)) / 1000); lastT = t;
@@ -229,57 +276,75 @@ function frame(t) {
     readInput(); sendInput(false);
     if (S.me && S.me.alive && !S.me.falling) { S.me.inp = S.inp; HX.movePlayer(null, S.me, dt); S.me.stun = Math.max(0, (S.me.stun || 0) - dt); }
   }
-  refreshGlow(t);
+  flushPatches(); refreshMini(t);
   const view = S.view = interp(t);
   if (S.me && S.me.alive) { const mine = view.find(o => o.id === S.myId); if (mine && mine.alive && !mine.falling) { mine.x = S.me.x; mine.y = S.me.y; mine.z = S.me.z; mine.aim = S.inp.aim; } }
   draw(t, view);
   hud(view);
   requestAnimationFrame(frame);
 }
-function draw(t, view) {
-  const c = camera(), s = c.s, w = cv.width, h = cv.height;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const bg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.7); bg.addColorStop(0, "#0a0c16"); bg.addColorStop(1, "#030308");
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-  // stars far below, moving slower than the field
-  for (const [sx, sy, r, tw] of stars) { const x = (sx - c.x * 0.35) * s * 0.6 + w / 2, y = (sy - c.y * 0.35) * s * 0.6 + h / 2; if (x < -4 || y < -4 || x > w + 4 || y > h + 4) continue; ctx.globalAlpha = 0.25 + 0.35 * Math.sin(t / 900 + tw * 9) ** 2; ctx.fillStyle = "#9fb0ff"; ctx.fillRect(x, y, r * dpr, r * dpr); }
+function ball(o, t, c) {
+  const r = S.roster.get(o.id) || { name: "?", hue: 0 }, hue = r.hue;
+  // falling players sink below the rim and fade
+  let z = o.z, alpha = 1;
+  if (o.falling) { if (!fallT.has(o.id)) fallT.set(o.id, t); const ft = (t - fallT.get(o.id)) / 1000; z = -ft * ft * 900; alpha = Math.max(0, 1 - ft * 1.3); } else fallT.delete(o.id);
+  const sx = isoU(o.x, o.y), sy = isoV(o.x, o.y, z) - P_R * 0.9, rad = P_R * (1 + Math.max(0, o.z) / 400);
+  ctx.globalAlpha = alpha * ((o.fl & 4) && Math.sin(t / 40) > 0 ? 0.6 : 1);
+  const g = ctx.createRadialGradient(sx - rad * 0.38, sy - rad * 0.42, rad * 0.08, sx, sy, rad);
+  g.addColorStop(0, `hsl(${hue},100%,94%)`); g.addColorStop(0.42, `hsl(${hue},88%,60%)`); g.addColorStop(1, `hsl(${hue},80%,18%)`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, rad, 0, Math.PI * 2); ctx.fill();
+  // rim light from the void below
+  ctx.strokeStyle = `hsla(${hue},100%,75%,.35)`; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(sx, sy, rad - 0.6, 0.2, Math.PI - 0.2); ctx.stroke();
+  // the way they face, as a short pointer on the ground plane
+  const ax = Math.cos(o.aim), ay = Math.sin(o.aim), pu = isoU(ax, ay), pv = isoV(ax, ay, 0), pl = Math.hypot(pu, pv) || 1;
+  ctx.strokeStyle = `hsla(${hue},100%,82%,.95)`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx + pu / pl * rad * 1.05, sy + pv / pl * rad * 1.05); ctx.lineTo(sx + pu / pl * rad * 1.7, sy + pv / pl * rad * 1.7); ctx.stroke();
+  ctx.globalAlpha = alpha;
+  ctx.font = `600 ${11 * dpr / c.s}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = o.id === S.myId ? "#fff" : "rgba(227,229,239,.82)";
+  ctx.fillText(r.name, sx, sy - rad - 7 * dpr / c.s);
   ctx.globalAlpha = 1;
-  ctx.setTransform(s, 0, 0, s, w / 2 - c.x * s, h / 2 - c.y * s);
-  // the field: a soft glow under the tiles
-  ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.7; ctx.drawImage(glowC, 0, 0, W, W); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
-  ctx.imageSmoothingEnabled = false; ctx.drawImage(mapC, 0, 0); ctx.imageSmoothingEnabled = true;
-  // cells about to fall flash
-  if (S.crumble.size) { ctx.fillStyle = `rgba(255,70,90,${0.35 + 0.35 * Math.sin(t / 70) ** 2})`; for (const k of S.crumble) ctx.fillRect((k % G) * CS, Math.floor(k / G) * CS, CS, CS); }
-  // the zone
-  if (S.zone) {
-    const [zx, zy, zr] = S.zone; ctx.beginPath(); ctx.rect(-2000, -2000, W + 4000, W + 4000); ctx.arc(zx, zy, zr, 0, Math.PI * 2, true);
-    ctx.fillStyle = "rgba(255,40,80,.09)"; ctx.fill("evenodd");
-    ctx.beginPath(); ctx.arc(zx, zy, zr, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,90,120,.75)"; ctx.lineWidth = 3 / s * dpr; ctx.stroke();
-  }
-  for (const [x, y] of S.bolts) { const g = ctx.createRadialGradient(x, y, 0, x, y, 14); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(140,220,255,.9)"); g.addColorStop(1, "rgba(80,160,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill(); }
-  // players, lowest first so jumpers draw on top
-  const order = [...view].filter(o => o.alive).sort((a, b) => a.z - b.z || a.y - b.y);
-  for (const o of order) {
-    const r = S.roster.get(o.id) || { name: "?", hue: 0 }, hue = r.hue, fall = o.falling ? Math.min(1, ((S.snaps.length && (o.fl & 2)) ? 0.6 : 0)) : 0;
-    const sc = o.falling ? 0.55 : 1 + o.z / 260, rad = P_R * sc;
-    if (!o.falling) { ctx.fillStyle = `rgba(0,0,0,${0.45 - Math.min(0.3, o.z / 300)})`; ctx.beginPath(); ctx.ellipse(o.x, o.y + 3, P_R * (1 - Math.min(0.4, o.z / 300)), P_R * 0.55, 0, 0, Math.PI * 2); ctx.fill(); }
-    const bx = o.x, by = o.y - o.z * 0.5;
-    if (o.fl & 8) { ctx.strokeStyle = `hsla(${hue},100%,75%,.85)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(bx, by, HX.SHOVE_REACH, o.aim - 0.9, o.aim + 0.9); ctx.stroke(); }
-    const g = ctx.createRadialGradient(bx - rad * 0.35, by - rad * 0.4, rad * 0.1, bx, by, rad);
-    g.addColorStop(0, `hsl(${hue},100%,92%)`); g.addColorStop(0.45, `hsl(${hue},85%,58%)`); g.addColorStop(1, `hsl(${hue},80%,22%)`);
-    ctx.globalAlpha = o.falling ? 0.5 : (o.fl & 4) && Math.sin(t / 40) > 0 ? 0.6 : 1;
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = `hsla(${hue},100%,80%,.9)`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx + Math.cos(o.aim) * rad * 1.1, by + Math.sin(o.aim) * rad * 1.1); ctx.lineTo(bx + Math.cos(o.aim) * rad * 1.75, by + Math.sin(o.aim) * rad * 1.75); ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.font = `600 ${11 / (s / dpr)}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = o.id === S.myId ? "#fff" : "rgba(227,229,239,.8)";
-    ctx.fillText(r.name, bx, by - rad - 7 / (s / dpr));
-  }
+}
+function ground(c) { const a = c.s / R2, b = c.s / (2 * R2), w = cv.width, h = cv.height; ctx.setTransform(a, b, -a, b, w / 2 - c.u * c.s, h / 2 - c.v * c.s); }
+function screen(c) { const w = cv.width, h = cv.height; ctx.setTransform(c.s, 0, 0, c.s, w / 2 - c.u * c.s, h / 2 - c.v * c.s); }
+function draw(t, view) {
+  const c = camera(), w = cv.width, h = cv.height;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  // minimap
-  mctx.clearRect(0, 0, 300, 300); mctx.imageSmoothingEnabled = false; mctx.drawImage(miniC, 0, 0, 300, 300);
+  const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, "#070914"); bg.addColorStop(1, "#020206");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  // stars far below the field, drifting slower than it
+  for (const [sx, sy, r, tw] of stars) { const x = (sx - c.u * 0.3) * c.s * 0.55 + w / 2, y = (sy - c.v * 0.3) * c.s * 0.55 + h / 2; if (x < -4 || y < -4 || x > w + 4 || y > h + 4) continue; ctx.globalAlpha = 0.2 + 0.35 * Math.sin(t / 900 + tw * 9) ** 2; ctx.fillStyle = "#9fb0ff"; ctx.fillRect(x, y, r * dpr, r * dpr); }
+  ctx.globalAlpha = 1;
+  // falling players drop behind the field
+  screen(c);
+  const order = [...view].filter(o => o.alive).sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  for (const o of order) if (o.falling) ball(o, t, c);
+  // the field
+  ctx.drawImage(mapC, -U0, -V0, mapC.width / MS, mapC.height / MS);
+  // ground-plane things: crumbling cells, the zone, shadows, shoves, bolts
+  ground(c);
+  if (S.crumble.size) { ctx.fillStyle = `rgba(255,70,90,${0.3 + 0.35 * Math.sin(t / 70) ** 2})`; for (const k of S.crumble) ctx.fillRect((k % G) * CS, Math.floor(k / G) * CS, CS, CS); }
+  if (S.zone) {
+    const [zx, zy, zr] = S.zone; ctx.beginPath(); ctx.rect(-2400, -2400, W + 4800, W + 4800); ctx.arc(zx, zy, zr, 0, Math.PI * 2, true);
+    ctx.fillStyle = "rgba(255,40,80,.08)"; ctx.fill("evenodd");
+    ctx.beginPath(); ctx.arc(zx, zy, zr, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,90,120,.8)"; ctx.lineWidth = 4; ctx.stroke();
+  }
+  for (const o of order) {
+    if (o.falling) continue; const r = S.roster.get(o.id) || { hue: 0 };
+    ctx.fillStyle = `rgba(0,0,0,${0.5 - Math.min(0.35, o.z / 260)})`; ctx.beginPath(); ctx.arc(o.x + 2, o.y + 2, P_R * (1 - Math.min(0.45, o.z / 300)), 0, Math.PI * 2); ctx.fill();
+    if (o.fl & 8) { ctx.strokeStyle = `hsla(${r.hue},100%,75%,.85)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(o.x, o.y, HX.SHOVE_REACH, o.aim - 0.9, o.aim + 0.9); ctx.stroke(); }
+  }
+  for (const [x, y] of S.bolts) { const g = ctx.createRadialGradient(x, y, 0, x, y, 16); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(140,220,255,.9)"); g.addColorStop(1, "rgba(80,160,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill(); }
+  // players, back to front
+  screen(c);
+  for (const o of order) if (!o.falling) ball(o, t, c);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // minimap, turned so up matches the screen
+  mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, 300, 300);
+  mctx.translate(150, 150); mctx.rotate(Math.PI / 4); mctx.scale(0.72, 0.72); mctx.translate(-150, -150);
+  mctx.imageSmoothingEnabled = false; mctx.drawImage(miniC, 0, 0, 300, 300);
   const k = 300 / W;
-  if (S.zone) { mctx.strokeStyle = "rgba(255,90,120,.9)"; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(S.zone[0] * k, S.zone[1] * k, S.zone[2] * k, 0, Math.PI * 2); mctx.stroke(); }
-  for (const o of view) { if (!o.alive) continue; mctx.fillStyle = o.id === S.myId ? "#fff" : `hsl(${(S.roster.get(o.id) || { hue: 0 }).hue},90%,60%)`; mctx.beginPath(); mctx.arc(o.x * k, o.y * k, o.id === S.myId ? 5 : 3.5, 0, Math.PI * 2); mctx.fill(); }
+  if (S.zone) { mctx.strokeStyle = "rgba(255,90,120,.9)"; mctx.lineWidth = 2.5; mctx.beginPath(); mctx.arc(S.zone[0] * k, S.zone[1] * k, S.zone[2] * k, 0, Math.PI * 2); mctx.stroke(); }
+  for (const o of view) { if (!o.alive) continue; mctx.fillStyle = o.id === S.myId ? "#fff" : `hsl(${(S.roster.get(o.id) || { hue: 0 }).hue},90%,60%)`; mctx.beginPath(); mctx.arc(o.x * k, o.y * k, o.id === S.myId ? 6 : 4, 0, Math.PI * 2); mctx.fill(); }
+  mctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 function hud(view) {
   const alive = view.filter(o => o.alive).length, mine = view.find(o => o.id === S.myId);
@@ -302,7 +367,13 @@ $("play").addEventListener("click", async () => {
   else { $("msg").textContent = "Couldn't reach the arena, so you're playing offline against bots."; offline(name()); setTimeout(() => { $("start").hidden = true; }, 1200); }
 });
 $("solo").addEventListener("click", () => { offline(name()); $("start").hidden = true; });
-window.__hx1 = { S, onMsg };
+window.__hx1 = { S, onMsg, mapC, rebuildMap, applyCell, G, mx_, my_, CS, flush: () => { while ((S.pending || []).length) flushPatches(); }, mapCheck: () => {
+  const queued = (S.pending || []).length; while ((S.pending || []).length) flushPatches();
+  // compare the patched map with a full redraw; returns how many pixels differ and where
+  const a = mapX.getImageData(0, 0, mapC.width, mapC.height).data.slice(); rebuildMap(); const b = mapX.getImageData(0, 0, mapC.width, mapC.height).data;
+  let n = 0, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 3] - b[i + 3]) > 24) { n++; const x = (i / 4) % mapC.width, y = Math.floor(i / 4 / mapC.width); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { queued, n, box: [x0, y0, x1, y1] };
+} };
 requestAnimationFrame(frame);
 })();
 </script>

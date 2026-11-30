@@ -340,6 +340,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bMem" type="button" aria-pressed="true">Memory needles</button>
         <button id="bStruct" type="button" aria-pressed="false">Structure overlay</button>
         <button id="bHome" type="button">One-point view</button>
+        <button id="bIso" type="button" aria-pressed="false">Isometric view</button>
         <button id="bDrift" type="button" aria-pressed="false">Drift camera</button>
         <button id="bStill" type="button">Save still</button>
         <button id="bRec" type="button" aria-pressed="false">Record</button>
@@ -2128,9 +2129,9 @@ function ringAppend(L, s) {
 }
 function ringReset(L) { if (L.ring) { L.ring.head = 0; L.ring.count = 0; L.ring.total = 0; } GLR.valid = false; }
 // ----- camera: home is the one-point view straight down the tunnel
-const cam = { yaw: 0, pitch: 0, zoom: 1 };
+const cam = { yaw: 0, pitch: 0, zoom: 1, ortho: false };
 let dragging = false;
-const isHome = () => !set.drift && Math.abs(cam.yaw) < 0.004 && Math.abs(cam.pitch) < 0.004 && Math.abs(cam.zoom - 1) < 0.004;
+const isHome = () => !set.drift && !cam.ortho && Math.abs(cam.yaw) < 0.004 && Math.abs(cam.pitch) < 0.004 && Math.abs(cam.zoom - 1) < 0.004;
 function persp(fov, aspect, n, f) { const t = 1 / Math.tan(fov / 2); return [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
 function lookAt(e, t, u) {
   let zx = e[0] - t[0], zy = e[1] - t[1], zz = e[2] - t[2]; let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
@@ -2142,12 +2143,14 @@ function mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (l
 function camNow() {
   let yaw = cam.yaw, pitch = cam.pitch;
   if (set.drift) { const t = performance.now() / 1000; yaw += 0.42 * Math.sin(t * 0.11); pitch += 0.18 * Math.sin(t * 0.077); }
-  return { yaw, pitch, zoom: cam.zoom };
+  return { yaw, pitch, zoom: cam.zoom, ortho: cam.ortho };
 }
 function cameraMats(aspect, c) {
   const T = [0, 0, -0.5], dist = (CAMD + 0.5) * c.zoom;
   const eye = [T[0] + dist * Math.sin(c.yaw) * Math.cos(c.pitch), T[1] + dist * Math.sin(c.pitch), T[2] + dist * Math.cos(c.yaw) * Math.cos(c.pitch)];
   const V = lookAt(eye, T, [0, 1, 0]);
+  // isometric: parallel projection, so depth no longer shrinks anything and parallel paths stay parallel
+  if (c.ortho) { const h = 0.92 * c.zoom, w = h * aspect; return { mvp: new Float32Array(mul([1 / w, 0, 0, 0, 0, 1 / h, 0, 0, 0, 0, -2 / 19.98, 0, 0, 0, -20.02 / 19.98, 1], V)), mv: new Float32Array(V) }; }
   return { mvp: new Float32Array(mul(persp(2 * Math.atan(0.5 / CAMD), aspect, 0.02, 20), V)), mv: new Float32Array(V) };
 }
 function setBlend(kind) {
@@ -2269,7 +2272,7 @@ const fadeDim = () => phase === "fade" ? Math.max(0, 1 - (performance.now() - fa
 function renderGL() {
   const gl = GLR.gl, w = glc.width, h = glc.height, now = performance.now();
   if (!GLR.T || GLR.T.w !== w || GLR.T.h !== h) { dropTarget(GLR.T); GLR.T = makeTarget(w, h); GLR.valid = false; }
-  const T = GLR.T, c = camNow(), key = `${c.yaw.toFixed(5)}|${c.pitch.toFixed(5)}|${c.zoom.toFixed(5)}`;
+  const T = GLR.T, c = camNow(), key = `${c.yaw.toFixed(5)}|${c.pitch.toFixed(5)}|${c.zoom.toFixed(5)}|${c.ortho ? 1 : 0}`;
   const mats = cameraMats(w / h, c), moved = GLR.valid && key !== GLR.key;
   if (moved) { GLR.lastMove = now; GLR.ndlStale = true; }
   const moving = now - (GLR.lastMove || 0) < 150;
@@ -2341,7 +2344,7 @@ function setupField(info) {
   if (target >= view.layers.length) setTarget(-1);
   setText($("bMem"), space === "3d" && useGL ? "Memory needles" : "Memory overlay");
   setMemView(space === "3d" && useGL);
-  $("bHome").disabled = $("bDrift").disabled = !(useGL && space === "3d");
+  $("bHome").disabled = $("bDrift").disabled = $("bIso").disabled = !(useGL && space === "3d");
   if (space === "3d" && !useGL) log(view.id, "WebGL2 is not available here, so depth is drawn as a flat projection", "echo");
 }
 function fieldLabels() {
@@ -4387,12 +4390,15 @@ function setMemView(v) { set.memView = v; $("bMem").setAttribute("aria-pressed",
 function setStructView(v) { set.structView = v; $("bStruct").setAttribute("aria-pressed", String(v)); }
 function setStrict(v) { set.strict = v; $("cRule").checked = v; simSend({ t: "strict", v }); if (view) log(view.id, v ? "no-repeat rules on" : "no-repeat rules off: plain billiards", v ? "ok" : "echo"); }
 function setDrift(v) { set.drift = v; $("bDrift").setAttribute("aria-pressed", String(v)); }
-function home() { cam.yaw = 0; cam.pitch = 0; cam.zoom = 1; setDrift(false); }
+function home() { cam.yaw = 0; cam.pitch = 0; cam.zoom = 1; cam.ortho = false; $("bIso").setAttribute("aria-pressed", "false"); setDrift(false); }
+// true isometric: 45° round, 35.26° down, parallel projection; drag still orbits it
+function iso() { cam.yaw = Math.PI / 4; cam.pitch = Math.atan(1 / Math.SQRT2); cam.zoom = 1; cam.ortho = true; $("bIso").setAttribute("aria-pressed", "true"); setDrift(false); }
 $("bPlay").addEventListener("click", () => setRunning(!set.running));
 $("bNew").addEventListener("click", () => skipField("skipped by hand"));
 $("bMem").addEventListener("click", () => setMemView(!set.memView));
 $("bStruct").addEventListener("click", () => setStructView(!set.structView));
 $("bHome").addEventListener("click", home);
+$("bIso").addEventListener("click", () => cam.ortho ? home() : iso());
 $("bDrift").addEventListener("click", () => setDrift(!set.drift));
 $("bStill").addEventListener("click", saveStill);
 $("cRule").addEventListener("change", e => setStrict(e.target.checked));
@@ -4450,6 +4456,7 @@ document.addEventListener("keydown", e => {
   else if (k === "t") setStructView(!set.structView);
   else if (k === "r") setStrict(!set.strict);
   else if (k === "h") home();
+  else if (k === "i") cam.ortho ? home() : iso();
   else if (k === "d") setDrift(!set.drift);
   else if (k === "e") setEvolve(!set.evolve);
   else if (k === "a") setSound(!SFX.on());

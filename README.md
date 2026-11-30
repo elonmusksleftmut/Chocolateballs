@@ -21,6 +21,7 @@ The default space is **Depth**. The table is extruded into a tunnel and drawn on
 - **Memory needles.** Each memory cell draws a short line for every heading it has spent in its current layer, so the constraint memory reads as lines in space. They live in their own buffer and combine as "brightest wins", so they can't pile up into white. Density can be every cell, every 2nd or every 3rd. They refresh at most once a second, and less often on slow machines.
 - **Depth memory:** 40×40 cells across, 16 undirected headings spread over the sphere, with the same layered no-repeat rule as the flat table.
 - **Stills:** "Save still" renders a 4096 px PNG from the stored geometry.
+- **Isometric view** (button, or `I`): a true isometric camera, 45° round and 35.26° down, with a parallel projection so depth doesn't shrink anything and parallel paths stay parallel. You can still drag to orbit; `H` returns to the one-point view.
 
 ## Layers working together
 
@@ -78,6 +79,7 @@ A top-down platformer battle royale on a live Hexfield field, with real multipla
 - **Play:** move with WASD or the arrows and jump gaps with Space (a jump clears about 100 units at running speed). Click to shove whoever is in front of you; E (or right-click) fires a bolt that knocks back on hit. Being knocked or walking into the void takes you out, and whoever touched you last in the previous 5 seconds gets the credit. Last one standing wins. On phones: a thumb stick on the left, buttons on the right, and shoves and bolts aim at the nearest rival.
 - **Rounds:** a 10 s warm-up, the round, 7 s of results, then a new field. You get 3 s of spawn protection. Bots fill every arena up to 8 players; they roam or hunt by temperament, check the ground ahead as wide as their body, brake before edges, and only jump gaps they can clear.
 - **Multiplayer:** each arena is a Cloudflare Durable Object that runs the match at 20 ticks a second and is the authority on movement, hits and eliminations. Browsers send inputs (at most 40 messages a second, and checked on arrival) and receive snapshots of about 400 bytes per tick, plus the map (34 KB) at the start of each round. Your own player is predicted locally with the same movement code and eased toward the server; everyone else is drawn 100 ms behind. Arenas take 16 people each, and the next arena opens when one is full.
+- **Isometric:** the field is drawn in 2:1 isometric. Every walkway cell is a stone tile tinted by the trail that laid it and lit from the upper left. Exposed edges glow in the trail's colour, and open sides drop into the void as cliff faces that fade out. The map is drawn once, back to front. When a cell appears or crumbles, only the patch it touches is cleared, and every cell whose drawing reaches into that patch is redrawn in the same order. Players, shadows, jumps, shoves, bolts and the zone are projected the same way, and falling players drop behind the field. Controls are turned 45° so W is up the screen, and the minimap is turned to match.
 - **Offline:** the same simulation runs in the page against bots, used automatically when the server can't be reached (and in previews).
 - **Code:** `game/core.js` (the shared simulation, inlined into both the Worker and the page by `worker/build.mjs`), `game/index.html` (the client) and the `Arena` class in `worker/src.js`. The Durable Object binding and migration are in `worker/wrangler.toml`.
 
@@ -227,4 +229,4 @@ Pieces:
 - `worker/`: a Cloudflare Worker that serves the page and passes `/api/*` through to Supabase, so the key stays server-side. Build with `node worker/build.mjs`, then deploy with `npx wrangler deploy -c worker/wrangler.toml`.
 - The Worker needs `SUPABASE_URL` (in `wrangler.toml`) and a `SUPABASE_KEY` secret (the project's publishable key): `npx wrangler secret put SUPABASE_KEY -c worker/wrangler.toml`.
 
-Keys: `Space` pause · `S` skip · `M` memory needles/overlay · `T` structure overlay · `R` no-repeat rules · `E` evolving rules · `A` sound · `H` one-point view · `D` drift camera.
+Keys: `Space` pause · `S` skip · `M` memory needles/overlay · `T` structure overlay · `R` no-repeat rules · `E` evolving rules · `A` sound · `H` one-point view · `I` isometric view · `D` drift camera.
