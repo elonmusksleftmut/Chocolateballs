@@ -86,6 +86,19 @@ In the Comp, each person runs one layer, all at the same time.
 - **Emergent structures:** merged into one catalog per field on the server. The first finder's entry wins.
 - **Bans and jolts** only ever act on your own layers; each runner's browser enforces the rules for theirs.
 
+## More structure kinds
+
+- **Spiral arms:** lines twisted between "toward the centre" and "around it", sweeping at least 35° around the centre, with clockwise and anticlockwise kept apart.
+- **Lattices:** two strong, comparable line directions at least 45° apart, crossing in a grid.
+- **Pockets** (depth only, found in the 3D memory itself): connected cells spent more than two standard deviations above the mean. A repeated pocket is broken up by knocking the particles inside it onto new headings.
+- **Caves** (depth only): connected cells no particle has ever entered.
+
+## Timeline, recording, phones
+
+- **Timeline** (in the Comp panel): plays the Comp's saved pictures in order, with who ran which layer and the last move at each save. New saves keep 320 px pictures.
+- **Record:** captures the live view (up to 1440 px, 5 minutes) as MP4 where the browser supports it, otherwise WebM.
+- **Phones and slow connections:** pulses go out and come in every 8 s instead of 4, carry at most 2,500 new segments instead of 8,000, and full saves keep 12,000 segments instead of 25,000.
+
 ## Brightness
 
 Depth fields, and flat fields using GPU blends, get a glow made from the light buffer's coarser mip levels. It's laid over the sharp lines and tone-mapped with automatic exposure. A soft, hue-preserving shoulder means dense areas never clip to white. Use the Brightness and Glow sliders to tune it. Trail strength scales with supersampling, so higher resolutions don't look dimmer.

@@ -35,6 +35,10 @@ body{background:var(--void);color:var(--ink);font:14px/1.5 var(--body);overflow:
 
 .viewer{position:absolute;inset:0;background:var(--void);display:flex;flex-direction:column;gap:10px;z-index:3}
 .viewer img{width:100%;flex:1;min-height:0;object-fit:contain;max-width:100%}
+.viewer video{width:100%;flex:1;min-height:0;max-width:100%;background:#000}
+.tl{display:flex;gap:10px;align-items:center}
+.tl input{flex:1;min-width:0;accent-color:var(--glow)}
+.tl output{font:11px/1 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .viewer .vbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .viewer p{margin:0;font:12px/1.4 var(--mono);color:var(--ink)}
 
@@ -198,7 +202,9 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="busy" id="busy" hidden>Working</div>
       <div class="viewer" id="viewer" hidden>
         <img id="viewImg" alt="Field picture">
-        <div class="vbar"><p id="viewCap"></p><div class="vbtns"><a id="viewDl" href="#" download hidden>Download PNG</a><button id="viewClose" type="button">Back to live</button></div></div>
+        <video id="viewVid" controls loop playsinline hidden></video>
+        <div class="tl" id="tl" hidden><button id="tlPlay" type="button">Play</button><input type="range" id="tlRange" min="0" max="0" value="0" aria-label="Timeline position"><output id="tlOut"></output></div>
+        <div class="vbar"><p id="viewCap"></p><div class="vbtns"><a id="viewDl" href="#" download hidden>Download</a><button id="viewClose" type="button">Back to live</button></div></div>
       </div>
     </div>
   </main>
@@ -256,6 +262,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bHome" type="button">One-point view</button>
         <button id="bDrift" type="button" aria-pressed="false">Drift camera</button>
         <button id="bStill" type="button">Save still</button>
+        <button id="bRec" type="button" aria-pressed="false">Record</button>
       </div>
       <div class="ctl">
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rules</label>
@@ -282,7 +289,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <div id="compBox" class="comp" hidden>
           <h3>The Comp · live memory</h3>
           <p class="cap" id="compStatus" style="margin:0"></p>
-          <div class="btns" style="margin-top:10px"><button id="bComp" type="button" class="primary" hidden>Back to the Comp</button></div>
+          <div class="btns" style="margin-top:10px"><button id="bComp" type="button" class="primary" hidden>Back to the Comp</button><button id="bTimeline" type="button">Timeline</button></div>
           <ol class="sessions" id="compSessions"></ol>
         </div>
         <div class="ctl">
@@ -383,6 +390,10 @@ const KINDS = [
   { key: "arc", name: "Arcs", col: "#ffd27f" },
   { key: "bundle", name: "Bundles", col: "#c9b6ff" },
   { key: "knot", name: "Knots", col: "#ffffff" },
+  { key: "spiral", name: "Spirals", col: "#ff9fd6" },
+  { key: "lattice", name: "Lattices", col: "#a6ffb4" },
+  { key: "pocket", name: "Pockets", col: "#ffb36b" },
+  { key: "cave", name: "Caves", col: "#6f7fa8" },
 ];
 const LAYER_NAMES = ["A", "B", "C", "D"];
 
@@ -473,7 +484,7 @@ return { C, mulberry32, wrapH, hsl2rgb, PALETTES, BLENDS, RULES, SPACES, ARRANGE
 "use strict";
 const { C, AX } = NL;
 const { G, D, WB, G3, H, WB3, CAMD, SR, SB, MB, MD, PR, V, DT, BINW, SBW, ANALYSE_EVERY, STALE, BAN_STEPS, ECHO_LIMIT } = C;
-const K_VOID = 0, K_RAY = 1, K_ARC = 2, K_BUNDLE = 3, K_KNOT = 4;
+const K_VOID = 0, K_RAY = 1, K_ARC = 2, K_BUNDLE = 3, K_KNOT = 4, K_SPIRAL = 5, K_LATTICE = 6, K_POCKET = 7, K_CAVE = 8;
 const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
 const TS = [0.45, 0.7, 1];
 const candIdx = new Int8Array(H), candScore = new Float32Array(H), candSgn = new Int8Array(H);
@@ -863,15 +874,58 @@ class Field {
     this.live = live; this.comps = comps;
   }
   ban(c) {
+    if (c.vol) { this.banVolume(c); return; }
     this.bans++;
     c.cells.forEach((r, i) => {
       let bits = 0;
       if (c.kind === K_KNOT) {
         const order = Array.from({ length: SB }, (_, b) => b).sort((a, b) => this.recent[r * SB + b] - this.recent[r * SB + a]);
         for (let k = 0; k < 4; k++) bits |= 1 << order[k];
-      } else { const o = c.oris[i]; bits = (1 << o) | (1 << ((o + 1) % SB)) | (1 << ((o + SB - 1) % SB)); }
+      } else { const o = c.oris[i]; bits = (1 << o) | (1 << ((o + 1) % SB)) | (1 << ((o + SB - 1) % SB)); if (c.oris2) { const o2 = c.oris2[i]; bits |= (1 << o2) | (1 << ((o2 + 1) % SB)) | (1 << ((o2 + SB - 1) % SB)); } }
       this.banMask[r] |= bits; this.banUntil[r] = this.step + BAN_STEPS;
     });
+  }
+  // ----- structure in the depth memory itself: pockets of heavily spent cells and caves no particle has entered
+  volumeComps() {
+    if (!this.d3 || this.marks / this.reachable < 0.4) return [];
+    const L = this.insideList, n = L.length, val = new Float32Array(n), idxOf = new Int32Array(G3 * G3 * this.GZ).fill(-1);
+    let sum = 0, sq = 0;
+    for (let i = 0; i < n; i++) { const c = L[i], v = this.layer[c] + this.used[c] / H; val[i] = v; sum += v; sq += v * v; idxOf[c] = i; }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean)), hot = mean + 2 * sd;
+    const label = new Uint8Array(n); for (let i = 0; i < n; i++) label[i] = val[i] > hot ? 1 : val[i] === 0 ? 2 : 0;
+    const seen = new Uint8Array(n), out = [], st = [];
+    for (let i0 = 0; i0 < n; i0++) {
+      if (!label[i0] || seen[i0]) continue;
+      const kind = label[i0], cells = []; seen[i0] = 1; st.push(i0);
+      while (st.length) {
+        const i = st.pop(), c = L[i]; cells.push(c);
+        const x = c % G3, y = Math.floor(c / G3) % G3, z = Math.floor(c / (G3 * G3));
+        for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+          const nx = x + dx, ny = y + dy, nz = z + dz; if (nx < 0 || ny < 0 || nz < 0 || nx >= G3 || ny >= G3 || nz >= this.GZ) continue;
+          const j = idxOf[(nz * G3 + ny) * G3 + nx]; if (j < 0 || seen[j] || label[j] !== kind) continue;
+          seen[j] = 1; st.push(j);
+        }
+      }
+      if (cells.length < (kind === 1 ? 8 : 24)) continue;
+      let sx = 0, sy = 0, sz = 0; for (const c of cells) { sx += c % G3; sy += Math.floor(c / G3) % G3; sz += Math.floor(c / (G3 * G3)); }
+      sx /= cells.length * G3; sy /= cells.length * G3; sz /= cells.length * this.GZ;
+      const sector = `${sz < 0.5 ? "near" : "far"} ${sy < 0.5 ? "north" : "south"}-${sx < 0.5 ? "west" : "east"}`;
+      const sizeBin = cells.length < 20 ? 0 : cells.length < 60 ? 1 : cells.length < 200 ? 2 : 3, k = kind === 1 ? K_POCKET : K_CAVE;
+      out.push({ kind: k, vol: true, cells, sector, sizeBin, oris: [], banned: false, token: `${NL.KINDS[k].key}|-|${sector.replace(" ", "-")}|${sizeBin}`,
+        box: [sx - 0.12, sx + 0.12, sy - 0.12, sy + 0.12, (sz - 0.15) * this.Lz, (sz + 0.15) * this.Lz] });
+    }
+    return out;
+  }
+  // a repeated pocket is broken up by knocking the particles inside it onto new headings
+  banVolume(c) {
+    this.bans++;
+    const [x0, x1, y0, y1, z0, z1] = c.box;
+    for (const P of this.parts) {
+      if (P.x < x0 || P.x > x1 || P.y < y0 || P.y > y1 || P.z < z0 || P.z > z1) continue;
+      this.emit(P);
+      const u = this.rng() * 2 - 1, a = this.rng() * Math.PI * 2, q = Math.sqrt(1 - u * u);
+      P.vx = q * Math.cos(a) * V; P.vy = q * Math.sin(a) * V; P.vz = u * V;
+    }
   }
   fingerprint() { return fpOf(this.fpCounts, this.macroCap); }
   forcedRate() { return this.remote ? this.rForced : this.ringFill ? this.ringSum / this.ringFill : 0; }
@@ -913,11 +967,11 @@ class Field {
     return [q, c, b];
   }
   // ----- the small live summary peers need: screen memory, structures, counters, needles, map and new segments
-  async packPulse(stride) {
+  async packPulse(stride, tailCap) {
     const keys = ["marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
       "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest"];
     const head = { step: this.step, forcedRate: this.forcedRate() }; for (const k of keys) head[k] = this[k];
-    const nd = this.d3 ? needleData(this, stride) : null, map = memImage(this), tail = this.gcap ? this.geoTail(8000) : [new Uint16Array(0), new Uint8Array(0), new Uint32Array(0)];
+    const nd = this.d3 ? needleData(this, stride) : null, map = memImage(this), tail = this.gcap ? this.geoTail(tailCap || 8000) : [new Uint16Array(0), new Uint8Array(0), new Uint32Array(0)];
     head.mapW = map.w;
     const arrs = [this.recent, this.fpCounts, this.banMask, this.banUntil, map.data, ...tail];
     if (nd) arrs.push(nd.cell, nd.mask, nd.layer, nd.owner);
@@ -954,7 +1008,7 @@ function unpackBin(u8) {
 }
 
 // ----- structure detection on a screen memory (one layer's, or all layers summed)
-const tot = new Float32Array(SR * SR), symA = new Int8Array(SR * SR), oriA = new Int8Array(SR * SR), seenR = new Uint8Array(SR * SR);
+const tot = new Float32Array(SR * SR), symA = new Int8Array(SR * SR), oriA = new Int8Array(SR * SR), ori2A = new Int8Array(SR * SR), handA = new Int8Array(SR * SR), seenR = new Uint8Array(SR * SR);
 function describe(c, d3) {
   const where = c.sector === "centre" ? (d3 ? "at the vanishing point" : "at the centre") : `in the ${c.sector}`;
   const size = ["small", "medium", "large", "vast"][c.sizeBin];
@@ -962,6 +1016,10 @@ function describe(c, d3) {
   if (c.kind === K_ARC) return `${size} arc ${d3 ? "circling the vanishing point" : "circling the centre"} ${where}`;
   if (c.kind === K_BUNDLE) return `${size} bundle of parallel lines at ${c.ori * 15}° ${where}`;
   if (c.kind === K_KNOT) return `${size} knot of crossing light ${where}`;
+  if (c.kind === K_SPIRAL) return `${size} ${c.hand === 1 ? "clockwise" : "anticlockwise"} spiral arm ${where}`;
+  if (c.kind === K_LATTICE) return `${size} lattice of lines crossing at ${c.ori * 15}° and ${c.ori2 * 15}° ${where}`;
+  if (c.kind === K_POCKET) return `${size} pocket of spent memory ${c.sector}`;
+  if (c.kind === K_CAVE) return `${size} cave of untouched memory ${c.sector}`;
   return `${size} void ${where}`;
 }
 function detect(recent, regionInside, now) {
@@ -986,9 +1044,20 @@ function detect(recent, regionInside, now) {
       else {
         let ra = Math.atan2(cy, cx); if (ra < 0) ra += Math.PI;
         const rb = Math.floor(ra / SBW) % SB, diff = Math.min(Math.abs(bestB - rb), SB - Math.abs(bestB - rb));
-        symA[r] = diff <= 1 ? K_RAY : diff >= 5 ? K_ARC : K_BUNDLE;
+        symA[r] = diff <= 1 ? K_RAY : diff >= 5 ? K_ARC : K_SPIRAL;
+        handA[r] = ((bestB - rb + SB) % SB) < SB / 2 ? 1 : 2;
       }
-    } else if (t > 2.2 * mean && coh < 0.45) symA[r] = K_KNOT;
+    } else if (t > 0.9 * mean) {
+      // two strong directions at least 45° apart: lines crossing in a grid
+      let b2 = -1, w2 = 0;
+      for (let b = 0; b < SB; b++) {
+        const dd = Math.min(Math.abs(b - bestB), SB - Math.abs(b - bestB)); if (dd < 3) continue;
+        const w = recent[r * SB + (b + SB - 1) % SB] + recent[r * SB + b] + recent[r * SB + (b + 1) % SB]; if (w > w2) { w2 = w; b2 = b; }
+      }
+      // both directions strong and comparable, and little ink anywhere else
+      if (b2 >= 0 && t > 1.3 * mean && coh >= 0.35 && w2 / t >= 0.3 && w2 >= 0.7 * bestW && coh + w2 / t >= 0.8) { symA[r] = K_LATTICE; oriA[r] = Math.min(bestB, b2); ori2A[r] = Math.max(bestB, b2); }
+      else if (t > 2.2 * mean && coh < 0.45) symA[r] = K_KNOT;
+    }
   }
   seenR.fill(0);
   const comps = [], stack = [];
@@ -1003,6 +1072,7 @@ function detect(recent, regionInside, now) {
         if (nx < 0 || ny < 0 || nx >= SR || ny >= SR) continue;
         const qi = ny * SR + nx; if (seenR[qi] || symA[qi] !== kind) continue;
         if (kind === K_BUNDLE) { const dd = Math.abs(oriA[qi] - oriA[r0]); if (Math.min(dd, SB - dd) > 1) continue; }
+        if (kind === K_SPIRAL && handA[qi] !== handA[r0]) continue;
         seenR[qi] = 1; stack.push(qi);
       }
     }
@@ -1011,8 +1081,17 @@ function detect(recent, regionInside, now) {
     const cx = sx / cells.length - 0.5, cy = sy / cells.length - 0.5;
     const sector = Math.hypot(cx, cy) < 0.1 ? "centre" : COMPASS[Math.round(((Math.atan2(cy, cx) + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 4)) % 8];
     const sizeBin = cells.length < 6 ? 0 : cells.length < 12 ? 1 : cells.length < 24 ? 2 : 3;
-    const c = { kind, cells, oris: cells.map(r => oriA[r]), sector, sizeBin, ori: kind === K_BUNDLE ? oriA[r0] : 0, banned: false };
-    c.token = `${NL.KINDS[kind].key}|${kind === K_BUNDLE ? oriA[r0] >> 1 : "-"}|${sector}|${sizeBin}`;
+    let k2 = kind;
+    if (kind === K_SPIRAL) {
+      // a spiral arm has to sweep round the centre; a short twisted patch is just a bundle
+      const as = cells.map(r => Math.atan2((Math.floor(r / SR) + 0.5) / SR - 0.5, (r % SR + 0.5) / SR - 0.5)).sort((a, b) => a - b);
+      let gap = as[0] + 2 * Math.PI - as[as.length - 1]; for (let i = 1; i < as.length; i++) gap = Math.max(gap, as[i] - as[i - 1]);
+      if (2 * Math.PI - gap < 0.6) k2 = K_BUNDLE;
+    }
+    const c = { kind: k2, cells, oris: cells.map(r => oriA[r]), oris2: k2 === K_LATTICE ? cells.map(r => ori2A[r]) : null, sector, sizeBin,
+      ori: k2 === K_BUNDLE || k2 === K_LATTICE ? oriA[r0] : 0, ori2: k2 === K_LATTICE ? ori2A[r0] : 0, hand: k2 === K_SPIRAL ? handA[r0] : 0, banned: false };
+    const tag = k2 === K_BUNDLE ? oriA[r0] >> 1 : k2 === K_SPIRAL ? (handA[r0] === 1 ? "cw" : "ccw") : k2 === K_LATTICE ? `${oriA[r0] >> 1}x${ori2A[r0] >> 1}` : "-";
+    c.token = `${NL.KINDS[k2].key}|${tag}|${sector}|${sizeBin}`;
     comps.push(c);
   }
   return comps;
@@ -1073,7 +1152,10 @@ class Ensemble {
     for (const m of ms) if (local(m)) for (let r = 0; r < SR * SR; r++) if (m.banMask[r] && m.banUntil[r] <= m.step) m.banMask[r] = 0;
     // 1. each layer alone; a remote layer's rules are applied by whoever runs it, here it is only read
     for (const m of ms) {
-      if (local(m)) m.applyRules(detect(m.recent, m.regionInside, m.step), m.step);
+      if (local(m)) {
+        if (m.d3 && (!m.vcache || ++m.vtick % 4 === 0)) { m.vcache = m.volumeComps(); m.vtick = m.vtick || 0; }
+        m.applyRules(detect(m.recent, m.regionInside, m.step).concat(m.vcache || []), m.step);
+      }
       else { m.comps = detect(m.recent, m.regionInside, m.step); for (const c of m.comps) c.banned = !!(m.live[c.token] && m.live[c.token].banned); }
     }
     // 2. no two layers may hold the same structure at once: the earliest holder (by the clock) keeps it
@@ -1200,7 +1282,7 @@ class Ensemble {
       dyes: sum("dyes"), swaps: sum("swaps"), discoveries: sum("discoveries"), bans: sum("bans") + this.cbans, live: ms.reduce((s, m) => s + m.comps.length, 0),
       cdisc: this.cdisc, cfound: this.cfound.slice(0, 6), crossBans: this.crossBans, score: this.score, diversity: this.diversity, maxCorr: this.maxCorr,
       sim: this.sim, echo: this.echo, latest: this.latest(), members: ms.map(m => m.stats()),
-      kinds: [0, 1, 2, 3, 4].map(k => ms.reduce((s, m) => s + Object.values(m.catalog).filter(e => e.kind === k).length, 0)) };
+      kinds: NL.KINDS.map((_, k) => k).map(k => ms.reduce((s, m) => s + Object.values(m.catalog).filter(e => e.kind === k).length, 0)) };
   }
   async pack() {
     const head = { v: 4, id: this.id, recipe: this.recipe, step: this.step, time: this.time, lastAna: this.lastAna,
@@ -1346,11 +1428,11 @@ function needleData(m, stride) {
 }
 function usedBits(m, c) { let bits = 0; for (let j = 0; j < H; j++) if (m.mask[c * H + j]) bits |= 1 << j; return bits; }
 function overlayData(E, target) {
-  const comps = target < 0 && E.members.length > 1 ? E.ccomps : (E.members[Math.max(0, target)] || E.members[0]).comps;
+  const comps = (target < 0 && E.members.length > 1 ? E.ccomps : (E.members[Math.max(0, target)] || E.members[0]).comps).filter(c => !c.vol);
   const bans = new Uint8Array(SR * SR);
   const ms = target < 0 ? E.members : [E.members[Math.max(0, target)] || E.members[0]];
   for (const m of ms) for (let r = 0; r < SR * SR; r++) if (m.banMask[r] && m.banUntil[r] > m.step) bans[r] = 1;
-  return { comps: comps.map(c => ({ kind: c.kind, banned: !!c.banned, emergent: !!c.emergent, cells: c.cells, oris: c.oris })), bans };
+  return { comps: comps.map(c => ({ kind: c.kind, banned: !!c.banned, emergent: !!c.emergent, cells: c.cells, oris: c.oris, oris2: c.oris2 })), bans };
 }
 
 // ----- loop and messages
@@ -1430,7 +1512,7 @@ self.onmessage = async e => {
       const f = E.members[m.idx], gz = await f.packLayer(), geo = await E.packGeoMember(m.idx, m.geoLimit || 25000);
       post({ t: "packedLayer", req: m.req, step: f.step, b64: toB64(gz), geoB64: toB64(geo) });
     } else if (m.t === "packPulse") {
-      const f = E.members[m.idx], gz = await f.packPulse(needleStride);
+      const f = E.members[m.idx], gz = await f.packPulse(needleStride, m.tail);
       post({ t: "packedPulse", req: m.req, step: f.step, b64: toB64(gz), move: `step ${commas(f.latest.step)} · layer ${f.name} · ${f.latest.text}`.slice(0, 200) });
     } else if (m.t === "loadLayer") {
       const f = E.members[m.idx];
@@ -2044,7 +2126,9 @@ function drawStructures() {
       if (c.kind === 0) { hctx.globalAlpha = 0.5; hctx.strokeRect(x - cs * 0.18, y - cs * 0.18, cs * 0.36, cs * 0.36); return; }
       if (c.kind === 4) { hctx.globalAlpha = 0.85; hctx.beginPath(); hctx.arc(x, y, cs * 0.18, 0, Math.PI * 2); hctx.stroke(); return; }
       const a = (c.oris[j] + 0.5) * SBW, dx = Math.cos(a) * cs * 0.38, dy = Math.sin(a) * cs * 0.38;
-      hctx.globalAlpha = 0.9; hctx.beginPath(); hctx.moveTo(x - dx, y - dy); hctx.lineTo(x + dx, y + dy); hctx.stroke();
+      hctx.globalAlpha = 0.9; hctx.beginPath(); hctx.moveTo(x - dx, y - dy); hctx.lineTo(x + dx, y + dy);
+      if (c.oris2) { const a2 = (c.oris2[j] + 0.5) * SBW; hctx.moveTo(x - Math.cos(a2) * cs * 0.38, y - Math.sin(a2) * cs * 0.38); hctx.lineTo(x + Math.cos(a2) * cs * 0.38, y + Math.sin(a2) * cs * 0.38); }
+      hctx.stroke();
     });
   }
   hctx.restore();
@@ -2320,15 +2404,81 @@ function archiveCounts() {
 function renderArchive() { $("archive").innerHTML = ""; for (const e of archive) addThumb(e, true); archiveCounts(); }
 function sendArchive() { simSend({ t: "archive", list: archive.map(e => ({ id: e.id, fp: Array.from(e.fp) })) }); }
 let viewUrl = null;
-function openViewer(src, cap, dl) {
+function openViewer(src, cap, dl, video) {
   if (viewUrl && viewUrl !== src) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
-  $("viewImg").src = src; setText($("viewCap"), cap);
+  stopTimeline(); $("tl").hidden = true;
+  const vid = $("viewVid"), img = $("viewImg");
+  vid.hidden = !video; img.hidden = !!video;
+  if (video) { vid.src = src; vid.play().catch(() => {}); } else { vid.pause(); vid.removeAttribute("src"); img.src = src; }
+  setText($("viewCap"), cap);
   const a = $("viewDl"), canDownload = location.hostname.endsWith("hexfield.org");
   a.hidden = !(dl && canDownload); if (dl) viewUrl = src;
   if (dl && canDownload) { a.href = src; a.download = dl; } else a.removeAttribute("href");
   $("viewer").hidden = false; $("viewClose").focus();
 }
-function closeViewer() { $("viewer").hidden = true; }
+function closeViewer() { $("viewer").hidden = true; stopTimeline(); $("viewVid").pause(); }
+// ----- timeline: the Comp's saved pictures in order
+const tl = { frames: [], i: 0, timer: 0 };
+function stopTimeline() { if (tl.timer) { clearInterval(tl.timer); tl.timer = 0; } setText($("tlPlay"), "Play"); }
+function showFrame(i) {
+  const f = tl.frames[i]; if (!f) return;
+  tl.i = i; $("viewImg").src = f.thumb; $("tlRange").value = String(i); setText($("tlOut"), `${i + 1} / ${tl.frames.length}`);
+  setText($("viewCap"), `step ${commas(f.step)} · ${f.handle}${f.layer != null ? " · layer " + NL.LAYER_NAMES[f.layer] : ""} · ${ago(f.created_at)}${f.latest_move ? " · " + f.latest_move.replace(/^step [\d,]+ · /, "") : ""}`);
+}
+async function openTimeline() {
+  const id = net.comp ? net.comp.id : view && view.shared && view.shared.fieldId; if (!id) return;
+  try {
+    const rows = await api(`nl_checkpoints?field_id=eq.${encodeURIComponent(id)}&thumb=not.is.null&select=step,handle,layer,thumb,latest_move,created_at&order=created_at.asc&limit=300`) || [];
+    if (!rows.length) return;
+    openViewer(rows[rows.length - 1].thumb, "", null);
+    tl.frames = rows; $("tlRange").max = String(rows.length - 1); $("tl").hidden = false; showFrame(rows.length - 1);
+  } catch (e) { log(view ? view.id : "—", `timeline failed: ${e.message}`, "echo"); }
+}
+function playTimeline() {
+  if (tl.timer) { stopTimeline(); return; }
+  if (tl.i >= tl.frames.length - 1) showFrame(0);
+  setText($("tlPlay"), "Pause");
+  tl.timer = setInterval(() => { if (tl.i >= tl.frames.length - 1) stopTimeline(); else showFrame(tl.i + 1); }, 160);
+}
+$("tlPlay").addEventListener("click", playTimeline);
+$("tlRange").addEventListener("input", e => { stopTimeline(); showFrame(+e.target.value); });
+// ----- recording: the live view, up to five minutes, as MP4 or WebM
+const rec = { on: false };
+function startRecording() {
+  if (!view || rec.on) return;
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { log(view.id, "recording is not supported in this browser", "echo"); return; }
+  const size = Math.min(1440, Math.round(S * dpr)) & ~1, c = document.createElement("canvas"); c.width = c.height = size;
+  const types = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || "";
+  let mr;
+  try { mr = new MediaRecorder(c.captureStream(30), mime ? { mimeType: mime, videoBitsPerSecond: 14000000 } : undefined); }
+  catch (e) { log(view.id, `recording failed: ${e.message}`, "echo"); return; }
+  Object.assign(rec, { on: true, c, x: c.getContext("2d"), mr, chunks: [], t0: performance.now(), mime: mr.mimeType || mime, size });
+  mr.ondataavailable = e => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+  mr.onstop = () => {
+    const blob = new Blob(rec.chunks, { type: rec.mime || "video/webm" }), ext = /mp4/.test(rec.mime) ? "mp4" : "webm", secs = (performance.now() - rec.t0) / 1000;
+    openViewer(URL.createObjectURL(blob), `${view.id} · ${dur(secs)} · ${rec.size} × ${rec.size} · ${(blob.size / 1048576).toFixed(1)} MB`, `hexfield-${view.id}.${ext}`, true);
+  };
+  mr.start(1000);
+  setText($("bRec"), "Stop"); $("bRec").setAttribute("aria-pressed", "true");
+  rec.limit = setTimeout(stopRecording, 5 * 60 * 1000);
+}
+function stopRecording() {
+  if (!rec.on) return;
+  rec.on = false; clearTimeout(rec.limit); try { rec.mr.stop(); } catch (e) {}
+  setText($("bRec"), "Record"); $("bRec").setAttribute("aria-pressed", "false"); setText($("cornerH"), "");
+}
+// copy the finished frame into the recording canvas, in the same task as the draw
+function recordFrame() {
+  if (!rec.on || !view) return;
+  const x = rec.x, w = rec.c.width;
+  x.fillStyle = "#05060a"; x.fillRect(0, 0, w, w);
+  if (view.gl) x.drawImage(glc, 0, 0, w, w); else { x.drawImage(rim, 0, 0, w, w); x.drawImage(trail, 0, 0, w, w); }
+  x.drawImage(heads, 0, 0, w, w);
+  if (frameNo % 15 === 0) setText($("cornerH"), `● ${dur((performance.now() - rec.t0) / 1000)}`);
+}
+$("bRec").addEventListener("click", () => rec.on ? stopRecording() : startRecording());
+$("bTimeline").addEventListener("click", openTimeline);
 const B64A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function encodeFp(fp) { let s = ""; for (const v of fp) s += B64A[v < 0 ? 63 : Math.round(Math.min(1, v) * 62)]; return s; }
 function decodeFp(s) { const fp = new Float32Array(s.length); for (let i = 0; i < s.length; i++) { const k = B64A.indexOf(s[i]); fp[i] = k === 63 ? -1 : k / 62; } return fp; }
@@ -2640,24 +2790,27 @@ async function layerCheckpoint(idx, final) {
   while (layerSaving) await new Promise(r => setTimeout(r, 100));
   layerSaving = true;
   try {
-    const p = await simCall({ t: "packLayer", idx, geoLimit: 25000 }), ck = sh.ck[idx], added = Math.max(0, p.step - ck.step);
+    const p = await simCall({ t: "packLayer", idx, geoLimit: net.lite ? 12000 : 25000 }), ck = sh.ck[idx], added = Math.max(0, p.step - ck.step);
     const lead = Math.min(...sh.own) === idx, ms = stats && stats.members && stats.members[idx];
     const move = ms ? `step ${commas(ms.latest.step)} · layer ${NL.LAYER_NAMES[idx]} · ${ms.latest.text}`.slice(0, 200) : "";
     const ok = await api("rpc/nl_layer_checkpoint", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner, p_steps_added: added, p_state: p.b64, p_geometry: p.geoB64,
-      p_image: lead ? (view.gl ? snapshot(768, 0.86) : trailJpeg(1024, 0.86)) : null, p_thumb: lead ? snapshot(160, 0.75) : null, p_move: move });
+      p_image: lead ? (view.gl ? snapshot(768, 0.86) : trailJpeg(1024, 0.86)) : null, p_thumb: lead ? snapshot(320, 0.72) : null, p_move: move });
     if (ok) { ck.step = p.step; ck.at = Date.now(); if (!final) renderBoard(); }
     else { sh.own.delete(idx); simSend({ t: "own", idx, on: false }); if (!sh.own.size) sh.role = "watcher"; log(view.id, `lost layer ${NL.LAYER_NAMES[idx]} (its lease ran out)`, "echo"); }
   } catch (e) { log(view.id, `save failed: ${e.message}`, "echo"); if (sh.ck[idx]) sh.ck[idx].at = Date.now() - CHECKPOINT_MS + 8000; }
   layerSaving = false;
 }
-let layerBusy = false;
+let layerBusy = false, layerTicks = 0;
+{ const conn = navigator.connection || {}; net.lite = matchMedia("(pointer: coarse)").matches || !!conn.saveData || /2g|3g/.test(conn.effectiveType || ""); }
 async function layerTick() {
   const sh = view && view.shared; if (!sh || !sh.layered || layerBusy || net.busy) return;
   layerBusy = true;
+  // on phones and slow connections pulses go out and come in half as often and carry fewer new segments
+  const heavy = !net.lite || ++layerTicks % 2 === 0;
   try {
     // 1. my layers: a pulse keeps the lease and tells peers what changed
-    for (const idx of [...sh.own]) {
-      const p = await simCall({ t: "packPulse", idx });
+    for (const idx of heavy ? [...sh.own] : []) {
+      const p = await simCall({ t: "packPulse", idx, tail: net.lite ? 2500 : 8000 });
       const ok = await api("rpc/nl_layer_pulse", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner, p_pulse: p.b64, p_live_step: p.step, p_move: p.move });
       if (!ok) { sh.own.delete(idx); simSend({ t: "own", idx, on: false }); if (!sh.own.size) sh.role = "watcher"; log(view.id, `lost layer ${NL.LAYER_NAMES[idx]} (its lease ran out)`, "echo"); }
     }
@@ -2665,9 +2818,9 @@ async function layerTick() {
     const ls = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&select=idx,holder_handle,lease_until,step,live_step,pulse_at,latest_move`) || [];
     sh.layers = ls;
     const changed = ls.filter(l => !sh.own.has(l.idx) && l.pulse_at && l.pulse_at !== sh.pulseSeen[l.idx]);
-    if (changed.length) {
+    if (changed.length && heavy) {
       const ps = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&idx=in.(${changed.map(l => l.idx).join(",")})&select=idx,pulse,pulse_at`) || [];
-      for (const p of ps) if (p.pulse && !sh.own.has(p.idx)) { await applyLayerPulse(p.idx, p.pulse, 3800); sh.pulseSeen[p.idx] = p.pulse_at; }
+      for (const p of ps) if (p.pulse && !sh.own.has(p.idx)) { await applyLayerPulse(p.idx, p.pulse, net.lite ? 7800 : 3800); sh.pulseSeen[p.idx] = p.pulse_at; }
     }
     // 3. the shared catalog, and whether someone is waiting for a layer
     const f = (await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=collective,wanted_at,step`) || [])[0];
@@ -2843,6 +2996,7 @@ function frame(t) {
     if (view.gl && GLR.ok && !GLR.lost) renderGL();
     dripTick();
     drawHeads();
+    recordFrame();
     if (frameNo % 60 === 0 && view.shared) { if (view.shared.role === "runner" && set.running) view.shared.myTime += 1; sharedUI(); }
 
   }

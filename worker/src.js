@@ -18,6 +18,7 @@ const PAGE_HEADERS = {
     "img-src 'self' data: blob:",
     "connect-src 'self'",
     "worker-src 'self' blob:",
+    "media-src 'self' blob:",
     "frame-ancestors 'none'",
   ].join("; "),
 };
