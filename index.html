@@ -131,6 +131,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .phase b.peak{color:#ffd27f}
 .phase b.down{color:var(--echo)}
 #peaks:empty{display:none}
+.pkbake{position:absolute;top:3px;right:3px;font:600 9px/1 var(--mono);font-style:normal;letter-spacing:.08em;text-transform:uppercase;padding:3px 5px;background:rgba(5,6,10,.8);color:var(--ink);border:1px solid var(--rule);cursor:pointer}
 .moments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
 .moments button{padding:0;border:1px solid var(--rule);background:var(--void);display:block;position:relative;min-width:0}
 .moments img{width:100%;aspect-ratio:1;display:block;object-fit:cover}
@@ -2986,13 +2987,15 @@ async function peakSeal() {
   try {
     await new Promise(r => setTimeout(r, 30));
     // off the page when the browser can; one layer at a time on it when it can't
+    const vdata = peakViewData(c.r);
     let png = null; try { png = await peakBakeOffscreen(c.r, 1024, 140000, 2400); } catch (e) { png = null; bakeWorker = null; }
+    let vpic = null; try { vpic = png ? await peakViewOffscreen(vdata, 3072) : null; } catch (e) { vpic = null; }
     let pic2 = null;
     if (!png) { const B = await bakeBlocksSlow(c.r, 1024, 140000); pic2 = document.createElement("canvas"); pic2.width = pic2.height = 2400; drawBake(pic2, B); }
     const big = png ? await createImageBitmap(png) : pic2;
     const thumb = document.createElement("canvas"); thumb.width = thumb.height = 240; thumb.getContext("2d").drawImage(c.frame || big, 0, 0, 240, 240);
     const small = document.createElement("canvas"); small.width = small.height = 1280; small.getContext("2d").drawImage(big, 0, 0, 1280, 1280);
-    const rec = { id: Date.now(), step: c.step, score: c.score, latest: c.latest, created_at: new Date().toISOString(), thumb: pic(thumb, 0.8), frame: c.frame ? pic(c.frame, 0.9) : "", image: await sealPng(png || pic2, bakeSeal(c.step, null)) };
+    const rec = { id: Date.now(), step: c.step, score: c.score, latest: c.latest, created_at: new Date().toISOString(), thumb: pic(thumb, 0.8), frame: c.frame ? pic(c.frame, 0.9) : "", image: await sealPng(png || pic2, bakeSeal(c.step, null)), view: vpic };
     log(id, `peaked at step ${commas(c.step)} (score ${commas(c.score)}), then went backwards: the peak is baked and kept`, "ok");
     if (view && view.id === id) {
       PK.list.unshift(rec); PK.list = PK.list.slice(0, 12); await idb.set("peaks:" + (sh ? sh.fieldId : id), PK.list); peaksDraw();
@@ -3014,7 +3017,11 @@ function peaksDraw() {
   for (const p of PK.list.slice(0, 8)) {
     const b = document.createElement("button"); b.type = "button"; b.title = `peak at step ${commas(p.step)}`;
     const im = document.createElement("img"); im.src = p.thumb; im.alt = ""; const sp = document.createElement("span"); sp.textContent = `peak ${fmt(p.step)}`;
-    b.append(im, sp); b.addEventListener("click", () => openViewer(URL.createObjectURL(p.image), `peak at step ${commas(p.step)} · score ${commas(p.score)}${p.latest ? " · " + p.latest : ""}`, `hexfield-peak-${view ? view.id : "field"}-${p.step}.png`)); el.appendChild(b);
+    const cap = `peak at step ${commas(p.step)} · score ${commas(p.score)}${p.latest ? " · " + p.latest : ""}`, name = `hexfield-peak-${view ? view.id : "field"}-${p.step}`;
+    b.append(im, sp);
+    b.addEventListener("click", () => p.view ? openViewer(URL.createObjectURL(p.view), `${cap} · the view, 3072 px`, `${name}.webp`) : openViewer(URL.createObjectURL(p.image), `${cap} · the bake`, `${name}.png`));
+    if (p.view) { const bk = document.createElement("i"); bk.textContent = "bake"; bk.className = "pkbake"; bk.addEventListener("click", e => { e.stopPropagation(); openViewer(URL.createObjectURL(p.image), `${cap} · the bake`, `${name}-bake.png`); }); b.appendChild(bk); }
+    el.appendChild(b);
   }
 }
 function peakUI(s) {
@@ -3922,7 +3929,26 @@ function peakBakeOffscreen(r, n, cap, size) {
     const proj = bakeProjection.toString().replace('const c = document.createElement("canvas"); c.width = c.height = n;', "const c = new OffscreenCanvas(n, n);");
     if (!proj.includes("new OffscreenCanvas")) return null;
     const src = `const fmt = ${fmt.toString()};\n${proj}\n${drawBake.toString()}\n${bakeBlocks.toString().replace("L = view.layers[i];", "L = null;").replace("cols = L ? L.colors : NL.colorsFor(view.recipe.members[i])", "cols = m.cols")}
-onmessage = async e => { try { const { r, n, cap, size } = e.data, B = bakeBlocks(r, n, cap), c = new OffscreenCanvas(size, size); drawBake(c, B); postMessage({ png: await c.convertToBlob({ type: "image/png" }) }); } catch (err) { postMessage({ error: String(err && err.message || err) }); } };`;
+// the peak's view: each layer's trails, already projected through the camera, drawn into one canvas
+// light fades the way the view's afterglow fades it (half-life in steps), and exposure is shared by all the layers
+function viewLayer(x, S, cols, now, half, n, base) {
+  const groups = 8, nc = cols.length, paths = Array.from({ length: groups * nc }, () => new Path2D()), lw = Math.max(1, n / 1700);
+  for (let k = 0; k < S.length; k += 8) { const col = S[k + 6] | 0; if (col >= nc) continue; const f = half > 0 ? Math.pow(2, -Math.max(0, now - S[k + 7]) / half) : 1; if (f < 0.03) continue;
+    const gi = Math.min(groups - 1, Math.floor(f * groups)); paths[gi * nc + col].moveTo(S[k] * n, S[k + 1] * n); paths[gi * nc + col].lineTo(S[k + 3] * n, S[k + 4] * n); }
+  for (let gi = 0; gi < groups; gi++) for (let col = 0; col < nc; col++) { x.strokeStyle = "rgba(" + cols[col].rgb.join(",") + "," + Math.min(1, base * (gi + 0.5) / groups) + ")"; x.lineWidth = lw; x.stroke(paths[gi * nc + col]); }
+}
+function viewCover(view, n) { const lw = Math.max(1, n / 1700); let len = 0;
+  for (const L of view) { const S = L.s; for (let k = 0; k < S.length; k += 8) { if ((S[k + 6] | 0) >= L.cols.length) continue; const f = L.half > 0 ? Math.pow(2, -Math.max(0, L.now - S[k + 7]) / L.half) : 1; if (f < 0.03) continue; len += f * (Math.hypot((S[k + 3] - S[k]) * n, (S[k + 4] - S[k + 1]) * n) + 1); } }
+  return len * lw / (n * n * 0.5); }
+onmessage = async e => { try {
+  if (e.data.view) { const { view, size } = e.data, c = new OffscreenCanvas(size, size), x = c.getContext("2d"); x.fillStyle = "#05060a"; x.fillRect(0, 0, size, size); x.globalCompositeOperation = "lighter"; x.lineCap = "round";
+    const base = Math.max(0.05, Math.min(0.95, 3.4 / Math.max(1, viewCover(view, size))));
+    for (const L of view) viewLayer(x, L.s, L.cols, L.now, L.half, size, base);
+    // the glow the live view has: a soft blurred copy laid back over the light
+    if ("filter" in x) { const g = new OffscreenCanvas(size, size), gx = g.getContext("2d"); gx.filter = "blur(" + Math.round(size / 300) + "px)"; gx.drawImage(c, 0, 0); x.globalAlpha = 0.7; x.drawImage(g, 0, 0); x.globalAlpha = 1; }
+    postMessage({ png: await c.convertToBlob({ type: "image/webp", quality: 0.92 }) }); return; }
+  const { r, n, cap, size } = e.data, B = bakeBlocks(r, n, cap), c = new OffscreenCanvas(size, size); drawBake(c, B); postMessage({ png: await c.convertToBlob({ type: "image/png" }) });
+} catch (err) { postMessage({ error: String(err && err.message || err) }); } };`;
     try { bakeWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { return null; }
   }
   return new Promise((res, rej) => {
@@ -3931,6 +3957,24 @@ onmessage = async e => { try { const { r, n, cap, size } = e.data, B = bakeBlock
     const members = r.members.map((m, i) => ({ ...m, cols: (view.layers[i] ? view.layers[i].colors : NL.colorsFor(view.recipe.members[i])).map(c => ({ rgb: c.rgb })) }));
     bakeWorker.postMessage({ r: { ...r, members }, n, cap, size }, members.map(m => m.segs.buffer));
   });
+}
+// the held trails, projected through the camera the view had (straight on, orbited or isometric), as screen positions
+function peakViewData(r) {
+  const mats = view.gl ? cameraMats(1, cam) : null, M = mats && mats.mvp;
+  const P = (x, y, z) => { if (!M) return [x, y, 1]; const wx = x - 0.5, wy = 0.5 - y, wz = -z, cx = M[0] * wx + M[4] * wy + M[8] * wz + M[12], cy = M[1] * wx + M[5] * wy + M[9] * wz + M[13], cw = M[3] * wx + M[7] * wy + M[11] * wz + M[15]; return cw <= 1e-4 ? [0, 0, 0] : [(cx / cw + 1) / 2, (1 - cy / cw) / 2, 1]; };
+  return r.members.map((m, i) => {
+    const s = m.segs, out = new Float32Array(s.length); let b0 = Infinity, now = 0;
+    for (let k = 0; k < s.length; k += 8) {
+      const a = P(s[k], s[k + 1], view.space === "3d" ? s[k + 2] : 0), b = P(s[k + 3], s[k + 4], view.space === "3d" ? s[k + 5] : 0);
+      out[k] = a[0]; out[k + 1] = a[1]; out[k + 3] = b[0]; out[k + 4] = b[1]; out[k + 6] = a[2] && b[2] ? s[k + 6] : 255; out[k + 7] = s[k + 7];
+      if (s[k + 7] < b0) b0 = s[k + 7]; if (s[k + 7] > now) now = s[k + 7];
+    }
+    const L = view.layers[i]; return { s: out, cols: (L ? L.colors : NL.colorsFor(view.recipe.members[i])).map(c => ({ rgb: c.rgb })), now: m.step || now, half: glowHalf() };
+  });
+}
+function peakViewOffscreen(data, size) {
+  if (typeof OffscreenCanvas === "undefined" || !bakeWorker) return null;
+  return new Promise((res, rej) => { bakeWorker.onmessage = e => e.data.error ? rej(new Error(e.data.error)) : res(e.data.png); bakeWorker.onerror = e => rej(new Error(e.message || "view render failed")); bakeWorker.postMessage({ view: data, size }, data.map(d => d.s.buffer)); });
 }
 async function bakeBlocksSlow(r, n, cap) {
   const blocks = [];
@@ -5030,7 +5074,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

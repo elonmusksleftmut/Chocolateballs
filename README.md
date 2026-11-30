@@ -117,6 +117,7 @@ Under any set of rules a field organises, peaks, then goes backwards. When its e
   - A candidate's chance grows with that score. An ingredient never tried gets the average plus a little, so the field keeps exploring.
   - In a test where one colour rule always peaked five times higher, it was chosen 48% of the time, against 14% by chance, while the rest went on being tried.
   - The panel shows the best rule set so far and how high it peaked.
+- **The peak's view at 3072 px:** the held trails are also projected through the camera the view had (straight on, orbited or isometric, the same matrix the WebGL renderer uses), then drawn at 3072 px. The drawing applies the view's afterglow fade, an exposure shared by all layers, and a soft glow, so it looks like the screen at three times the resolution. Both renders run in their own worker on an offscreen canvas. Clicking a peak opens this view; the small "bake" label on its tile opens the Bake.
 - **Where peaks go:** the newest peaks show in the panel, and a click opens one full size. Your browser keeps the newest 12 per field. In a shared field you're running, each peak is also saved as one of the field's moments, so everyone sees it.
 
 ## Hexfield 1 (hexfield.org/1)
