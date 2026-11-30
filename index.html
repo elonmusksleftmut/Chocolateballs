@@ -202,13 +202,6 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .bakebox #bakeRow[hidden]{display:none}
 .bakestat{margin:0;font:12px/1.6 var(--mono);color:var(--dim)}
 .bakestat b{display:block;font-size:28px;line-height:1.1;color:var(--ink);font-weight:700;margin-bottom:6px}
-.worth{margin-top:16px}
-.worth canvas{width:100%;aspect-ratio:560/170;display:block;border:1px solid var(--rule);background:var(--void);cursor:pointer}
-.worth p{margin:8px 0 0;font:12px/1.55 var(--mono);color:var(--dim)}
-.worth p b{display:block;font:700 15px/1.3 var(--mono);color:var(--ink);margin-bottom:2px}
-.worth p b.up{color:var(--ok)}
-.worth p b.peak{color:#ffd27f}
-.worth p b.down{color:var(--echo)}
 .baketech{margin:18px 0 0;font:13px/1.55 var(--mono);color:var(--ink);border-left:2px solid var(--ink);padding-left:12px}
 .skview{position:relative}
 .skview canvas{width:100%;aspect-ratio:1;display:block;background:var(--void);border:1px solid var(--rule);touch-action:none}
@@ -271,8 +264,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="pside">
         <p class="bakestat" id="bakeStat"></p>
         <p class="baketech" id="bakeTech"></p>
-        <div class="worth"><canvas id="worthc" width="560" height="170"></canvas><p id="worthTxt"></p></div>
-        <div class="btns" style="margin-top:14px"><button id="bBakeMem" type="button" aria-pressed="false">Memory</button><button id="bBakePlay" type="button" class="primary">Play history</button><button id="bBakeFilm" type="button">Save film</button><button id="bBakeModel" type="button">Save model</button><button id="bBakeSave" type="button">Save picture</button><button id="bBakeClose" type="button">Close</button></div>
+        <div class="btns" style="margin-top:14px"><button id="bBakePlay" type="button" class="primary">Play history</button><button id="bBakeFilm" type="button">Save film</button><button id="bBakeModel" type="button">Save model</button><button id="bBakeSave" type="button">Save picture</button><button id="bBakeClose" type="button">Close</button></div>
       </div>
     </div>
   </div>
@@ -1223,9 +1215,6 @@ class Field {
     head.mapW = map.w;
     const arrs = [this.recent, this.fpCounts, this.banMask, this.banUntil, map.data, ...tail];
     if (nd) arrs.push(nd.cell, nd.mask, nd.layer, nd.owner);
-    // the depth grid rides at the end, its place named in the header, so older pages simply skip it
-    // (a flat layer has no needles: four empty parts hold their place, so an older page reading needles finds nothing)
-    const dg = depthGrid(this); if (dg) { if (!nd) arrs.push(new Uint16Array(0), new Uint16Array(0), new Uint16Array(0), new Uint8Array(0)); head.dp = arrs.length; head.dw = dg.w; arrs.push(Uint16Array.from(dg.d, v => v < 0 ? 65535 : Math.round(v * 65534))); }
     return await zip(packBin(head, arrs), false);
   }
   async applyPulse(gz) {
@@ -1239,8 +1228,7 @@ class Field {
     const q = u16(parts[5]), c = parts[6], b = u32(parts[7]), n = c.length, segs = new Float32Array(n * 8);
     for (let j = 0; j < n; j++) { for (let k = 0; k < 6; k++) segs[j * 8 + k] = q[j * 6 + k] / 65535; segs[j * 8 + 6] = c[j]; segs[j * 8 + 7] = b[j]; }
     if (this.gcap) for (let j = 0; j < n; j++) this.geoPush(segs[j * 8], segs[j * 8 + 1], segs[j * 8 + 2], segs[j * 8 + 3], segs[j * 8 + 4], segs[j * 8 + 5], segs[j * 8 + 6], segs[j * 8 + 7]);
-    if (parts.length > 8 && parts[8].byteLength) this.rNeedles = { cell: u16(parts[8]), mask: u16(parts[9]), layer: u16(parts[10]), owner: new Uint8Array(parts[11]) };
-    if (head.dp != null && parts[head.dp]) { const q = u16(parts[head.dp]); this.rDepth = { w: head.dw, d: Float32Array.from(q, v => v === 65535 ? -1 : v / 65534) }; }
+    if (parts.length > 8) this.rNeedles = { cell: u16(parts[8]), mask: u16(parts[9]), layer: u16(parts[10]), owner: new Uint8Array(parts[11]) };
     return segs;
   }
 }
@@ -1708,18 +1696,6 @@ function fieldInfo(E) {
     members: E.members.map(m => ({ contour: NL.contour(m.table, 320), insideList: m.insideList || null, GZ: m.GZ || 0, z0: m.z0, Lz: m.Lz, reachable: m.reachable, name: m.table.name, note: m.table.note, pegs: m.table.pegs })),
   };
 }
-// how deep each cell's memory goes, on a coarse grid, as a fraction of the deepest (-1 outside the table). Every
-// heading ever used counts, so this only ever accumulates: early it is mostly noise (few visits per cell); with time
-// the noise averages out and the field's true density emerges, like a progressive render converging
-function depthGrid(m) {
-  if (m.remote) return m.rDepth || null;
-  const n = m.d3 ? G3 : 64, acc = new Float32Array(n * n), cnt = new Uint16Array(n * n);
-  if (m.d3) { for (let z = 0; z < m.GZ; z++) for (let y = 0; y < G3; y++) for (let x = 0; x < G3; x++) { const c = (z * G3 + y) * G3 + x; if (!m.inside[c]) continue; acc[y * n + x] += m.layer[c] + m.used[c] / H; cnt[y * n + x] = 1; } }
-  else { for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) { const c = cy * G + cx; if (!m.inside[c]) continue; const i = (cy >> 1) * n + (cx >> 1); acc[i] += m.layer[c] + m.used[c] / D; cnt[i]++; } if (true) for (let i = 0; i < n * n; i++) if (cnt[i]) acc[i] /= cnt[i]; }
-  let mx = 0; for (let i = 0; i < n * n; i++) if (cnt[i] && acc[i] > mx) mx = acc[i];
-  const d = new Float32Array(n * n); for (let i = 0; i < n * n; i++) d[i] = cnt[i] ? (mx ? acc[i] / mx : 0) : -1;
-  return { w: n, d };
-}
 function memImage(m) {
   if (m.remote) return m.rMap ? { w: m.rMap.w, data: new Uint8ClampedArray(m.rMap.data) } : { w: m.d3 ? G3 : G, data: new Uint8ClampedArray((m.d3 ? G3 * G3 : G * G) * 4) };
   const cols = m.colors;
@@ -1890,7 +1866,7 @@ self.onmessage = async e => {
           s = out;
         }
         if (!f.d3) { const NH = f.NH, top = f.maxLayer + 1; for (let k = 0; k < s.length; k += 8) for (const o of [0, 3]) { const c = clampI(Math.floor(s[k + o + 1] * G), G) * G + clampI(Math.floor(s[k + o] * G), G); s[k + o + 2] = (f.layer[c] + f.used[c] / NH) / top; } }
-        return { segs: s, d3: f.d3, z0: f.z0, Lz: f.Lz, step: f.step, parts: f.parts.length || f.r.count, maxLayer: f.maxLayer, layerOpens: f.layerOpens, name: f.name, depth: depthGrid(f) };
+        return { segs: s, d3: f.d3, z0: f.z0, Lz: f.Lz, step: f.step, parts: f.parts.length || f.r.count, maxLayer: f.maxLayer, layerOpens: f.layerOpens, name: f.name };
       });
       post({ t: "baked", req: m.req, members, step: E.dstep(), latest: E.latest(), time: E.time }, members.map(o => o.segs.buffer));
     }
@@ -3816,33 +3792,6 @@ async function bakeHistory() {
     for (const l of ls) if (l.geometry && !sh.own.has(l.idx) && view && view.shared === sh) { const geo = fromB64(l.geometry).buffer; await simCall({ t: "bakeHist", idx: l.idx, geo }, [geo]); }
   } catch (e) { BK.hist[key] = Date.now() - 240000; }
 }
-// which planes the window shows: the trails, or the memory
-BK.memView = false;
-const viewBlocks = blocks => !BK.memView ? blocks : blocks.map(b => b.mem ? { ...b, up: b.mem.up, left: b.mem.left, right: b.mem.right } : b);
-// the memory, baked: how deep every cell's memory goes, the field's whole history rather than its latest light.
-// The top is the depth map in the layer's colours (dark, through its colour, to white where it is deepest); each
-// side stacks the cells along that side by depth, deepest at the top, so the strata of effort show
-function memPlanes(depth, cols, n) {
-  if (!depth || !depth.w) return null;
-  const w = depth.w, d = depth.d, rgb = new Uint8ClampedArray(w * w * 4), col = cols && cols.length ? cols : [{ rgb: [200, 200, 220] }];
-  for (let i = 0; i < w * w; i++) {
-    const o = i * 4, v = d[i]; rgb[o + 3] = 255;
-    if (v < 0) { rgb[o] = 5; rgb[o + 1] = 6; rgb[o + 2] = 10; continue; }
-    const t = Math.sqrt(Math.max(0, v)), [mr, mg, mb] = col[Math.min(col.length - 1, Math.floor(t * col.length * 0.999))].rgb;
-    if (t < 0.65) { const u = t / 0.65; rgb[o] = 14 + (mr - 14) * u; rgb[o + 1] = 16 + (mg - 16) * u; rgb[o + 2] = 26 + (mb - 26) * u; }
-    else { const u = (t - 0.65) / 0.35; rgb[o] = mr + (245 - mr) * u; rgb[o + 1] = mg + (241 - mg) * u; rgb[o + 2] = mb + (230 - mb) * u; }
-  }
-  const toCanvas = (data, smooth) => { const c = document.createElement("canvas"); c.width = c.height = w; const x = c.getContext("2d"), im = x.createImageData(w, w); im.data.set(data); x.putImageData(im, 0, 0);
-    const o = document.createElement("canvas"); o.width = o.height = n; const ox = o.getContext("2d"); ox.imageSmoothingEnabled = smooth; ox.drawImage(c, 0, 0, n, n); return o; };
-  const side = alongY => { const out = new Uint8ClampedArray(w * w * 4);
-    for (let a2 = 0; a2 < w; a2++) { const line = []; for (let b2 = 0; b2 < w; b2++) { const i = alongY ? b2 * w + a2 : a2 * w + b2; line.push([d[i], i]); } line.sort((p, q) => q[0] - p[0]);
-      for (let r = 0; r < w; r++) { const i = line[r][1], o = (r * w + a2) * 4; out[o] = rgb[i * 4]; out[o + 1] = rgb[i * 4 + 1]; out[o + 2] = rgb[i * 4 + 2]; out[o + 3] = 255; } }
-    return toCanvas(out, true); };
-  return { up: toCanvas(rgb, true), left: side(true), right: side(false), depth };
-}
-// a depth grid as text for a kept bake (one byte per cell, 255 outside the table) and back
-const depthPack = dp => { let s2 = ""; for (const v of dp.d) s2 += String.fromCharCode(v < 0 ? 255 : Math.round(v * 254)); return dp.w + ":" + btoa(s2); };
-const depthUnpack = str => { const [w, b] = str.split(":"), raw = atob(b), d = new Float32Array(raw.length); for (let i = 0; i < raw.length; i++) { const c = raw.charCodeAt(i); d[i] = c === 255 ? -1 : c / 254; } return { w: +w, d }; };
 async function buildBake(n, cap) {
   await bakeHistory();
   const r = await simCall({ t: "bake" });
@@ -3853,7 +3802,7 @@ async function buildBake(n, cap) {
     if (m.d3) { const z0 = m.z0, Lz = m.Lz || 1; for (let k = 0; k < s.length; k += 8) for (const o of [2, 5]) s[k + o] = Math.max(0, Math.min(1, (s[k + o] - z0) / Lz)); zMax = 1; }
     // very large fields are thinned evenly so a bake stays quick
     const seg = { s, minB: isFinite(minB) ? minB : 0, zMax: zMax || 1, stride: Math.max(1, Math.ceil(s.length / 8 / cap)) }, cols = L ? L.colors : NL.colorsFor(view.recipe.members[i]);
-    return { m, name: m.name, up: bakeProjection(seg, cols, 0, 1, false, maxB, n), left: bakeProjection(seg, cols, 0, 2, true, maxB, n), right: bakeProjection(seg, cols, 1, 2, true, maxB, n), h: m.d3 ? Math.max(0.35, Math.min(1.2, m.Lz * 1.4)) : 0.55, n: s.length / 8, cols, mem: memPlanes(m.depth, cols, n) };
+    return { m, name: m.name, up: bakeProjection(seg, cols, 0, 1, false, maxB, n), left: bakeProjection(seg, cols, 0, 2, true, maxB, n), right: bakeProjection(seg, cols, 1, 2, true, maxB, n), h: m.d3 ? Math.max(0.35, Math.min(1.2, m.Lz * 1.4)) : 0.55, n: s.length / 8 };
   });
   return { r, blocks };
 }
@@ -3861,11 +3810,10 @@ async function bakeNow() {
   if (BK.busy || !view) return; BK.busy = true;
   try {
     const B = await buildBake(512, 70000), r = B.r;
-    BK.last = B; B.detail = bakeDetail(B.blocks); if (BK.pick < 0) drawBake($("bakec"), { blocks: viewBlocks(B.blocks) });
+    BK.last = B; if (BK.pick < 0) drawBake($("bakec"), B);
     const parts = r.members.reduce((a, m) => a + m.step * m.parts, 0), layers = r.members.reduce((a, m) => a + m.layerOpens, 0);
     BK.stat = `<b>${commas(r.step)}</b>steps · ${fmt(parts)} particle moves · ${fmt(layers)} memory layers opened · ${r.members.map(m => `${m.name} ${fmt(m.step)}`).join(" · ")}${view.shared ? ` · ${view.shared.main ? "the Comp" : view.shared.name}` : ""}`;
     if (BK.pick < 0) setHTML($("bakeStat"), BK.stat);
-    drawWorth();
     if (BK.pick < 0) setText($("bakeTech"), `${r.latest.text || "nothing yet"} (step ${commas(r.latest.step)}${r.latest.who ? ", " + r.latest.who : ""})`);
     keepBake(B);
   } catch (e) {} finally { BK.busy = false; }
@@ -3878,7 +3826,7 @@ async function keepBake(B) {
   const sh = view.shared, step = B.r.step;
   if (sh ? !(net.online && bakeRunning(sh)) : !set.running) return;
   let faces = null;
-  for (const q of [0.72, 0.5, 0.32]) { faces = B.blocks.slice(0, 8).map(b => ({ n: b.name, s: b.m.step, h: +b.h.toFixed(3), u: shrinkFace(b.up, q), l: shrinkFace(b.left, q), r: shrinkFace(b.right, q), ...(b.mem ? { dq: depthPack(b.mem.depth) } : {}) })); if (JSON.stringify(faces).length < 280000) break; faces = null; }
+  for (const q of [0.72, 0.5, 0.32]) { faces = B.blocks.slice(0, 8).map(b => ({ n: b.name, s: b.m.step, h: +b.h.toFixed(3), u: shrinkFace(b.up, q), l: shrinkFace(b.left, q), r: shrinkFace(b.right, q) })); if (JSON.stringify(faces).length < 280000) break; faces = null; }
   if (!faces) return;
   BK.kept = Date.now();
   const latest = (B.r.latest.text || "").slice(0, 200);
@@ -3899,7 +3847,7 @@ async function bakeComposite(rec) {
   const ims = await Promise.all(F.map(f => Promise.all([faceImg(f.u), faceImg(f.l), faceImg(f.r)])));
   ims.forEach(([a, b, c], i) => { if (a) ux.drawImage(a, (i % cols) * 96, Math.floor(i / cols) * 96); if (b) lx.drawImage(b, i * 96, 0); if (c) rx.drawImage(c, i * 96, 0); });
   // each layer's own three planes too, so a kept bake can be shown full size later
-  const blank = mk(96, 96)[0], layers = F.map((f, i) => ({ name: f.n, m: { step: Number(f.s) || 0 }, h: Number(f.h) || 0.55, up: ims[i][0] || blank, left: ims[i][1] || blank, right: ims[i][2] || blank, mem: f.dq ? memPlanes(depthUnpack(f.dq), view && view.layers[i] ? view.layers[i].colors : null, 192) : null }));
+  const blank = mk(96, 96)[0], layers = F.map((f, i) => ({ name: f.n, m: { step: Number(f.s) || 0 }, h: Number(f.h) || 0.55, up: ims[i][0] || blank, left: ims[i][1] || blank, right: ims[i][2] || blank }));
   return { rec, up: u, left: l, right: r, step: Number(rec.step) || 0, layers };
 }
 async function loadBakeRow() {
@@ -3914,8 +3862,7 @@ async function loadBakeRow() {
   } catch (e) { recs = []; }
   if (field !== (view && (view.shared ? view.shared.fieldId : bakeKey()))) return;
   BK.row = await Promise.all(recs.map(bakeComposite)); BK.pick = -1;
-  for (const k of BK.row) k.detail = bakeDetail(k.layers);
-  drawBakeRow(); drawWorth();
+  drawBakeRow();
 }
 // the row: oldest at the back, newest in front; each block as tall as the field had grown when it was kept
 function drawBakeRow() {
@@ -3931,8 +3878,7 @@ function drawBakeRow() {
     { const [e, f] = P(0, sz, h); face(b.left, 1 / R, 1 / (2 * R), 0, HZb, e, f, sz, h); }
     { const [e, f] = P(sz, sz, h); face(b.right, 1 / R, -1 / (2 * R), 0, HZb, e, f, sz, h); x.save(); x.setTransform(1 / R, -1 / (2 * R), 0, HZb, e, f); x.fillStyle = "rgba(0,0,0,.2)"; x.fillRect(0, 0, sz, h); x.restore(); }
     { const [e, f] = P(0, 0, h); face(b.up, 1 / R, 1 / (2 * R), -1 / R, 1 / (2 * R), e, f, sz, sz); }
-    const isPeak = BK.worth && BK.worth.peakKept === i;
-    x.strokeStyle = i === BK.pick ? "rgba(255,255,255,.95)" : isPeak ? "rgba(255,210,127,.95)" : "rgba(230,235,255,.3)"; x.lineWidth = i === BK.pick || isPeak ? 2 : 1; x.beginPath();
+    x.strokeStyle = i === BK.pick ? "rgba(255,255,255,.95)" : "rgba(230,235,255,.3)"; x.lineWidth = i === BK.pick ? 2 : 1; x.beginPath();
     const pts = [[0, 0, h], [sz, 0, h], [sz, sz, h], [0, sz, h]].map(p => P(...p)); x.moveTo(...pts[0]); for (const p of pts.slice(1)) x.lineTo(...p); x.closePath();
     x.moveTo(...P(0, sz, h)); x.lineTo(...P(0, sz, 0)); x.lineTo(...P(sz, sz, 0)); x.lineTo(...P(sz, 0, 0)); x.lineTo(...P(sz, 0, h)); x.moveTo(...P(sz, sz, 0)); x.lineTo(...P(sz, sz, h)); x.stroke();
     const [x0] = P(0, sz, 0), [x1] = P(sz, 0, 0), [, y0] = P(0, 0, h), [, y1] = P(sz, sz, 0); BK.hits.push([x0, y0, x1, y1]);
@@ -3976,85 +3922,12 @@ async function verifyChain(fieldId, onProgress) {
   }
   return { ok: true, links: n, head: n ? hex(prev) : "", first, last, steps };
 }
-// ----- worth: is the latest frame worth the effort? Detail is measured the same way on every bake, live or kept:
-// each plane at 96 px, its edges counted at two coarse scales (form and texture; pixel noise averages away there),
-// marked down where light has blown out to white, and scaled down where the plane is mostly empty.
-const DETAIL_REF = 0.05, NOISE_REF = 1.2;
-function planeDetail(img) {
-  const n = 96, c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d", { willReadFrequently: true });
-  x.fillStyle = "#05060a"; x.fillRect(0, 0, n, n); x.drawImage(img, 0, 0, n, n);
-  const d = x.getImageData(0, 0, n, n).data, L = new Float32Array(n * n);
-  let white = 0, lit = 0;
-  for (let i = 0; i < n * n; i++) { const v = (0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]) / 255; L[i] = v; if (v > 0.93) white++; if (v > 0.06) lit++; }
-  const down = (A, m) => { const h = m >> 1, B = new Float32Array(h * h); for (let y = 0; y < h; y++) for (let q = 0; q < h; q++) { const i = 2 * y * m + 2 * q; B[y * h + q] = (A[i] + A[i + 1] + A[i + m] + A[i + m + 1]) / 4; } return B; };
-  const grad = (A, m) => { let s = 0; for (let y = 0; y < m - 1; y++) for (let q = 0; q < m - 1; q++) { const i = y * m + q; s += Math.abs(A[i + 1] - A[i]) + Math.abs(A[i + m] - A[i]); } return s / ((m - 1) * (m - 1)); };
-  const L2 = down(L, n), L4 = down(L2, n / 2);
-  return { form: 0.45 * grad(L2, n / 2) + 0.55 * grad(L4, n / 4), white: white / (n * n), lit: lit / (n * n) };
-}
-// how converged a depth map is: the noise left in it (what a 3x3 blur would remove) against its structure (how far
-// it varies from its mean). Noise falls as the square root of the time spent; the structure stays.
-function depthNoise(dp) {
-  const w = dp.w, d = dp.d; let res = 0, n = 0, sum = 0;
-  const ins = []; for (let y = 1; y < w - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (d[i] < 0) continue; let s2 = 0, k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = d[i + dy * w + dx]; if (v >= 0) { s2 += v; k++; } } ins.push([d[i], s2 / k]); sum += d[i]; n++; }
-  if (n < 16) return null;
-  const mean = sum / n; let str = 0; for (const [v, bl] of ins) { res += (v - bl) ** 2; str += (bl - mean) ** 2; }
-  return Math.sqrt(res / n) / Math.max(1e-6, Math.sqrt(str / n));
-}
-function bakeDetail(blocks) {
-  if (!blocks || !blocks.length || blocks.some(b => !b.mem || !b.mem.depth)) return null;
-  let sum = 0, k = 0; for (const b of blocks) { const z = depthNoise(b.mem.depth); if (z == null) continue; sum += Math.max(0, Math.min(100, 100 * (1 - z / NOISE_REF))); k++; }
-  return k ? Math.round(10 * sum / k) / 10 : null;
-}
-// the verdict: detail against doublings of effort (steps), fitted over the latest bakes
-function worthOf() {
-  const pts = BK.row.map((k, i) => ({ step: k.step, d: k.detail, kept: i, at: k.rec.created_at }));
-  if (BK.last && BK.last.detail != null) pts.push({ step: BK.last.r.step, d: BK.last.detail, kept: -1 });
-  const ok = pts.filter(p => p.step > 0 && p.d != null).sort((a, b) => a.step - b.step);
-  if (!ok.length) return null;
-  let peak = ok[0]; for (const p of ok) if (p.d >= peak.d) peak = p;
-  const now = ok[ok.length - 1], recent = ok.slice(-6);
-  let slope = 0;
-  if (recent.length >= 3) {
-    const xs = recent.map(p => Math.log2(p.step)), ys = recent.map(p => p.d), mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
-    let sxx = 0, sxy = 0; xs.forEach((x2, i) => { sxx += (x2 - mx) ** 2; sxy += (x2 - mx) * (ys[i] - my); }); slope = sxx > 1e-9 ? sxy / sxx : 0;
-  }
-  let verdict, cls;
-  if (recent.length < 3) { verdict = "measuring"; cls = ""; }
-  else if (now.d < peak.d - 6 && peak !== now) { verdict = "losing detail"; cls = "down"; }
-  else if (slope > 2.5) { verdict = "still gaining"; cls = "up"; }
-  else if (slope < -2.5) { verdict = "losing detail"; cls = "down"; }
-  else { verdict = "levelling off: take it now"; cls = "peak"; }
-  return { pts: ok, peak, now, slope, verdict, cls, peakKept: peak.kept >= 0 ? peak.kept : -1, n: recent.length };
-}
-function drawWorth() {
-  const cv = $("worthc"); if (!cv) return;
-  const W = BK.worth = worthOf(), x = cv.getContext("2d"), w = cv.width, h = cv.height;
-  x.fillStyle = "#05060a"; x.fillRect(0, 0, w, h);
-  if (!W) { setText($("worthTxt"), ""); return; }
-  const pad = 18, lx = W.pts.map(p => Math.log2(Math.max(1, p.step))), x0 = Math.min(...lx), x1 = Math.max(...lx, x0 + 1), X = v => pad + (v - x0) / (x1 - x0) * (w - pad * 2), Y = d => h - pad - d / 100 * (h - pad * 2);
-  x.strokeStyle = "rgba(125,131,153,.25)"; x.lineWidth = 1; for (const d of [25, 50, 75]) { x.beginPath(); x.moveTo(pad, Y(d)); x.lineTo(w - pad, Y(d)); x.stroke(); }
-  x.strokeStyle = "rgba(227,229,239,.7)"; x.lineWidth = 2; x.beginPath(); W.pts.forEach((p, i) => { const px = X(Math.log2(Math.max(1, p.step))), py = Y(p.d); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke();
-  BK.worthHits = [];
-  for (const p of W.pts) {
-    const px = X(Math.log2(Math.max(1, p.step))), py = Y(p.d), pk = p === W.peak, live = p.kept < 0;
-    x.fillStyle = pk ? "#ffd27f" : live ? "#f5f1e6" : "rgba(227,229,239,.55)"; x.beginPath(); x.arc(px, py, pk || live ? 6 : 3.5, 0, Math.PI * 2); x.fill();
-    BK.worthHits.push([px, p.kept]);
-  }
-  const fmtS = n => fmt(n);
-  setHTML($("worthTxt"), `<b class="${W.cls}">${W.verdict}</b>detail ${W.now.d.toFixed(0)} at step ${fmtS(W.now.step)} · peak ${W.peak.d.toFixed(0)} at step ${fmtS(W.peak.step)}${W.n >= 3 ? ` · ${W.slope >= 0 ? "+" : ""}${W.slope.toFixed(1)} per doubling of steps` : ""}`);
-}
-$("worthc").addEventListener("click", e => {
-  if (!BK.worthHits || !BK.worthHits.length) return;
-  const cv = $("worthc"), rc = cv.getBoundingClientRect(), px = (e.clientX - rc.left) * cv.width / rc.width;
-  let best = null; for (const [hx, k] of BK.worthHits) if (!best || Math.abs(hx - px) < Math.abs(best[0] - px)) best = [hx, k];
-  stopHistory(); showKept(best[1]);
-});
 // a kept bake, full size in the main view (or, with -1, back to the live bake)
 function showKept(i) {
   BK.pick = i; drawBakeRow();
-  if (i < 0 || !BK.row[i]) { BK.pick = -1; drawBakeRow(); if (BK.stat) setHTML($("bakeStat"), BK.stat); if (BK.last) { drawBake($("bakec"), { blocks: viewBlocks(BK.last.blocks) }); setText($("bakeTech"), `${BK.last.r.latest.text || "nothing yet"} (step ${commas(BK.last.r.latest.step)}${BK.last.r.latest.who ? ", " + BK.last.r.latest.who : ""})`); } return; }
+  if (i < 0 || !BK.row[i]) { BK.pick = -1; drawBakeRow(); if (BK.stat) setHTML($("bakeStat"), BK.stat); if (BK.last) { drawBake($("bakec"), BK.last); setText($("bakeTech"), `${BK.last.r.latest.text || "nothing yet"} (step ${commas(BK.last.r.latest.step)}${BK.last.r.latest.who ? ", " + BK.last.r.latest.who : ""})`); } return; }
   const k = BK.row[i], b = k.rec, when = new Date(b.created_at);
-  if (k.layers && k.layers.length) drawBake($("bakec"), { blocks: viewBlocks(k.layers) });
+  if (k.layers && k.layers.length) drawBake($("bakec"), { blocks: k.layers });
   setHTML($("bakeStat"), `<b>${commas(k.step)}</b>steps · kept bake ${i + 1} of ${BK.row.length} · ${k.layers.map(l => `${l.name} ${fmt(l.m.step)}`).join(" · ")}`);
   setText($("bakeTech"), `${b.latest || "nothing yet"} (step ${commas(Number(b.step))}, ${when.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})`);
 }
@@ -4067,7 +3940,6 @@ function playHistory() {
   BK.play = setInterval(() => { i++; if (i >= BK.row.length) { stopHistory(); showKept(-1); return; } showKept(i); }, 650);
 }
 $("bBakePlay").addEventListener("click", playHistory);
-$("bBakeMem").addEventListener("click", () => { BK.memView = !BK.memView; $("bBakeMem").setAttribute("aria-pressed", String(BK.memView)); showKept(BK.pick); });
 // the same play-through as a film: each kept bake held for half a second, the live bake last
 async function bakeFilm() {
   if (!BK.row.length || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return null;
@@ -4076,8 +3948,8 @@ async function bakeFilm() {
   const types = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"], mime = types.find(t => MediaRecorder.isTypeSupported(t)) || "";
   const stream = c.captureStream(30), mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 10000000 } : undefined), chunks = [];
   mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  const frames = BK.row.map(k => ({ blocks: viewBlocks(k.layers), cap: `step ${commas(k.step)} · ${new Date(k.rec.created_at).toLocaleDateString([], { month: "short", day: "numeric" })}` }));
-  if (BK.last) frames.push({ blocks: viewBlocks(BK.last.blocks), cap: `step ${commas(BK.last.r.step)} · now` });
+  const frames = BK.row.map(k => ({ blocks: k.layers, cap: `step ${commas(k.step)} · ${new Date(k.rec.created_at).toLocaleDateString([], { month: "short", day: "numeric" })}` }));
+  if (BK.last) frames.push({ blocks: BK.last.blocks, cap: `step ${commas(BK.last.r.step)} · now` });
   const show = f => { drawBake(src, { blocks: f.blocks }); x.drawImage(src, 0, 0); x.fillStyle = "rgba(227,229,239,.9)"; x.font = '600 34px "JetBrains Mono", monospace'; x.textAlign = "left"; x.fillText(f.cap, 48, 72); };
   show(frames[0]); mr.start(500);
   for (const f of frames) { show(f); await new Promise(r => setTimeout(r, 500)); }
@@ -4137,7 +4009,7 @@ function bakeModel(B) {
     buffers: [{ byteLength: len, uri: "data:application/octet-stream;base64," + btoa(bin) }], bufferViews, accessors };
 }
 $("bBakeModel").addEventListener("click", () => {
-  const kp = BK.pick >= 0 && BK.row[BK.pick], k = kp ? { blocks: viewBlocks(kp.layers), step: kp.step } : BK.last && { blocks: viewBlocks(BK.last.blocks), step: BK.last.r.step };
+  const kp = BK.pick >= 0 && BK.row[BK.pick], k = kp ? { blocks: kp.layers, step: kp.step } : BK.last && { blocks: BK.last.blocks, step: BK.last.r.step };
   if (!k || !view) return;
   k.seal = bakeSeal(k.step, kp ? kp.rec : null);
   const url = URL.createObjectURL(new Blob([JSON.stringify(bakeModel(k))], { type: "model/gltf+json" })), a = document.createElement("a");
@@ -4194,7 +4066,7 @@ async function sealPng(canvas, seal) {
   return new Blob([out], { type: "image/png" });
 }
 $("bBakeSave").addEventListener("click", async () => {
-  const kp = BK.pick >= 0 && BK.row[BK.pick], B = kp ? { blocks: viewBlocks(kp.layers) } : BK.last && { blocks: viewBlocks(BK.last.blocks) }; if (!B || !view) return;
+  const kp = BK.pick >= 0 && BK.row[BK.pick], B = kp ? { blocks: kp.layers } : BK.last; if (!B || !view) return;
   const step = kp ? kp.step : BK.last.r.step, seal = bakeSeal(step, kp ? kp.rec : null);
   const c = document.createElement("canvas"); c.width = c.height = 2400; drawBake(c, B);
   const blob = await sealPng(c, seal), id = view.id;
@@ -5010,7 +4882,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, detailRaw: () => ({ live: BK.last && BK.last.blocks.map(b => b.mem && b.mem.depth && depthNoise(b.mem.depth)), kept: BK.row.map(k => k.layers.map(b => b.mem && b.mem.depth && depthNoise(b.mem.depth))) }), memView: v => { BK.memView = v; showKept(BK.pick); return v; }, worth: () => { const W = worthOf(); return W && { verdict: W.verdict, now: W.now.d, peak: W.peak.d, peakStep: W.peak.step, slope: +W.slope.toFixed(2), pts: W.pts.map(p => [p.step, p.d]) }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
