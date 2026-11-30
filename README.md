@@ -237,6 +237,16 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - **Transitions:** before a rise, the last bar builds with a gathering roll, a noise sweep and the filter opening. Before a fall, a short fill steps down.
   - **New sections:** when a memory layer opens anywhere in the field, the chord loop turns on the next eight-bar line.
   - In Grid mode the sections still shape the filter and pads, without drums.
+- **Play along:**
+  - **Keys:** `1`–`0`, `-` and `=` play the twelve notes; hold Shift for the octave up.
+  - **Taps:** tap or click the table to play the note under it. Left is low and right is high, and the upper, middle and lower thirds of the table are three octaves.
+  - **Rules:** your notes land on the next sixteenth of the shared clock, keep to the chord on strong beats, and follow the same no-repeat rule as the field. A repeat turns to a neighbouring note (an amber ring) or is refused as a muted ghost note (a red ring). Played notes ring white.
+  - **Energy:** every note you play adds a little energy, so playing a lot can push the song into a drop.
+  - **Turning on sound:** a tap or key turns sound on if it's off. While sound is on, a double-click no longer resets the camera.
+- **Loop:** "Loop" captures exactly eight bars of the song from the next eight-bar line and offers it as a WAV.
+  - The capture runs on the audio thread, counted in samples on the audio clock. It corrects for the compressor's 6 ms lookahead, so bar 1 starts on the first sample.
+  - The 2.5 s still ringing after the last bar is folded back over the start, so the loop repeats without a seam.
+  - If the audio thread ever misses a block, it's patched from the block before it.
 - **Recording:** with sound on, recordings include it.
 - **Off by default.** Once you turn it on, it comes back on with your first click or key on later visits.
 
