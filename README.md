@@ -60,9 +60,9 @@ Press `T` for the structure overlay. Ticks show ray, arc and bundle directions, 
 
 ## Recipes
 
-Each field gets a space (depth or flat), a table (circle, Bunimovich stadium, Sinai, mushroom, polygons, ellipse or peanut, plus random pegs), one of 12 palettes (each spreads **12 distinct hues**, at least 12° apart), one of 12 overlap blends and one of 5 colour rules. That makes 10,080 recipes, and new fields pick whichever combination overlaps least with the archive.
+Each field gets a space (depth or flat), a table (circle, Bunimovich stadium, Sinai, mushroom, polygons, ellipse or peanut, plus random pegs), one of 12 palettes (each spreads **12 distinct hues**, at least 12° apart), one of 12 overlap blends and one of 7 colour rules. That makes 9,408 layer recipes, and new fields pick whichever combination overlaps least with the archive.
 
-Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each colour only avoids its own light), *Pairs* (a path can carry two colours at most, never one twice), *Dye* (a blocked particle may take the colour that blocked it), *Swap* (colliding particles trade colours).
+Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each colour only avoids its own light), *Pairs* (a path can carry two colours at most, never one twice), *Dye* (a blocked particle may take the colour that blocked it), *Swap* (colliding particles trade colours), *Weave* and *Braid* (see Colour combinations).
 
 The "latest move" line shows the most recent thing the field did that was new to it: a refused heading and the turn it forced, a cell opening a new layer, a dye or a swap.
 
@@ -97,7 +97,7 @@ In the Comp, each person runs one layer, all at the same time.
 
 ## Moments and links
 
-- **Moments:** the Comp saves a picture by itself when an emergent structure appears, or when the collaboration score passes its best by at least 15% (and at least 8 points). Whoever is running a layer captures it from the live view (up to 1280 px). The server accepts one a minute per field, keeps the newest 240, and accepts them only from someone holding a live lease.
+- **Moments:** the Comp saves a picture by itself when an emergent structure appears, when the collaboration score passes its best by at least 15% (and at least 8 points), or when a look is kept. Whoever is running a layer captures it from the live view (up to 1280 px). The server accepts one a minute per field for each kind, keeps the newest 240, and accepts them only from someone holding a live lease.
 - **Gallery:** the newest 48 show under "Moments" in the Comp panel. Click one to open it full size.
 - **Links:** an open moment has a "Copy link" button for `hexfield.org/#m=<id>`. A timeline frame's link is `#t=<step>`, which opens the timeline at the frame nearest that step.
 
@@ -117,6 +117,41 @@ In the Comp, each person runs one layer, all at the same time.
 ## Particles
 
 Particles are small lit spheres: a diffuse body lit from the upper left, a tight highlight, a coloured rim and a soft halo. They're smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
+
+## Colour combinations
+
+The no-repeat rules also cover colour combinations, not just headings and shapes.
+
+- **Pair memory:** each of the 32×32 screen regions records which of the 66 colour pairs have crossed in it. Once all 66 have, the region opens again, the same way a cell opens a new layer. Each layer card shows the share of pairs crossed.
+- **Weave** (colour rule): two colours cross in a region only once. A particle about to repeat a pair there takes a colour that makes only new pairs.
+- **Braid** (colour rule): colours form three groups of four neighbouring hues, and colours in the same group never share a path. The groups rotate every 24,000 steps.
+- **Colour chords** (a structure kind, all rules): connected regions where the same two or three colours dominate. They're catalogued like other structures, rarest first. A repeated or stale chord is banned, and particles carrying a banned colour in those regions switch to the colour the region has seen least.
+
+## Looks
+
+The rendered picture is read every 1.5 seconds and scored against six material looks: wrinkled skin, water reflections, flames, wood grain, fur and marble. Each score is the best 2×2 block of a 4×4 grid, from a few measurements:
+
+- creases versus bright lines
+- contrast
+- direction agreement and spread
+- fine versus mid-scale detail
+- warm, blue and skin-tone colour shares
+- very bright cores
+
+Each look was tuned on synthetic references (crease networks, caustics, flame tongues, wood rings, fur strands, marble veins) so it fires on its own reference and stays low on the others, including ordinary tangled trails.
+
+- **Keeping a look:** when a look peaks above 50% and starts to fade, a sharp 512 px square around where it peaked is saved as a swatch (each look rests 30 s afterwards). Swatches are kept in the browser (the latest 60). In the Comp they're also shared as moments, with the recipe that made them.
+- **Aim:** choose a look and the field hill-climbs toward it. Every 30 seconds it compares the average look score with the best rule set so far. If the score is worse it goes back to that set, then tries one change on one of your layers: hue shift, palette, blend or colour rule. Normal evolution pauses while aiming.
+
+## Props
+
+Click a swatch (or a look in the Comp's moments) to wrap it onto a game prop: sphere, crate, barrel, rock or ring.
+
+- The swatch is mirrored 2×2 so it repeats without seams. It's applied with triplanar mapping, so no UVs are needed.
+- The swatch's brightness becomes relief, so creases turn into real wrinkles under the light.
+- Material presets: skin (soft wrap light), water (glossy reflections), flame (glowing), wood, fur, marble and plain. Relief and tiling are adjustable; drag to turn the prop.
+- **More like this** starts a field from the recipe that made the look (same tables, palettes, blends and rules, new seeds). From the Comp it takes you to a solo field.
+- **Save picture** renders the prop as a PNG.
 
 ## Evolving rules
 
