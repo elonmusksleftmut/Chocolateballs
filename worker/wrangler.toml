@@ -8,3 +8,12 @@ routes = [{ pattern = "hexfield.org", custom_domain = true }]
 
 [vars]
 SUPABASE_URL = "https://lzcrnrpiourhdhfcuhbm.supabase.co"
+
+# Hexfield 1: each arena is a Durable Object
+[[durable_objects.bindings]]
+name = "ARENA"
+class_name = "Arena"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Arena"]

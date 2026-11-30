@@ -1,0 +1,303 @@
+<title>Hexfield 1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap">
+<style>
+:root{--void:#05060a;--ink:#e3e5ef;--dim:#7d8399;--rule:#1b1f2d;--hot:#ff4d6d;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+html,body{margin:0;height:100%;background:var(--void);color:var(--ink);font:13px/1.4 var(--mono);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+.hud{position:fixed;pointer-events:none;text-transform:uppercase;letter-spacing:.12em;font-size:11px;color:var(--dim)}
+.hud b{color:var(--ink);font-size:20px;letter-spacing:0;display:block;font-weight:700}
+#hl{left:max(16px,env(safe-area-inset-left));top:14px;display:flex;gap:22px}
+#hc{left:50%;top:14px;transform:translateX(-50%);text-align:center}
+#hc b{font-size:15px;letter-spacing:.08em}
+#feed{right:max(16px,env(safe-area-inset-right));top:178px;text-align:right;text-transform:none;letter-spacing:0;font-size:12px;line-height:1.6;max-width:46vw}
+#feed span{display:block;color:var(--ink);opacity:.85}
+#mini{position:fixed;right:max(16px,env(safe-area-inset-right));top:14px;width:150px;height:150px;border:1px solid var(--rule);background:rgba(5,6,10,.6);pointer-events:none}
+#banner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font:700 clamp(22px,5vw,44px)/1.1 var(--mono);text-align:center;pointer-events:none;text-shadow:0 0 24px rgba(255,255,255,.35)}
+#banner small{display:block;font-size:13px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;margin-top:10px;font-weight:400}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,6,10,.72);padding:16px}
+#start[hidden]{display:none}
+.card{width:min(380px,100%);border:1px solid var(--rule);background:var(--void);padding:26px 24px}
+.card h1{margin:0 0 18px;font-size:22px;letter-spacing:.06em}
+.card label{display:block;color:var(--dim);text-transform:uppercase;letter-spacing:.12em;font-size:11px;margin-bottom:6px}
+.card input{width:100%;box-sizing:border-box;background:#0b0d14;border:1px solid var(--rule);color:var(--ink);font:14px var(--mono);padding:10px 12px;outline:none}
+.card input:focus{border-color:#3a4160}
+.card button{margin-top:16px;width:100%;padding:12px;background:var(--ink);color:var(--void);border:0;font:700 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.card button.alt{background:transparent;color:var(--ink);border:1px solid var(--rule);margin-top:8px}
+.card p{margin:14px 0 0;color:var(--dim);font-size:11.5px}
+.touch{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));display:none;gap:12px;right:max(16px,env(safe-area-inset-right))}
+.touch button{width:66px;height:66px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:var(--ink);font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase}
+body.is-touch .touch{display:flex}
+#stick{position:fixed;width:120px;height:120px;border-radius:50%;border:1px solid rgba(255,255,255,.18);pointer-events:none;display:none;transform:translate(-50%,-50%)}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.18)}
+</style>
+<canvas id="c"></canvas>
+<div class="hud" id="hl"><div>Alive<b id="hAlive">0</b></div><div>Out<b id="hKills">0</b></div><div>Ping<b id="hPing">–</b></div></div>
+<div class="hud" id="hc"><b id="hPhase"></b><span id="hSub"></span></div>
+<div class="hud" id="feed"></div>
+<canvas id="mini" width="300" height="300"></canvas>
+<div id="banner"></div>
+<div id="stick"><i></i></div>
+<div class="touch"><button id="tBolt" type="button">Bolt</button><button id="tShove" type="button">Shove</button><button id="tJump" type="button">Jump</button></div>
+<div id="start">
+  <div class="card">
+    <h1>Hexfield 1</h1>
+    <label for="nm">Name</label>
+    <input id="nm" maxlength="20" autocomplete="nickname" spellcheck="false">
+    <button id="play" type="button">Play</button>
+    <button id="solo" type="button" class="alt">Play offline</button>
+    <p id="keys">WASD move · Space jump · Click shove · E bolt</p>
+    <p id="msg"></p>
+  </div>
+</div>
+<script>
+/*__CORE__*/
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("c"), ctx = cv.getContext("2d"), mini = $("mini"), mctx = mini.getContext("2d");
+const { W, CS, G, P_R, ST, COL } = HX;
+const PAL = ["#f2f4ff", "#ff4d6d", "#ff9f1c", "#ffd23f", "#b7f04a", "#3ddc97", "#2ee6d6", "#3ab0ff", "#5b6cff", "#9b5cff", "#e14cff", "#ff5cb4", "#8ff7ff", "#ffe08a", "#a6ff8f", "#c9b6ff"];
+const S = { ws: null, mode: "", myId: 0, cells: new Uint8Array(G * G), roster: new Map(), snaps: [], last: null, me: null, phase: "warmup", pt: 0, zone: null, bolts: [], feed: [], ping: 0, win: null, spect: 0, local: null, dirty: true, crumble: new Set(), lastRecv: 0, round: 0 };
+let dpr = 1, vw = 0, vh = 0;
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); }
+addEventListener("resize", resize); resize();
+if (matchMedia("(pointer: coarse)").matches) { document.body.classList.add("is-touch"); $("keys").textContent = "Left thumb move · buttons jump, shove, bolt"; }
+// ----- the map, drawn once into its own canvas and touched up as cells change
+const mapC = document.createElement("canvas"); mapC.width = mapC.height = W; const mapX = mapC.getContext("2d");
+const glowC = document.createElement("canvas"); glowC.width = glowC.height = 400; const glowX = glowC.getContext("2d");
+const miniC = document.createElement("canvas"); miniC.width = miniC.height = G; const miniX = miniC.getContext("2d"); const miniImg = miniX.createImageData(G, G);
+const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const PALRGB = PAL.map(rgbOf);
+function drawCell(k) {
+  const v = S.cells[k], x = (k % G) * CS, y = Math.floor(k / G) * CS, st = ST(v);
+  mapX.clearRect(x, y, CS, CS);
+  const o = k * 4, d = miniImg.data;
+  if (st === 0) { S.crumble.delete(k); d[o + 3] = 0; return; }
+  const c = PALRGB[COL(v)];
+  mapX.fillStyle = `rgb(${c[0] * 0.32 | 0},${c[1] * 0.32 | 0},${c[2] * 0.32 | 0})`; mapX.fillRect(x, y, CS, CS);
+  mapX.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.42)`; mapX.fillRect(x + 1, y + 1, CS - 2, CS - 2);
+  if (st === 2) S.crumble.add(k); else S.crumble.delete(k);
+  d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 200;
+}
+function rebuildMap() { mapX.clearRect(0, 0, W, W); for (let k = 0; k < G * G; k++) drawCell(k); S.dirty = true; }
+let glowAt = 0;
+function refreshGlow(now) {
+  if (!S.dirty || now - glowAt < 500) return;
+  S.dirty = false; glowAt = now; miniX.putImageData(miniImg, 0, 0);
+  glowX.clearRect(0, 0, 400, 400); glowX.filter = "blur(5px)"; glowX.drawImage(mapC, 0, 0, 400, 400); glowX.filter = "none";
+}
+// ----- messages: the same handler serves the server and offline play
+function onMsg(m) {
+  if (m.t === "w") { S.myId = m.id; S.me = null; }
+  else if (m.t === "m") { const s = atob(m.cells); for (let i = 0; i < s.length; i++) S.cells[i] = s.charCodeAt(i); S.round = m.round; rebuildMap(); S.snaps = []; S.me = null; }
+  else if (m.t === "r") { S.roster = new Map(m.list.map(([id, name, hue, bot]) => [id, { name, hue, bot }])); }
+  else if (m.t === "s") {
+    S.lastRecv = performance.now();
+    for (let i = 0; i < m.d.length; i += 2) { S.cells[m.d[i]] = m.d[i + 1]; drawCell(m.d[i]); }
+    if (m.d.length) S.dirty = true;
+    S.phase = m.ph; S.pt = m.pt; S.zone = m.z; S.bolts = m.b; S.win = m.win;
+    m.recv = performance.now(); S.snaps.push(m); if (S.snaps.length > 30) S.snaps.shift();
+    for (const f of m.f) feedEvent(f);
+    reconcile(m);
+  } else if (m.t === "pong") S.ping = Math.round(performance.now() - m.c);
+}
+const nameOf = id => (S.roster.get(id) || {}).name || "?";
+function feedEvent(f) {
+  let text = "";
+  if (f.k === "out") text = f.by ? `${nameOf(f.by)} knocked ${nameOf(f.a)} into the void` : `${nameOf(f.a)} fell`;
+  else if (f.k === "win") text = f.a ? `${nameOf(f.a)} wins` : "nobody survived";
+  else if (f.k === "start") text = "the field is live";
+  if (!text) return;
+  S.feed.unshift({ text, t: performance.now() }); S.feed.length = Math.min(S.feed.length, 6);
+  $("feed").innerHTML = S.feed.map(x => `<span>${x.text.replace(/[<&>]/g, "")}</span>`).join("");
+}
+// ----- your own player is predicted locally with the shared movement code and nudged toward the server
+function reconcile(m) {
+  const row = m.ps.find(r => r[0] === S.myId); if (!row) return;
+  const [, x, y, z, , fl, , vx, vy] = row;
+  if (!S.me || !(fl & 1) || (fl & 2)) { S.me = { x, y, z, vx, vy, vz: 0, stun: 0, inp: S.inp, alive: !!(fl & 1), falling: !!(fl & 2) }; return; }
+  const me = S.me; me.alive = true; me.falling = false;
+  const lat = Math.min(0.15, S.ping / 2000), tx = x + vx * lat, ty = y + vy * lat, err = Math.hypot(tx - me.x, ty - me.y);
+  if (fl & 4) { me.vx = vx; me.vy = vy; me.stun = 0.3; }
+  if (err > 70) { me.x = tx; me.y = ty; } else { me.x += (tx - me.x) * 0.2; me.y += (ty - me.y) * 0.2; }
+  if (Math.abs(z - me.z) > 40) { me.z = z; }
+}
+// ----- input
+S.inp = { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 };
+const keys = new Set(); let mouseX = 0, mouseY = 0, touchAim = null;
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") { if (e.key === "Enter") $("play").click(); return; }
+  const k = e.key.toLowerCase(); keys.add(k);
+  if (k === " ") { e.preventDefault(); jump(); } else if (k === "e" || k === "q") bolt(); else if (k === "f" || k === "shift") shove();
+});
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+cv.addEventListener("mousemove", e => { mouseX = e.clientX; mouseY = e.clientY; });
+cv.addEventListener("mousedown", e => { mouseX = e.clientX; mouseY = e.clientY; if (e.button === 2) bolt(); else shove(); });
+cv.addEventListener("contextmenu", e => e.preventDefault());
+function jump() { S.inp.j++; if (S.me && S.me.z === 0 && S.me.alive && !S.me.falling) S.me.vz = HX.JUMP_V; sendInput(true); }
+function shove() { S.inp.s++; sendInput(true); }
+function bolt() { S.inp.b++; sendInput(true); }
+// touch: a floating stick on the left half, buttons on the right; actions aim at the nearest rival
+let stickId = null, sx0 = 0, sy0 = 0;
+cv.addEventListener("touchstart", e => { for (const t of e.changedTouches) if (t.clientX < vw * 0.55 && stickId === null) { stickId = t.identifier; sx0 = t.clientX; sy0 = t.clientY; const st = $("stick"); st.style.display = "block"; st.style.left = sx0 + "px"; st.style.top = sy0 + "px"; } e.preventDefault(); }, { passive: false });
+cv.addEventListener("touchmove", e => { for (const t of e.changedTouches) if (t.identifier === stickId) { let dx = t.clientX - sx0, dy = t.clientY - sy0; const d = Math.hypot(dx, dy), m = Math.min(1, d / 50); if (d > 0) { dx /= d; dy /= d; } S.touchMove = [dx * m, dy * m]; $("stick").firstChild.style.transform = `translate(${dx * m * 36}px,${dy * m * 36}px)`; } e.preventDefault(); }, { passive: false });
+const endStick = e => { for (const t of e.changedTouches) if (t.identifier === stickId) { stickId = null; S.touchMove = null; $("stick").style.display = "none"; $("stick").firstChild.style.transform = ""; } };
+cv.addEventListener("touchend", endStick); cv.addEventListener("touchcancel", endStick);
+for (const [id, fn] of [["tJump", jump], ["tShove", shove], ["tBolt", bolt]]) $(id).addEventListener("touchstart", e => { e.preventDefault(); fn(); }, { passive: false });
+function readInput() {
+  let mx = 0, my = 0;
+  if (keys.has("a") || keys.has("arrowleft")) mx -= 1; if (keys.has("d") || keys.has("arrowright")) mx += 1;
+  if (keys.has("w") || keys.has("arrowup")) my -= 1; if (keys.has("s") || keys.has("arrowdown")) my += 1;
+  if (S.touchMove) [mx, my] = S.touchMove;
+  S.inp.mx = Math.round(mx * 100) / 100; S.inp.my = Math.round(my * 100) / 100;
+  if (S.me) {
+    if (document.body.classList.contains("is-touch")) {
+      // aim assist on touch: the nearest rival in reach, otherwise the way you're moving
+      let best = 360, a = null; for (const o of S.view || []) { if (o.id === S.myId || !o.alive) continue; const d = Math.hypot(o.x - S.me.x, o.y - S.me.y); if (d < best) { best = d; a = Math.atan2(o.y - S.me.y, o.x - S.me.x); } }
+      S.inp.aim = a !== null ? a : (mx || my ? Math.atan2(my, mx) : S.inp.aim);
+    } else { const c = camera(); S.inp.aim = Math.atan2(mouseY - (S.me.y - S.me.z * 0.5 - c.y) * c.s / dpr - vh / 2, mouseX - (S.me.x - c.x) * c.s / dpr - vw / 2); }
+    S.inp.aim = Math.round(S.inp.aim * 100) / 100;
+  }
+}
+let lastSent = "", sentAt = 0;
+function sendInput(force) {
+  const now = performance.now(), msg = JSON.stringify({ t: "i", mx: S.inp.mx, my: S.inp.my, aim: S.inp.aim, j: S.inp.j, s: S.inp.s, b: S.inp.b });
+  if (!force && msg === lastSent && now - sentAt < 250) return;
+  if (!force && now - sentAt < 50) return;
+  lastSent = msg; sentAt = now;
+  if (S.mode === "online" && S.ws && S.ws.readyState === 1) S.ws.send(msg);
+  else if (S.mode === "offline" && S.local) { const p = S.local.w.players.get(S.myId); if (p) p.inp = { ...S.inp }; }
+}
+setInterval(() => { if (S.mode === "online" && S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ t: "ping", c: performance.now() })); }, 2000);
+// ----- online: the arena on the server; offline: the same simulation here, with bots
+function connect(name) {
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/1/ws?name=${encodeURIComponent(name)}`;
+  let opened = false, ws;
+  try { ws = new WebSocket(url); } catch (e) { return Promise.resolve(false); }
+  return new Promise(res => {
+    const to = setTimeout(() => { if (!opened) { try { ws.close(); } catch (e) {} res(false); } }, 5000);
+    ws.onopen = () => { opened = true; clearTimeout(to); S.ws = ws; S.mode = "online"; res(true); };
+    ws.onmessage = e => { try { onMsg(JSON.parse(e.data)); } catch (err) {} };
+    ws.onclose = () => { clearTimeout(to); if (!opened) return res(false); if (S.mode === "online") { $("msg").textContent = "Disconnected."; $("start").hidden = false; S.mode = ""; } };
+    ws.onerror = () => {};
+  });
+}
+function offline(name) {
+  S.mode = "offline";
+  let id = 0; const next = () => ++id;
+  const mk = seed => { const w = HX.newWorld(seed); return w; };
+  const L = S.local = { w: mk((Math.random() * 4294967296) >>> 0) };
+  S.myId = next(); HX.addPlayer(L.w, S.myId, name, false); HX.fillBots(L.w, next);
+  onMsg({ t: "w", id: S.myId }); onMsg(HX.mapMsg(L.w)); onMsg(HX.roster(L.w));
+  L.timer = setInterval(() => {
+    const r = HX.step(L.w, 0.05);
+    if (r === "next") {
+      const old = L.w; L.w = mk(old.seed + 1);
+      for (const p of old.players.values()) { const q = HX.addPlayer(L.w, p.id, p.name, p.bot); q.hue = p.hue; }
+      onMsg(HX.mapMsg(L.w)); onMsg(HX.roster(L.w));
+    }
+    onMsg(JSON.parse(JSON.stringify(HX.snapshot(L.w))));
+  }, 50);
+}
+// ----- drawing
+function camera() {
+  const s = Math.max(0.55, Math.min(1.6, Math.min(vw, vh) / 640)) * dpr;
+  const f = S.me && S.me.alive ? S.me : (S.view || []).find(o => o.id === S.spect && o.alive) || (S.view || []).find(o => o.alive) || { x: HX.C0, y: HX.C0, z: 0 };
+  if (!(S.me && S.me.alive) && f.id) S.spect = f.id;
+  return { x: f.x, y: f.y - (f.z || 0) * 0.5, s, f };
+}
+// other players: interpolated 100 ms behind the newest snapshot
+function interp(now) {
+  const sn = S.snaps; if (!sn.length) return [];
+  const rt = now - 100; let a = sn[sn.length - 1], b = a;
+  for (let i = sn.length - 1; i > 0; i--) if (sn[i - 1].recv <= rt) { a = sn[i - 1]; b = sn[i]; break; }
+  const k = b === a ? 1 : Math.max(0, Math.min(1, (rt - a.recv) / (b.recv - a.recv || 1)));
+  const amap = new Map(a.ps.map(r => [r[0], r]));
+  return b.ps.map(r => { const o = amap.get(r[0]) || r; const L = (i) => o[i] + (r[i] - o[i]) * k; return { id: r[0], x: L(1), y: L(2), z: L(3), aim: r[4], fl: r[5], kills: r[6], alive: !!(r[5] & 1), falling: !!(r[5] & 2) }; });
+}
+const stars = Array.from({ length: 220 }, () => [Math.random() * 4000 - 1200, Math.random() * 4000 - 1200, Math.random() * 1.4 + 0.2, Math.random()]);
+let lastT = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - (lastT || t)) / 1000); lastT = t;
+  if (S.mode) {
+    readInput(); sendInput(false);
+    if (S.me && S.me.alive && !S.me.falling) { S.me.inp = S.inp; HX.movePlayer(null, S.me, dt); S.me.stun = Math.max(0, (S.me.stun || 0) - dt); }
+  }
+  refreshGlow(t);
+  const view = S.view = interp(t);
+  if (S.me && S.me.alive) { const mine = view.find(o => o.id === S.myId); if (mine && mine.alive && !mine.falling) { mine.x = S.me.x; mine.y = S.me.y; mine.z = S.me.z; mine.aim = S.inp.aim; } }
+  draw(t, view);
+  hud(view);
+  requestAnimationFrame(frame);
+}
+function draw(t, view) {
+  const c = camera(), s = c.s, w = cv.width, h = cv.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const bg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.7); bg.addColorStop(0, "#0a0c16"); bg.addColorStop(1, "#030308");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  // stars far below, moving slower than the field
+  for (const [sx, sy, r, tw] of stars) { const x = (sx - c.x * 0.35) * s * 0.6 + w / 2, y = (sy - c.y * 0.35) * s * 0.6 + h / 2; if (x < -4 || y < -4 || x > w + 4 || y > h + 4) continue; ctx.globalAlpha = 0.25 + 0.35 * Math.sin(t / 900 + tw * 9) ** 2; ctx.fillStyle = "#9fb0ff"; ctx.fillRect(x, y, r * dpr, r * dpr); }
+  ctx.globalAlpha = 1;
+  ctx.setTransform(s, 0, 0, s, w / 2 - c.x * s, h / 2 - c.y * s);
+  // the field: a soft glow under the tiles
+  ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.7; ctx.drawImage(glowC, 0, 0, W, W); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(mapC, 0, 0); ctx.imageSmoothingEnabled = true;
+  // cells about to fall flash
+  if (S.crumble.size) { ctx.fillStyle = `rgba(255,70,90,${0.35 + 0.35 * Math.sin(t / 70) ** 2})`; for (const k of S.crumble) ctx.fillRect((k % G) * CS, Math.floor(k / G) * CS, CS, CS); }
+  // the zone
+  if (S.zone) {
+    const [zx, zy, zr] = S.zone; ctx.beginPath(); ctx.rect(-2000, -2000, W + 4000, W + 4000); ctx.arc(zx, zy, zr, 0, Math.PI * 2, true);
+    ctx.fillStyle = "rgba(255,40,80,.09)"; ctx.fill("evenodd");
+    ctx.beginPath(); ctx.arc(zx, zy, zr, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,90,120,.75)"; ctx.lineWidth = 3 / s * dpr; ctx.stroke();
+  }
+  for (const [x, y] of S.bolts) { const g = ctx.createRadialGradient(x, y, 0, x, y, 14); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(140,220,255,.9)"); g.addColorStop(1, "rgba(80,160,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill(); }
+  // players, lowest first so jumpers draw on top
+  const order = [...view].filter(o => o.alive).sort((a, b) => a.z - b.z || a.y - b.y);
+  for (const o of order) {
+    const r = S.roster.get(o.id) || { name: "?", hue: 0 }, hue = r.hue, fall = o.falling ? Math.min(1, ((S.snaps.length && (o.fl & 2)) ? 0.6 : 0)) : 0;
+    const sc = o.falling ? 0.55 : 1 + o.z / 260, rad = P_R * sc;
+    if (!o.falling) { ctx.fillStyle = `rgba(0,0,0,${0.45 - Math.min(0.3, o.z / 300)})`; ctx.beginPath(); ctx.ellipse(o.x, o.y + 3, P_R * (1 - Math.min(0.4, o.z / 300)), P_R * 0.55, 0, 0, Math.PI * 2); ctx.fill(); }
+    const bx = o.x, by = o.y - o.z * 0.5;
+    if (o.fl & 8) { ctx.strokeStyle = `hsla(${hue},100%,75%,.85)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(bx, by, HX.SHOVE_REACH, o.aim - 0.9, o.aim + 0.9); ctx.stroke(); }
+    const g = ctx.createRadialGradient(bx - rad * 0.35, by - rad * 0.4, rad * 0.1, bx, by, rad);
+    g.addColorStop(0, `hsl(${hue},100%,92%)`); g.addColorStop(0.45, `hsl(${hue},85%,58%)`); g.addColorStop(1, `hsl(${hue},80%,22%)`);
+    ctx.globalAlpha = o.falling ? 0.5 : (o.fl & 4) && Math.sin(t / 40) > 0 ? 0.6 : 1;
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsla(${hue},100%,80%,.9)`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx + Math.cos(o.aim) * rad * 1.1, by + Math.sin(o.aim) * rad * 1.1); ctx.lineTo(bx + Math.cos(o.aim) * rad * 1.75, by + Math.sin(o.aim) * rad * 1.75); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.font = `600 ${11 / (s / dpr)}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = o.id === S.myId ? "#fff" : "rgba(227,229,239,.8)";
+    ctx.fillText(r.name, bx, by - rad - 7 / (s / dpr));
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // minimap
+  mctx.clearRect(0, 0, 300, 300); mctx.imageSmoothingEnabled = false; mctx.drawImage(miniC, 0, 0, 300, 300);
+  const k = 300 / W;
+  if (S.zone) { mctx.strokeStyle = "rgba(255,90,120,.9)"; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(S.zone[0] * k, S.zone[1] * k, S.zone[2] * k, 0, Math.PI * 2); mctx.stroke(); }
+  for (const o of view) { if (!o.alive) continue; mctx.fillStyle = o.id === S.myId ? "#fff" : `hsl(${(S.roster.get(o.id) || { hue: 0 }).hue},90%,60%)`; mctx.beginPath(); mctx.arc(o.x * k, o.y * k, o.id === S.myId ? 5 : 3.5, 0, Math.PI * 2); mctx.fill(); }
+}
+function hud(view) {
+  const alive = view.filter(o => o.alive).length, mine = view.find(o => o.id === S.myId);
+  $("hAlive").textContent = alive; $("hKills").textContent = mine ? mine.kills : 0; $("hPing").textContent = S.mode === "offline" ? "solo" : S.ping ? S.ping : "–";
+  let ph = "", sub = "", ban = "";
+  if (S.phase === "warmup") { ph = `Starting in ${Math.max(0, Math.ceil(10 - S.pt))}`; sub = `${S.roster.size} on the field`; }
+  else if (S.phase === "play") { ph = S.pt < 25 ? `Zone closes in ${Math.ceil(25 - S.pt)}` : "Zone closing"; if (mine && !mine.alive) { sub = `Watching ${nameOf(S.spect)}`; } }
+  else if (S.phase === "end") { ban = S.win ? (S.win === S.myId ? "You win" : `${nameOf(S.win)} wins`) : "Nobody survived"; ban += `<small>Next field in ${Math.max(0, Math.ceil(7 - S.pt))}</small>`; }
+  if (S.phase === "play" && mine && !mine.alive && S.me && !S.me.alive) ban = `Out<small>${alive} left</small>`;
+  $("hPhase").textContent = ph; $("hSub").textContent = sub; $("banner").innerHTML = ban;
+}
+// ----- start
+const nm = $("nm"); try { nm.value = localStorage.getItem("nl.handle") || ""; } catch (e) {}
+if (!nm.value) nm.value = "guest-" + Math.random().toString(16).slice(2, 6);
+const name = () => { const v = nm.value.trim().slice(0, 20) || "guest"; try { localStorage.setItem("nl.handle", v); } catch (e) {} return v; };
+$("play").addEventListener("click", async () => {
+  $("msg").textContent = "Connecting…"; $("play").disabled = true;
+  const ok = await connect(name()); $("play").disabled = false;
+  if (ok) { $("start").hidden = true; $("msg").textContent = ""; }
+  else { $("msg").textContent = "Couldn't reach the arena, so you're playing offline against bots."; offline(name()); setTimeout(() => { $("start").hidden = true; }, 1200); }
+});
+$("solo").addEventListener("click", () => { offline(name()); $("start").hidden = true; });
+window.__hx1 = { S, onMsg };
+requestAnimationFrame(frame);
+})();
+</script>

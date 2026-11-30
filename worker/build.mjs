@@ -1,4 +1,4 @@
-// Wraps index.html in a full document and embeds it in the Worker: node worker/build.mjs
+// Wraps index.html (and Hexfield 1's game/index.html with game/core.js) in full documents and embeds them in the Worker: node worker/build.mjs
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,26 @@ ${body}
 </body>
 </html>
 `;
-const src = readFileSync(join(here, "src.js"), "utf8").replace("const PAGE = __PAGE__;", () => `const PAGE = ${JSON.stringify(page)};`);
-if (src.includes("const PAGE = __PAGE__;")) throw new Error("page was not embedded");
+// Hexfield 1: the game page and its shared simulation core, which the Worker's arena also runs
+const core = readFileSync(join(here, "..", "game", "core.js"), "utf8");
+const gameBody = readFileSync(join(here, "..", "game", "index.html"), "utf8").replace("/*__CORE__*/", () => core);
+const game = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+${gameBody}
+</body>
+</html>
+`;
+const src = readFileSync(join(here, "src.js"), "utf8")
+  .replace("const PAGE = __PAGE__;", () => `const PAGE = ${JSON.stringify(page)};`)
+  .replace("const GAME = __GAME__;", () => `const GAME = ${JSON.stringify(game)};`)
+  .replace("// __CORE__", () => core);
+if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
+writeFileSync(join(here, "..", "game", "dist.html"), game);
 mkdirSync(join(here, "dist"), { recursive: true });
 writeFileSync(join(here, "dist", "worker.js"), src);
 console.log(`worker/dist/worker.js: ${(src.length / 1024).toFixed(1)} KB`);

@@ -66,6 +66,18 @@ Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each 
 
 The "latest move" line shows the most recent thing the field did that was new to it: a refused heading and the turn it forced, a cell opening a new layer, a dye or a swap.
 
+## Hexfield 1 (hexfield.org/1)
+
+A top-down platformer battle royale on a live Hexfield field, with real multiplayer.
+
+- **The map** is painted by billiard particles in a round table that never take the same heading twice in a coarse cell, the same no-repeat rule as the sim. Their trails become walkways over a void, a new field every round.
+- **The field stays live:** five painters keep laying new walkways during the round, while old ones expire. Cells about to fall flash red for 1.6 s first. After 25 s the zone starts closing and crumbles everything outside it.
+- **Play:** move with WASD or the arrows and jump gaps with Space (a jump clears about 100 units at running speed). Click to shove whoever is in front of you; E (or right-click) fires a bolt that knocks back on hit. Being knocked or walking into the void takes you out, and whoever touched you last in the previous 5 seconds gets the credit. Last one standing wins. On phones: a thumb stick on the left, buttons on the right, and shoves and bolts aim at the nearest rival.
+- **Rounds:** a 10 s warm-up, the round, 7 s of results, then a new field. You get 3 s of spawn protection. Bots fill every arena up to 8 players; they roam or hunt by temperament, check the ground ahead as wide as their body, brake before edges, and only jump gaps they can clear.
+- **Multiplayer:** each arena is a Cloudflare Durable Object that runs the match at 20 ticks a second and is the authority on movement, hits and eliminations. Browsers send inputs (at most 40 messages a second, and checked on arrival) and receive snapshots of about 400 bytes per tick, plus the map (34 KB) at the start of each round. Your own player is predicted locally with the same movement code and eased toward the server; everyone else is drawn 100 ms behind. Arenas take 16 people each, and the next arena opens when one is full.
+- **Offline:** the same simulation runs in the page against bots, used automatically when the server can't be reached (and in previews).
+- **Code:** `game/core.js` (the shared simulation, inlined into both the Worker and the page by `worker/build.mjs`), `game/index.html` (the client) and the `Arena` class in `worker/src.js`. The Durable Object binding and migration are in `worker/wrangler.toml`.
+
 ## The Comp (hexfield.org)
 
 hexfield.org hosts one permanent shared field, **the Comp**. Every visitor picks it up automatically from where the last session ended: the constraint memory, the structure catalog, the step count and the rendered trails (depth trails arrive as real 3D geometry, so watchers can orbit them).
