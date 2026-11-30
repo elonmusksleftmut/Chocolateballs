@@ -4156,7 +4156,9 @@ const SFX = (() => {
       let ev = 0; cur.m.forEach((m, i) => { const p = prev.m[i]; if (p) ev += Math.max(0, m.d - p.d) + 0.3 * Math.max(0, m.b - p.b) + 2 * Math.max(0, m.e - p.e); });
       const em = Math.max(0, cur.cdisc - prev.cdisc); if (em && em < 5) G.boost = Math.min(0.6, G.boost + 0.2 * em);
       const r = (ev + 2 * (em < 5 ? em : 0)) / dt;
-      if (!G.seeded) { G.seeded = 1; G.fast = G.slow = r; }
+      // the first 20 seconds of a field are catch-up (joining replays every layer's pulses at once), so they only set the baseline
+      if (!G.seeded) { G.seeded = nowS; G.fast = G.slow = r; }
+      if (nowS - G.seeded < 20) { G.fast = G.slow = G.slow + (r - G.slow) * 0.3; G.boost = 0; }
       G.fast += (r - G.fast) * (1 - Math.exp(-dt / 15)); G.slow += (r - G.slow) * (1 - Math.exp(-dt / 150)); G.boost *= Math.exp(-dt / 20);
       G.energy = Math.max(0, Math.min(1, 0.5 + Math.max(-0.45, Math.min(0.45, 0.35 * Math.log2((G.fast + 0.5) / (G.slow + 0.5)))) + G.boost));
     } else { G.fast = G.slow = 0; G.seeded = 0; G.boost = 0; G.energy = 0.5; }
