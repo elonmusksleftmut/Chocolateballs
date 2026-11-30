@@ -1,6 +1,6 @@
 # Hexfield
 
-A billiard particle sim where the trails are the memory. Live at **https://hexfield.org**.
+A billiard particle sim where the trails are the memory. Live at **https://hexfield.org/sim**, with the battle royale Hexfield 1 on the main page.
 
 Open `index.html` in a browser to run it solo. No build step.
 
@@ -66,7 +66,10 @@ Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each 
 
 The "latest move" line shows the most recent thing the field did that was new to it: a refused heading and the turn it forced, a cell opening a new layer, a dye or a swap.
 
-## Hexfield 1 (hexfield.org/1)
+## Hexfield 1 (hexfield.org)
+
+The main page. The sim and the Comp are at hexfield.org/sim; old links to moments (`#m=`) and timeline frames (`#t=`) on the main page are sent on to it.
+
 
 A top-down platformer battle royale on a live Hexfield field, with real multiplayer.
 
@@ -78,9 +81,9 @@ A top-down platformer battle royale on a live Hexfield field, with real multipla
 - **Offline:** the same simulation runs in the page against bots, used automatically when the server can't be reached (and in previews).
 - **Code:** `game/core.js` (the shared simulation, inlined into both the Worker and the page by `worker/build.mjs`), `game/index.html` (the client) and the `Arena` class in `worker/src.js`. The Durable Object binding and migration are in `worker/wrangler.toml`.
 
-## The Comp (hexfield.org)
+## The Comp (hexfield.org/sim)
 
-hexfield.org hosts one permanent shared field, **the Comp**. Every visitor picks it up automatically from where the last session ended: the constraint memory, the structure catalog, the step count and the rendered trails (depth trails arrive as real 3D geometry, so watchers can orbit them).
+hexfield.org/sim hosts one permanent shared field, **the Comp**. Every visitor picks it up automatically from where the last session ended: the constraint memory, the structure catalog, the step count and the rendered trails (depth trails arrive as real 3D geometry, so watchers can orbit them).
 
 - **First visitor:** if no Comp exists yet, the first visitor's field becomes it.
 - **Visitors after that:** one person runs the Comp while everyone else watches it update live. When the runner closes the tab, the lease is freed at once, and the next watcher takes over automatically. Leases are 90 seconds, so even a crash hands it on quickly.
@@ -111,7 +114,7 @@ In the Comp, each person runs one layer, all at the same time.
 
 - **Moments:** the Comp saves a picture by itself when an emergent structure appears, when the collaboration score passes its best by at least 15% (and at least 8 points), or when a look is kept. Whoever is running a layer captures it from the live view (up to 1280 px). The server accepts one a minute per field for each kind, keeps the newest 240, and accepts them only from someone holding a live lease.
 - **Gallery:** the newest 48 show under "Moments" in the Comp panel. Click one to open it full size.
-- **Links:** an open moment has a "Copy link" button for `hexfield.org/#m=<id>`. A timeline frame's link is `#t=<step>`, which opens the timeline at the frame nearest that step.
+- **Links:** an open moment has a "Copy link" button for `hexfield.org/sim#m=<id>`. A timeline frame's link is `#t=<step>`, which opens the timeline at the frame nearest that step.
 
 ## Timeline, recording, phones
 

@@ -25,6 +25,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:cros
 .card button{margin-top:16px;width:100%;padding:12px;background:var(--ink);color:var(--void);border:0;font:700 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
 .card button.alt{background:transparent;color:var(--ink);border:1px solid var(--rule);margin-top:8px}
 .card p{margin:14px 0 0;color:var(--dim);font-size:11.5px}
+.card a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule)}
+.card a:hover{border-color:var(--ink)}
 .touch{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));display:none;gap:12px;right:max(16px,env(safe-area-inset-right))}
 .touch button{width:66px;height:66px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:var(--ink);font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase}
 body.is-touch .touch{display:flex}
@@ -48,12 +50,15 @@ body.is-touch .touch{display:flex}
     <button id="solo" type="button" class="alt">Play offline</button>
     <p id="keys">WASD move · Space jump · Click shove · E bolt</p>
     <p id="msg"></p>
+    <p><a href="/sim" id="simLink">The field</a></p>
   </div>
 </div>
 <script>
 /*__CORE__*/
 (() => {
 "use strict";
+// links to moments and timeline frames were made when the sim was the main page: send them on to it
+if (/^#(m|t)=\d+$/.test(location.hash) && location.pathname !== "/sim") { location.replace("/sim" + location.hash); return; }
 const $ = id => document.getElementById(id);
 const cv = $("c"), ctx = cv.getContext("2d"), mini = $("mini"), mctx = mini.getContext("2d");
 const { W, CS, G, P_R, ST, COL } = HX;
