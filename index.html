@@ -196,6 +196,11 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .pbox{display:grid;grid-template-columns:minmax(0,640px) minmax(0,300px);gap:20px;width:100%;max-width:980px;align-items:start}
 .pbox canvas{width:100%;aspect-ratio:1;display:block;background:var(--void);border:1px solid var(--rule);touch-action:none;cursor:grab}
 .pside .cap{margin:0 0 10px}
+.bakebox{grid-template-columns:minmax(0,760px) minmax(0,280px)}
+.bakebox canvas{cursor:default}
+.bakestat{margin:0;font:12px/1.6 var(--mono);color:var(--dim)}
+.bakestat b{display:block;font-size:28px;line-height:1.1;color:var(--ink);font-weight:700;margin-bottom:6px}
+.baketech{margin:18px 0 0;font:13px/1.55 var(--mono);color:var(--ink);border-left:2px solid var(--ink);padding-left:12px}
 .skview{position:relative}
 .skview canvas{width:100%;aspect-ratio:1;display:block;background:var(--void);border:1px solid var(--rule);touch-action:none}
 .skview canvas[hidden]{display:none}
@@ -248,6 +253,16 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         </div>
         <div class="swatches" id="propLib"></div>
         <div class="btns" style="margin-top:14px"><button id="bLike" type="button" class="primary">More like this</button><button id="bPropSkin" type="button">Make skin</button><button id="bPropPng" type="button">Save picture</button><button id="bPropClose" type="button">Close</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="props" id="bake" hidden role="dialog" aria-modal="true" aria-label="Bake">
+    <div class="pbox bakebox">
+      <canvas id="bakec" width="1200" height="1200"></canvas>
+      <div class="pside">
+        <p class="bakestat" id="bakeStat"></p>
+        <p class="baketech" id="bakeTech"></p>
+        <div class="btns" style="margin-top:14px"><button id="bBakeSave" type="button">Save picture</button><button id="bBakeClose" type="button">Close</button></div>
       </div>
     </div>
   </div>
@@ -341,6 +356,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bStruct" type="button" aria-pressed="false">Structure overlay</button>
         <button id="bHome" type="button">One-point view</button>
         <button id="bIso" type="button" aria-pressed="false">Isometric view</button>
+        <button id="bBake" type="button">Bake</button>
         <button id="bDrift" type="button" aria-pressed="false">Drift camera</button>
         <button id="bStill" type="button">Save still</button>
         <button id="bRec" type="button" aria-pressed="false">Record</button>
@@ -1824,6 +1840,16 @@ self.onmessage = async e => {
       const segs = E.members.map(f => f.segsFromGeo());
       post({ t: "geoSegsOut", req: m.req, segs }, segs.map(x => x.buffer));
     } else if (m.t === "collective" && E) E.mergeCollective(m.catalog || {});
+    else if (m.t === "bake" && E) {
+      // the bake: every layer's actual trails. A flat layer is lifted by its memory, so cells the field has worked
+      // longest stand highest: the time it has spent becomes the third dimension.
+      const members = E.members.map(f => {
+        const s = f.segsFromGeo();
+        if (!f.d3) { const NH = f.NH, top = f.maxLayer + 1; for (let k = 0; k < s.length; k += 8) for (const o of [0, 3]) { const c = clampI(Math.floor(s[k + o + 1] * G), G) * G + clampI(Math.floor(s[k + o] * G), G); s[k + o + 2] = (f.layer[c] + f.used[c] / NH) / top; } }
+        return { segs: s, d3: f.d3, z0: f.z0, Lz: f.Lz, step: f.step, parts: f.parts.length || f.r.count, maxLayer: f.maxLayer, layerOpens: f.layerOpens, name: f.name };
+      });
+      post({ t: "baked", req: m.req, members, step: E.dstep(), latest: E.latest(), time: E.time }, members.map(o => o.segs.buffer));
+    }
   } catch (err) { post({ t: "error", req: m.req, message: String(err && err.message || err) }); }
 };
 post({ t: "ready" });
@@ -3705,6 +3731,90 @@ $("bPropSkin").addEventListener("click", () => PR3.sw && skinOpen({ img: PR3.sw.
   cv.addEventListener("pointermove", e => { if (!SK.drag) return; SK.yaw += (e.clientX - px) * 0.01; SK.pitch = Math.max(-1.3, Math.min(1.3, SK.pitch + (e.clientY - py) * 0.01)); px = e.clientX; py = e.clientY; });
   const end = () => { SK.drag = false; }; cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
 }
+// ================= bake =================
+// The field's own trails, baked into isometric blocks: one block per layer. Every block has three planes: its
+// up-facing plane is the trails seen down the field's own axis, its left-facing plane the trails seen along y,
+// its right-facing plane the trails seen along x. Newer light burns brighter, older light settles deeper.
+// Nothing is kept: each bake is derived again from the running field, so it keeps changing while the field runs.
+const BK = { timer: 0, busy: false, last: null };
+function bakeProjection(seg, cols, ia, ib, flipB, now, n) {
+  const c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d");
+  x.fillStyle = "#05060a"; x.fillRect(0, 0, n, n); x.globalCompositeOperation = "lighter"; x.lineCap = "round";
+  // one pass: every segment goes into a path for its colour and its age (six ages, newest brightest)
+  const groups = 6, nc = cols.length, paths = Array.from({ length: groups * nc }, () => new Path2D()), S = seg.s, b0 = seg.minB || 0, span = Math.max(1, now - b0), zM = seg.zMax || 1;
+  const V = (k, o) => ib === 2 ? (flipB ? 1 - S[k + o] / zM : S[k + o] / zM) : S[k + o];
+  let len = 0;
+  for (let k = 0; k < S.length; k += 8 * seg.stride) {
+    const gi = Math.min(groups - 1, Math.floor((S[k + 7] - b0) / span * groups)), col = S[k + 6] | 0;
+    if (col >= nc) continue;
+    const ax = S[k + ia] * n, ay = V(k, ib) * n, bx = S[k + 3 + ia] * n, by = V(k, 3 + ib) * n;
+    paths[gi * nc + col].moveTo(ax, ay); paths[gi * nc + col].lineTo(bx, by); len += Math.hypot(bx - ax, by - ay) + 1;
+  }
+  // exposure: how many times, on average, light crosses a pixel here; each stroke is weighted so the plane sits
+  // in the mid-tones whatever the field's age, newer light brighter than older
+  const lw = n / 520, cover = len * lw / (n * n * 0.6), base = Math.max(0.012, Math.min(0.7, 1.4 / Math.max(1, cover)));
+  for (let gi = 0; gi < groups; gi++) for (let col = 0; col < nc; col++) {
+    x.strokeStyle = `rgba(${cols[col].rgb.join(",")},${Math.min(1, base * (0.4 + 1.2 * Math.pow((gi + 1) / groups, 2)))})`; x.lineWidth = lw * (0.85 + gi * 0.08); x.stroke(paths[gi * nc + col]);
+  }
+  x.globalCompositeOperation = "source-over";
+  return c;
+}
+async function bakeNow() {
+  if (BK.busy || !view) return; BK.busy = true;
+  try {
+    const r = await simCall({ t: "bake" });
+    const n = 512, blocks = r.members.map((m, i) => {
+      const s = m.segs, L = view.layers[i]; let minB = Infinity, maxB = 0, zMax = 1e-6, zMin = Infinity;
+      for (let k = 0; k < s.length; k += 8) { minB = Math.min(minB, s[k + 7]); maxB = Math.max(maxB, s[k + 7]); for (const o of [2, 5]) { zMax = Math.max(zMax, s[k + o]); zMin = Math.min(zMin, s[k + o]); } }
+      // a depth layer's trails sit in its slab of the tunnel; bring them to the slab's own 0..1
+      if (m.d3) { const z0 = m.z0, Lz = m.Lz || 1; for (let k = 0; k < s.length; k += 8) for (const o of [2, 5]) s[k + o] = Math.max(0, Math.min(1, (s[k + o] - z0) / Lz)); zMax = 1; }
+      // very large fields are thinned evenly so a bake stays quick
+      const seg = { s, minB: isFinite(minB) ? minB : 0, zMax: zMax || 1, stride: Math.max(1, Math.ceil(s.length / 8 / 70000)) }, cols = L ? L.colors : NL.colorsFor(view.recipe.members[i]);
+      return { m, name: m.name, up: bakeProjection(seg, cols, 0, 1, false, maxB, n), left: bakeProjection(seg, cols, 0, 2, true, maxB, n), right: bakeProjection(seg, cols, 1, 2, true, maxB, n), h: m.d3 ? Math.max(0.35, Math.min(1.2, m.Lz * 1.4)) : 0.55, n: s.length / 8 };
+    });
+    BK.last = { r, blocks }; drawBake($("bakec"), BK.last);
+    const parts = r.members.reduce((a, m) => a + m.step * m.parts, 0), layers = r.members.reduce((a, m) => a + m.layerOpens, 0);
+    setHTML($("bakeStat"), `<b>${commas(r.step)}</b>steps · ${fmt(parts)} particle moves · ${fmt(layers)} memory layers opened · ${r.members.map(m => `${m.name} ${fmt(m.step)}`).join(" · ")}${view.shared ? ` · ${view.shared.main ? "the Comp" : view.shared.name}` : ""}`);
+    setText($("bakeTech"), `${r.latest.text || "nothing yet"} (step ${commas(r.latest.step)}${r.latest.who ? ", " + r.latest.who : ""})`);
+  } catch (e) {} finally { BK.busy = false; }
+}
+// isometric blocks, side by side; each plane wrapped with its own view of the trails
+function drawBake(cv2, B) {
+  const x = cv2.getContext("2d"), W2 = cv2.width, H2 = cv2.height, k = B.blocks.length, R = Math.SQRT2, HZb = 0.82, gap = 1.12;
+  // the blocks stand in a row along the grid's x axis, sized to fill the frame
+  const sz = Math.min(W2 * 0.9 / ((1 + (k - 1) * gap) / R + 1 / R), H2 * 0.8 / ((1 + (k - 1) * gap) / (2 * R) + 1 / (2 * R) + 0.8 * HZb));
+  x.setTransform(1, 0, 0, 1, 0, 0); const bg = x.createLinearGradient(0, 0, 0, H2); bg.addColorStop(0, "#0a0c16"); bg.addColorStop(1, "#030308"); x.fillStyle = bg; x.fillRect(0, 0, W2, H2);
+  const labels = [];
+  B.blocks.forEach((b, i) => {
+    const h = b.h * sz, off = (i - (k - 1) / 2) * sz * gap, cx = W2 / 2 + off / R, cy = H2 * 0.55 + off / (2 * R), P = (X, Y, Z) => [cx + (X - Y) / R, cy + (X + Y) / (2 * R) - Z * HZb - sz / (2 * R)];
+    // a soft shadow under the block
+    const [sx, sy] = P(sz / 2, sz / 2, 0); const sg = x.createRadialGradient(sx, sy + 10, 4, sx, sy + 10, sz * 0.9); sg.addColorStop(0, "rgba(0,0,0,.6)"); sg.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = sg; x.fillRect(sx - sz, sy - sz * 0.4, sz * 2, sz * 0.9);
+    const face = (img, a, bb, c, d, e, f, w, hh) => { x.save(); x.setTransform(a, bb, c, d, e, f); x.drawImage(img, 0, 0, w, hh); x.restore(); };
+    // left-facing plane (y = sz): the trails seen along y, height up
+    { const [e, f] = P(0, sz, h); face(b.left, 1 / R, 1 / (2 * R), 0, HZb, e, f, sz, h); }
+    // right-facing plane (x = sz): the trails seen along x
+    { const [e, f] = P(sz, sz, h); face(b.right, 1 / R, -1 / (2 * R), 0, HZb, e, f, sz, h); x.save(); x.setTransform(1 / R, -1 / (2 * R), 0, HZb, e, f); x.fillStyle = "rgba(0,0,0,.18)"; x.fillRect(0, 0, sz, h); x.restore(); }
+    // up-facing plane: the trails seen down the field's axis
+    { const [e, f] = P(0, 0, h); face(b.up, 1 / R, 1 / (2 * R), -1 / R, 1 / (2 * R), e, f, sz, sz); }
+    // edges
+    x.strokeStyle = "rgba(230,235,255,.35)"; x.lineWidth = 1.2; x.beginPath();
+    const pts = [[0, 0, h], [sz, 0, h], [sz, sz, h], [0, sz, h]].map(p => P(...p)); x.moveTo(...pts[0]); for (const p of pts.slice(1)) x.lineTo(...p); x.closePath();
+    x.moveTo(...P(0, sz, h)); x.lineTo(...P(0, sz, 0)); x.lineTo(...P(sz, sz, 0)); x.lineTo(...P(sz, 0, 0)); x.lineTo(...P(sz, 0, h)); x.moveTo(...P(sz, sz, 0)); x.lineTo(...P(sz, sz, h)); x.stroke();
+    const [lx, ly] = P(sz, sz, 0); labels.push([`${b.name} · ${fmt(b.m.step)}`, lx, ly + sz / 9]);
+  });
+  x.fillStyle = "rgba(227,229,239,.85)"; x.font = `600 ${Math.round(sz / 15)}px "JetBrains Mono", monospace`; x.textAlign = "center";
+  for (const [t, lx, ly] of labels) x.fillText(t, lx, ly);
+}
+function openBake() { if (!view) return; $("bake").hidden = false; bakeNow(); clearInterval(BK.timer); BK.timer = setInterval(() => { if (!$("bake").hidden && !document.hidden) bakeNow(); }, 12000); }
+function closeBake() { $("bake").hidden = true; clearInterval(BK.timer); }
+$("bBake").addEventListener("click", openBake);
+$("bBakeClose").addEventListener("click", closeBake);
+$("bake").addEventListener("click", e => { if (e.target === $("bake")) closeBake(); });
+$("bBakeSave").addEventListener("click", () => {
+  if (!BK.last) return;
+  const c = document.createElement("canvas"); c.width = c.height = 2400; drawBake(c, BK.last);
+  closeBake(); openViewer(c.toDataURL("image/png"), `${view.id} · baked at step ${commas(BK.last.r.step)} · ${BK.last.r.latest.text}`, `hexfield-bake-${view.id}-${BK.last.r.step}.png`);
+});
 // ================= sound =================
 // each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
 // new structures ring by kind, bans thud, emergent structures sound the layers together, rule changes climb
@@ -4372,7 +4482,8 @@ function frame(t) {
       if (!view.gl) { tctx.globalCompositeOperation = "destination-out"; tctx.fillStyle = "rgba(0,0,0,0.12)"; tctx.fillRect(0, 0, W, W); tctx.globalCompositeOperation = "source-over"; }
       if (performance.now() - fadeStart > 850 && !fading) { fading = true; newField().catch(e => log("—", `could not start a field: ${e.message}`, "echo")).finally(() => { fading = false; }); }
     }
-    if (view.gl && GLR.ok && !GLR.lost) renderGL();
+    // the bake covers the view, so the view rests while it's open
+    if (view.gl && GLR.ok && !GLR.lost && $("bake").hidden) renderGL();
     dripTick();
     drawHeads();
     recordFrame();
@@ -4447,7 +4558,7 @@ $("bErase").addEventListener("click", () => {
   if (view) log(view.id, "archive erased", "echo");
 });
 document.addEventListener("keydown", e => {
-  if ((!$("props").hidden || !$("skinLab").hidden) && e.key !== "Escape") return;
+  if ((!$("props").hidden || !$("skinLab").hidden || !$("bake").hidden) && e.key !== "Escape") return;
   if (e.target.closest && e.target.closest("input,button,select,textarea")) { if (e.key === " " || e.key === "Enter" || e.target.matches("input[type=text]")) return; }
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); setRunning(!set.running); }
@@ -4460,7 +4571,8 @@ document.addEventListener("keydown", e => {
   else if (k === "d") setDrift(!set.drift);
   else if (k === "e") setEvolve(!set.evolve);
   else if (k === "a") setSound(!SFX.on());
-  else if (k === "escape") { if (!$("skinLab").hidden) skinClose(); else if (!$("props").hidden) closeProps(); else closeViewer(); }
+  else if (k === "b" && $("bake").hidden) openBake();
+  else if (k === "escape") { if (!$("bake").hidden) closeBake(); else if (!$("skinLab").hidden) skinClose(); else if (!$("props").hidden) closeProps(); else closeViewer(); }
 });
 // orbit: drag to turn, wheel or pinch to zoom, double-click to return to the one-point view
 const pointers = new Map(); let pinch0 = 0, zoom0 = 1;
@@ -4510,7 +4622,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

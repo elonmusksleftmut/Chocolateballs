@@ -1,6 +1,6 @@
 # Hexfield
 
-A billiard particle sim where the trails are the memory. Live at **https://hexfield.org/sim**, with the battle royale Hexfield 1 on the main page.
+A billiard particle sim where the trails are the memory. Live at **https://hexfield.org** (also /sim), with the game Hexfield 1 at /1.
 
 Open `index.html` in a browser to run it solo. No build step.
 
@@ -67,9 +67,21 @@ Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each 
 
 The "latest move" line shows the most recent thing the field did that was new to it: a refused heading and the turn it forced, a cell opening a new layer, a dye or a swap.
 
-## Hexfield 1 (hexfield.org)
+## Bake
 
-The main page: a portrait wipeout race on a course the Hexfield sim carves fresh every round, with real multiplayer. The sim and the Comp are at hexfield.org/sim; old `#m=` and `#t=` links on the main page are sent on to it.
+"Bake" (key `B`) turns the running field's own trails into isometric blocks, one per layer. Each block has three planes:
+
+- the **up-facing** plane: the trails seen down the field's axis, which shows the layer's table;
+- the **left-facing** plane: the trails seen along y;
+- the **right-facing** plane: the trails seen along x.
+
+Newer light burns brighter and older light settles deeper. Each plane sets its own exposure from how much light it holds, so a young field and one with millions of steps both sit in the mid-tones. A flat layer is lifted by its memory: cells the field has worked longest stand highest, so the time it has spent becomes the third dimension. The panel shows what went into the bake: steps, particle moves and memory layers opened. The caption is the last thing the field did.
+
+Nothing is stored. Every bake is derived again from the running field, every 12 seconds while it's open, so in the Comp it keeps changing as people run it. "Save picture" renders one at 2400 px. Very large fields are thinned evenly to about 70,000 segments per layer, so a bake stays quick, and the main view rests while the bake is open.
+
+## Hexfield 1 (hexfield.org/1)
+
+A portrait wipeout race on a course the Hexfield sim carves fresh every round, with real multiplayer. 
 
 - **Controls:** you run forward on your own. On phones, hold the left or right half of the screen to steer and double-tap to jump. On desktop, use ← → or A D, and Space, W or a click to jump.
 - **The course:** billiard painters bounce across the strip, never giving out a heading twice in a coarse cell, and cut gaps where they pass. The course is then made fair: along any line up it, no gap is longer than a jump, and every gap has 150 units of solid landing after it. Pillars stand where the painters crossed most. There are sweeper bars, jump pads and bands of floor: ice (slippery steering), moss (slow), ember (fast). Rails on both sides mean only the gaps drop you. A fall sets you back to your last checkpoint.

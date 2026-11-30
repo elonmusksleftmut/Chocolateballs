@@ -32,9 +32,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/")) return proxy(req, env, url);
-    // Hexfield 1, the battle royale, is the main page; the sim and the Comp live at /sim
-    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/1" || url.pathname === "/1/") return new Response(req.method === "HEAD" ? null : GAME, { headers: PAGE_HEADERS });
-    if (url.pathname === "/sim" || url.pathname === "/sim/") return new Response(req.method === "HEAD" ? null : PAGE, { headers: PAGE_HEADERS });
+    // the sim and the Comp are the main page (also at /sim); the game lives at /1
+    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/sim" || url.pathname === "/sim/") return new Response(req.method === "HEAD" ? null : PAGE, { headers: PAGE_HEADERS });
+    if (url.pathname === "/1" || url.pathname === "/1/") return new Response(req.method === "HEAD" ? null : GAME, { headers: PAGE_HEADERS });
     // Players fill arena-1 first, then the next arena with room.
     if (url.pathname === "/1/ws") {
       if (!env.ARENA) return new Response("The arena isn't running.", { status: 503 });
