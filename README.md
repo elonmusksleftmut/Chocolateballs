@@ -83,7 +83,16 @@ The live bake is derived again from the running field every 12 seconds while it'
 
 Every ten minutes, a field that's running keeps a small copy of its bake: each layer's three planes at 96 px, the step, and the last thing the field did. This happens whether or not the bake is open. In a shared field it goes to `nl_bakes` through `nl_add_bake`. Only someone holding a live lease on the field or one of its layers can add one, at most one every ten minutes per field. The record must be under 300 kB, and each field keeps its newest 240. Solo fields keep their newest 120 in the browser.
 
-Under the live bake, the newest 36 kept bakes stand in a row, oldest on the left. Each is one block with its layers' planes laid side by side, as tall as the field had grown when it was kept. Click a block to see its step, time and caption.
+Under the live bake, the newest 36 kept bakes stand in a row, oldest on the left. Each is one block with its layers' planes laid side by side, as tall as the field had grown when it was kept.
+
+- **A kept bake, full size:** click its block in the row to see it in the main view with its step, time and caption. Click it again to go back to the live bake.
+- **Play history:** shows the kept bakes in order, oldest first, then comes back to the live one.
+- **Save film:** records that play-through as a video, each kept bake held for half a second with its step and date, and the live bake last.
+- **Save model:** saves the bake as a 3D model. It's a single self-contained glTF 2.0 file that opens in Blender, game engines and 3D viewers.
+  - It saves the bake on screen: the live one, or a kept one you've clicked.
+  - Each layer is one block, as tall as in the view. Its top and two side faces carry that layer's planes as textures that also glow (emissive), and its other three faces are dark.
+  - The live bake's planes are 512 px; a kept bake's are its stored 96 px.
+  - It passes the Khronos glTF validator with no errors or warnings.
 
 ## Hexfield 1 (hexfield.org/1)
 

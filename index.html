@@ -264,7 +264,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="pside">
         <p class="bakestat" id="bakeStat"></p>
         <p class="baketech" id="bakeTech"></p>
-        <div class="btns" style="margin-top:14px"><button id="bBakeSave" type="button">Save picture</button><button id="bBakeClose" type="button">Close</button></div>
+        <div class="btns" style="margin-top:14px"><button id="bBakePlay" type="button" class="primary">Play history</button><button id="bBakeFilm" type="button">Save film</button><button id="bBakeModel" type="button">Save model</button><button id="bBakeSave" type="button">Save picture</button><button id="bBakeClose" type="button">Close</button></div>
       </div>
     </div>
   </div>
@@ -3810,9 +3810,10 @@ async function bakeNow() {
   if (BK.busy || !view) return; BK.busy = true;
   try {
     const B = await buildBake(512, 70000), r = B.r;
-    BK.last = B; drawBake($("bakec"), B);
+    BK.last = B; if (BK.pick < 0) drawBake($("bakec"), B);
     const parts = r.members.reduce((a, m) => a + m.step * m.parts, 0), layers = r.members.reduce((a, m) => a + m.layerOpens, 0);
-    setHTML($("bakeStat"), `<b>${commas(r.step)}</b>steps · ${fmt(parts)} particle moves · ${fmt(layers)} memory layers opened · ${r.members.map(m => `${m.name} ${fmt(m.step)}`).join(" · ")}${view.shared ? ` · ${view.shared.main ? "the Comp" : view.shared.name}` : ""}`);
+    BK.stat = `<b>${commas(r.step)}</b>steps · ${fmt(parts)} particle moves · ${fmt(layers)} memory layers opened · ${r.members.map(m => `${m.name} ${fmt(m.step)}`).join(" · ")}${view.shared ? ` · ${view.shared.main ? "the Comp" : view.shared.name}` : ""}`;
+    if (BK.pick < 0) setHTML($("bakeStat"), BK.stat);
     if (BK.pick < 0) setText($("bakeTech"), `${r.latest.text || "nothing yet"} (step ${commas(r.latest.step)}${r.latest.who ? ", " + r.latest.who : ""})`);
     keepBake(B);
   } catch (e) {} finally { BK.busy = false; }
@@ -3845,7 +3846,9 @@ async function bakeComposite(rec) {
   const [u, ux] = mk(96 * cols, 96 * rows), [l, lx] = mk(96 * k, 96), [r, rx] = mk(96 * k, 96);
   const ims = await Promise.all(F.map(f => Promise.all([faceImg(f.u), faceImg(f.l), faceImg(f.r)])));
   ims.forEach(([a, b, c], i) => { if (a) ux.drawImage(a, (i % cols) * 96, Math.floor(i / cols) * 96); if (b) lx.drawImage(b, i * 96, 0); if (c) rx.drawImage(c, i * 96, 0); });
-  return { rec, up: u, left: l, right: r, step: Number(rec.step) || 0 };
+  // each layer's own three planes too, so a kept bake can be shown full size later
+  const blank = mk(96, 96)[0], layers = F.map((f, i) => ({ name: f.n, m: { step: Number(f.s) || 0 }, h: Number(f.h) || 0.55, up: ims[i][0] || blank, left: ims[i][1] || blank, right: ims[i][2] || blank }));
+  return { rec, up: u, left: l, right: r, step: Number(rec.step) || 0, layers };
 }
 async function loadBakeRow() {
   if (!view) return;
@@ -3886,10 +3889,100 @@ function drawBakeRow() {
 $("bakeRow").addEventListener("click", e => {
   const cv2 = $("bakeRow"), rc = cv2.getBoundingClientRect(), px = (e.clientX - rc.left) * cv2.width / rc.width, py = (e.clientY - rc.top) * cv2.height / rc.height;
   let hit = -1; BK.hits.forEach(([a, b, c, d], i) => { if (px >= a && px <= c && py >= b && py <= d) hit = i; });
-  BK.pick = hit === BK.pick ? -1 : hit; drawBakeRow();
-  if (BK.pick < 0) { if (BK.last) setText($("bakeTech"), `${BK.last.r.latest.text || "nothing yet"} (step ${commas(BK.last.r.latest.step)}${BK.last.r.latest.who ? ", " + BK.last.r.latest.who : ""})`); return; }
-  const b = BK.row[BK.pick].rec, when = new Date(b.created_at);
+  stopHistory(); showKept(hit === BK.pick ? -1 : hit);
+});
+// a kept bake, full size in the main view (or, with -1, back to the live bake)
+function showKept(i) {
+  BK.pick = i; drawBakeRow();
+  if (i < 0 || !BK.row[i]) { BK.pick = -1; drawBakeRow(); if (BK.stat) setHTML($("bakeStat"), BK.stat); if (BK.last) { drawBake($("bakec"), BK.last); setText($("bakeTech"), `${BK.last.r.latest.text || "nothing yet"} (step ${commas(BK.last.r.latest.step)}${BK.last.r.latest.who ? ", " + BK.last.r.latest.who : ""})`); } return; }
+  const k = BK.row[i], b = k.rec, when = new Date(b.created_at);
+  if (k.layers && k.layers.length) drawBake($("bakec"), { blocks: k.layers });
+  setHTML($("bakeStat"), `<b>${commas(k.step)}</b>steps · kept bake ${i + 1} of ${BK.row.length} · ${k.layers.map(l => `${l.name} ${fmt(l.m.step)}`).join(" · ")}`);
   setText($("bakeTech"), `${b.latest || "nothing yet"} (step ${commas(Number(b.step))}, ${when.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})`);
+}
+// play the kept bakes in order, oldest first, then come back to the live one
+function stopHistory() { if (BK.play) { clearInterval(BK.play); BK.play = 0; setText($("bBakePlay"), "Play history"); } }
+function playHistory() {
+  if (BK.play) { stopHistory(); showKept(-1); return; }
+  if (!BK.row.length) return;
+  let i = 0; showKept(0); setText($("bBakePlay"), "Stop");
+  BK.play = setInterval(() => { i++; if (i >= BK.row.length) { stopHistory(); showKept(-1); return; } showKept(i); }, 650);
+}
+$("bBakePlay").addEventListener("click", playHistory);
+// the same play-through as a film: each kept bake held for half a second, the live bake last
+async function bakeFilm() {
+  if (!BK.row.length || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return null;
+  stopHistory();
+  const c = document.createElement("canvas"); c.width = c.height = 1080; const x = c.getContext("2d"), src = document.createElement("canvas"); src.width = src.height = 1080;
+  const types = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"], mime = types.find(t => MediaRecorder.isTypeSupported(t)) || "";
+  const stream = c.captureStream(30), mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 10000000 } : undefined), chunks = [];
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const frames = BK.row.map(k => ({ blocks: k.layers, cap: `step ${commas(k.step)} · ${new Date(k.rec.created_at).toLocaleDateString([], { month: "short", day: "numeric" })}` }));
+  if (BK.last) frames.push({ blocks: BK.last.blocks, cap: `step ${commas(BK.last.r.step)} · now` });
+  const show = f => { drawBake(src, { blocks: f.blocks }); x.drawImage(src, 0, 0); x.fillStyle = "rgba(227,229,239,.9)"; x.font = '600 34px "JetBrains Mono", monospace'; x.textAlign = "left"; x.fillText(f.cap, 48, 72); };
+  show(frames[0]); mr.start(500);
+  for (const f of frames) { show(f); await new Promise(r => setTimeout(r, 500)); }
+  await new Promise(r => setTimeout(r, 800)); mr.stop(); await new Promise(r => mr.onstop = r);
+  return { blob: new Blob(chunks, { type: mr.mimeType || mime || "video/webm" }), n: frames.length, ext: /mp4/.test(mr.mimeType || mime) ? "mp4" : "webm" };
+}
+$("bBakeFilm").addEventListener("click", async () => {
+  if (!view || BK.filming) return; BK.filming = true; setText($("bBakeFilm"), "Filming…");
+  try { const f = await bakeFilm(); if (f) { const id = view.id; closeBake(); openViewer(URL.createObjectURL(f.blob), `${id} · ${f.n} bakes through time`, `hexfield-bakes-${id}.${f.ext}`, true); } }
+  finally { BK.filming = false; setText($("bBakeFilm"), "Save film"); }
+});
+// ----- the bake as a 3D model (glTF 2.0, one self-contained file): one block per layer, each as tall as in the
+// view, its top and two side faces wrapped with that layer's planes and glowing with them; its other faces dark
+function bakeModel(B) {
+  const pos = [], nor = [], uv = [], idx = [], prims = [], images = [], textures = [], materials = [];
+  const mat = (img) => {
+    if (!img) { materials.push({ name: "dark", pbrMetallicRoughness: { baseColorFactor: [0.02, 0.022, 0.035, 1], metallicFactor: 0, roughnessFactor: 0.9 } }); return materials.length - 1; }
+    images.push({ uri: img.toDataURL("image/jpeg", 0.9) }); textures.push({ source: images.length - 1, sampler: 0 });
+    const t = textures.length - 1; materials.push({ pbrMetallicRoughness: { baseColorTexture: { index: t }, metallicFactor: 0, roughnessFactor: 0.85 }, emissiveTexture: { index: t }, emissiveFactor: [1, 1, 1] });
+    return materials.length - 1;
+  };
+  const dark = mat(null);
+  // a quad: four corners (counter-clockwise seen from outside), its normal and its uvs
+  const quads = [];
+  const quad = (q, n, uvs) => { const base = pos.length / 3; q.forEach((p, i) => { pos.push(...p); nor.push(...n); uv.push(...uvs[i]); }); return [base, base + 1, base + 2, base, base + 2, base + 3]; };
+  const k = B.blocks.length, gap = 1.12;
+  B.blocks.forEach((b, i) => {
+    const x0 = (i - (k - 1) / 2) * gap - 0.5, x1 = x0 + 1, h = b.h, z0 = -0.5, z1 = 0.5;
+    const up = mat(b.up), left = mat(b.left), right = mat(b.right);
+    // top (+y): the trails seen down the field's axis; u along x, v along z
+    prims.push([up, quad([[x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0]], [0, 1, 0], [[0, 0], [0, 1], [1, 1], [1, 0]])]);
+    // front (+z): the trails seen along y, height up
+    prims.push([left, quad([[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], [0, 0, 1], [[0, 1], [1, 1], [1, 0], [0, 0]])]);
+    // right (+x): the trails seen along x
+    prims.push([right, quad([[x1, 0, z1], [x1, 0, z0], [x1, h, z0], [x1, h, z1]], [1, 0, 0], [[1, 1], [0, 1], [0, 0], [1, 0]])]);
+    // the other three faces, dark
+    const rest = [...quad([[x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0]], [-1, 0, 0], [[0, 0], [0, 0], [0, 0], [0, 0]]),
+      ...quad([[x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0]], [0, 0, -1], [[0, 0], [0, 0], [0, 0], [0, 0]]),
+      ...quad([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]], [0, -1, 0], [[0, 0], [0, 0], [0, 0], [0, 0]])];
+    prims.push([dark, rest]);
+  });
+  // one buffer: positions, normals, uvs, then each primitive's indices
+  const nV = pos.length / 3, P = new Float32Array(pos), N = new Float32Array(nor), U = new Float32Array(uv);
+  const idxArrs = prims.map(([, ix]) => new Uint16Array(ix)), pad4 = n => (n + 3) & ~3;
+  let len = P.byteLength + N.byteLength + U.byteLength; const idxOff = idxArrs.map(a => { const o = len; len = pad4(len + a.byteLength); return o; });
+  const buf = new Uint8Array(len); buf.set(new Uint8Array(P.buffer), 0); buf.set(new Uint8Array(N.buffer), P.byteLength); buf.set(new Uint8Array(U.buffer), P.byteLength + N.byteLength);
+  idxArrs.forEach((a, i) => buf.set(new Uint8Array(a.buffer), idxOff[i]));
+  let bin = ""; for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < pos.length; i += 3) for (let j = 0; j < 3; j++) { mn[j] = Math.min(mn[j], pos[i + j]); mx[j] = Math.max(mx[j], pos[i + j]); }
+  const bufferViews = [{ buffer: 0, byteOffset: 0, byteLength: P.byteLength, target: 34962 }, { buffer: 0, byteOffset: P.byteLength, byteLength: N.byteLength, target: 34962 }, { buffer: 0, byteOffset: P.byteLength + N.byteLength, byteLength: U.byteLength, target: 34962 },
+    ...idxArrs.map((a, i) => ({ buffer: 0, byteOffset: idxOff[i], byteLength: a.byteLength, target: 34963 }))];
+  const accessors = [{ bufferView: 0, componentType: 5126, count: nV, type: "VEC3", min: mn, max: mx }, { bufferView: 1, componentType: 5126, count: nV, type: "VEC3" }, { bufferView: 2, componentType: 5126, count: nV, type: "VEC2" },
+    ...idxArrs.map((a, i) => ({ bufferView: 3 + i, componentType: 5123, count: a.length, type: "SCALAR" }))];
+  return { asset: { version: "2.0", generator: "hexfield bake" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "bake" }],
+    meshes: [{ name: "bake", primitives: prims.map(([m], i) => ({ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3 + i, material: m })) }],
+    materials, textures, images, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }],
+    buffers: [{ byteLength: len, uri: "data:application/octet-stream;base64," + btoa(bin) }], bufferViews, accessors };
+}
+$("bBakeModel").addEventListener("click", () => {
+  const k = BK.pick >= 0 && BK.row[BK.pick] ? { blocks: BK.row[BK.pick].layers, step: BK.row[BK.pick].step } : BK.last && { blocks: BK.last.blocks, step: BK.last.r.step };
+  if (!k || !view) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(bakeModel(k))], { type: "model/gltf+json" })), a = document.createElement("a");
+  a.href = url; a.download = `hexfield-bake-${view.id}-${k.step}.gltf`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  log(view.id, `bake saved as a 3D model (step ${commas(k.step)})`, "ok");
 });
 // isometric blocks, side by side; each plane wrapped with its own view of the trails
 function drawBake(cv2, B) {
@@ -3919,7 +4012,7 @@ function drawBake(cv2, B) {
   for (const [t, lx, ly] of labels) x.fillText(t, lx, ly);
 }
 function openBake() { if (!view) return; $("bake").hidden = false; BK.pick = -1; bakeNow(); loadBakeRow(); clearInterval(BK.timer); BK.timer = setInterval(() => { if (!$("bake").hidden && !document.hidden) bakeNow(); }, 12000); }
-function closeBake() { $("bake").hidden = true; clearInterval(BK.timer); }
+function closeBake() { $("bake").hidden = true; clearInterval(BK.timer); stopHistory(); }
 $("bBake").addEventListener("click", openBake);
 $("bBakeClose").addEventListener("click", closeBake);
 $("bake").addEventListener("click", e => { if (e.target === $("bake")) closeBake(); });
@@ -4741,7 +4834,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks }); return JSON.stringify(g); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
