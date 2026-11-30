@@ -166,7 +166,8 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .member .ms b{color:var(--ink);font-weight:600}
 .member .cbar{height:4px;background:var(--rule);position:relative}
 .member .cbar i{position:absolute;left:0;top:0;bottom:0;background:var(--glow);width:0}
-.member .mb{display:flex;gap:6px}
+.member .mb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.member .who{font:600 11px/1.3 var(--mono)}
 .member .mb button{padding:6px 9px;font-size:10px}
 .matrix{overflow-x:auto;margin-top:14px}
 .matrix table{border-collapse:collapse;font:11px/1 var(--mono);font-variant-numeric:tabular-nums}
@@ -205,7 +206,6 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <aside class="panel">
     <header>
       <h1>Null<br>Light</h1>
-      <p class="lede">A billiard table that remembers every line it draws. Light particles bounce freely until their next move would retrace a stored path; then they must turn. In depth mode the table becomes a tunnel you can orbit, the trails are real lines in space, and the memory shows as needles: each cell draws the headings it has already spent. Several layers run at once, each non-redundant on its own, and they are judged together: no two layers may hold the same structure, and structures that only exist where layers overlap count as emergent.</p>
     </header>
 
     <section class="now" aria-live="polite">
@@ -236,20 +236,17 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="matrix" id="cbMatrix"></div>
       <h3>Emergent structures</h3>
       <ol class="log" id="cbList"></ol>
-      <p class="cap">How the layers are judged together. Each layer earns <b>unique</b> structures that no other layer has found. A structure two layers both found is <b>shared</b> and counts against the group. A structure that appears only in the combined picture, and in no single layer, is <b>emergent</b> and worth three. The total is scaled by diversity (how unlike each other the layers look) and by how freely the particles still move. Two layers may never hold the same structure at the same time: the later one has it banned. Layers that drift more than 40% alike are pushed apart.</p>
     </section>
 
     <section>
       <h2>Structures <span id="stCount">0 found</span></h2>
       <div class="kinds" id="stKinds"></div>
       <ol class="log" id="stList"></ol>
-      <p class="cap">The combined picture is read in the one-point view as 32 × 32 screen regions × 12 line directions. Each region is labelled by its recent ink: <b>ray</b> (aimed at the vanishing point; in depth, motion into the tunnel), <b>arc</b> (running around it), <b>bundle</b> (parallel at another angle), <b>knot</b> (dense, no direction) or <b>void</b>. Touching regions with one label form a structure. A new one is a discovery. One that forms again while rarer ones wait, or holds over 6,000 steps, has its directions banned there for 3,000 steps.</p>
     </section>
 
     <section class="mem">
       <h2>Phase memory <span id="memPct">0</span></h2>
       <canvas id="memmap" width="128" height="128"></canvas>
-      <p class="cap" id="memCap"></p>
     </section>
 
     <section>
@@ -279,12 +276,11 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <label class="sel" for="sBlend">Overlap blend <select id="sBlend"></select></label>
         <label class="sel" for="sRule">Colour rule <select id="sRule"></select></label>
       </div>
-      <p class="keys"><kbd>Space</kbd> pause · <kbd>S</kbd> skip · <kbd>M</kbd> memory · <kbd>T</kbd> structures · <kbd>R</kbd> rules · <kbd>H</kbd> one-point view. In depth mode, drag the tunnel to orbit, scroll or pinch to zoom, double-click to return. Particles (per layer, up to 256), layers, arrangement, space, palette, blend and colour rule apply to the next field; speed runs up to 256× or Max, which steps as fast as this device allows; Auto picks the least-used option. The GPU draws depth fields, and flat fields that use Additive, Screen, Lighten or Paint over; the other eight blends are flat only and drawn on a canvas.</p>
     </section>
 
     <section id="shared">
       <h2>Shared fields <span id="netState">checking</span></h2>
-      <p class="cap" id="netNote" style="margin:0">Looking for the shared field server.</p>
+      <p class="cap" id="netNote" style="margin:0" hidden></p>
       <div id="netBody" hidden>
         <div id="compBox" class="comp" hidden>
           <h3>The Comp · live memory</h3>
@@ -318,7 +314,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <h2>Archive <span id="arcCount">0</span></h2>
       <p class="cap" id="arcRecipes" style="margin:0 0 12px">0 recipes explored</p>
       <div class="archive" id="archive"></div>
-      <p class="empty" id="arcEmpty">Skipped fields land here. Tap one to view it full size. The archive stays in this browser, and new fields must differ from everything in it.</p>
+      <p class="empty" id="arcEmpty"></p>
       <div class="btns" style="margin-top:12px"><button id="bErase" type="button" class="warn">Erase archive</button></div>
     </section>
   </aside>
@@ -540,17 +536,19 @@ class Field {
     this.latest = { step: 0, text: "The field is empty. Every heading in every cell is open." };
     this.forcedRing = new Uint8Array(400); this.ringPos = 0; this.ringSum = 0; this.ringFill = 0;
     this.parts = []; this.segs = new Float32Array(8 * 4096); this.nseg = 0; this.ord = null;
-    this.gcap = 0;
+    this.gcap = 0; this.gtotal = 0; this.pulseCursor = 0;
+    // a remote layer is run by someone else; it is kept current from their pulses and never ticks here
+    this.remote = false; this.rNeedles = null; this.rMap = null; this.rForced = 0;
   }
   // depth trails are also kept here, quantized, so saving never touches the page thread
   initGeo(cap) {
-    if (!this.d3 || !cap) return;
+    if (!cap) return;
     this.gcap = cap; this.gq = new Uint16Array(cap * 6); this.gc = new Uint8Array(cap); this.gb = new Uint32Array(cap); this.ghead = 0; this.gcount = 0;
   }
   geoPush(x1, y1, z1, x2, y2, z2, g, b) {
     const h = this.ghead, q = h * 6, Q = this.gq, f = v => v <= 0 ? 0 : v >= 1 ? 65535 : (v * 65535 + 0.5) | 0;
     Q[q] = f(x1); Q[q + 1] = f(y1); Q[q + 2] = f(z1); Q[q + 3] = f(x2); Q[q + 4] = f(y2); Q[q + 5] = f(z2);
-    this.gc[h] = g; this.gb[h] = b; this.ghead = (h + 1) % this.gcap; if (this.gcount < this.gcap) this.gcount++;
+    this.gc[h] = g; this.gb[h] = b; this.ghead = (h + 1) % this.gcap; if (this.gcount < this.gcap) this.gcount++; this.gtotal++;
   }
   sdf3(x, y, z) { return Math.max(this.sdf2(x, y), -z, z - this.Lz); }
   cell3(x, y, z) { return (clampI(Math.floor(z / this.Lz * this.GZ), this.GZ) * G3 + clampI(Math.floor(y * G3), G3)) * G3 + clampI(Math.floor(x * G3), G3); }
@@ -599,6 +597,7 @@ class Field {
   }
   takeSegs() { const out = this.segs.slice(0, this.nseg * 8); this.nseg = 0; return out; }
   heads() {
+    if (this.remote) return new Float32Array(0);
     const out = new Float32Array(this.parts.length * 7), zo = this.d3 ? this.z0 : 0;
     this.parts.forEach((P, i) => { out.set([P.x, P.y, this.d3 ? zo + P.z : 0, P.g, P.lx, P.ly, this.d3 ? zo + P.lz : 0], i * 7); });
     return out;
@@ -805,7 +804,7 @@ class Field {
   }
 
   tick(step) {
-    this.step = step;
+    this.step = step === undefined ? this.step + 1 : step;
     const recent = this.recent;
     for (const P of this.parts) {
       if (this.d3) {
@@ -847,7 +846,7 @@ class Field {
       const was = this.live[c.token];
       if (!was) {
         const entry = this.catalog[c.token];
-        live[c.token] = { since: now, banned: false };
+        live[c.token] = { since: now, banned: false, t: Date.now() };
         if (!entry) {
           this.catalog[c.token] = { n: 1, kind: c.kind, first: now };
           this.discoveries++;
@@ -878,7 +877,7 @@ class Field {
     });
   }
   fingerprint() { return fpOf(this.fpCounts, this.macroCap); }
-  forcedRate() { return this.ringFill ? this.ringSum / this.ringFill : 0; }
+  forcedRate() { return this.remote ? this.rForced : this.ringFill ? this.ringSum / this.ringFill : 0; }
   arrays() { return [this.mask, this.layer, this.used, this.owner, this.wall, this.fpCounts, this.recent, this.banMask, this.banUntil]; }
   headState() {
     const keys = ["marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
@@ -895,8 +894,66 @@ class Field {
     return { name: this.name, marks: this.marks, reachable: this.reachable, layerOpens: this.layerOpens, maxLayer: this.maxLayer, refusals: this.refusals,
       forced: this.forced, forcedRecent: this.forcedRate(), bounces: this.bounces, uniqueBounces: this.uniqueBounces, dyes: this.dyes, swaps: this.swaps,
       discoveries: this.discoveries, repeats: this.repeats, bans: this.bans, crossBans: this.crossBans, unique: this.unique, shared: this.shared,
-      emergentCredit: this.emergentCredit, contribution: this.contribution, live: this.comps.length, jolts: this.jolts, latest: this.latest, found: this.found.slice(0, 6) };
+      emergentCredit: this.emergentCredit, contribution: this.contribution, live: this.comps.length, jolts: this.jolts, latest: this.latest, found: this.found.slice(0, 6),
+      step: this.step, remote: this.remote };
   }
+  // ----- one layer saved on its own: the full memory, for whoever runs this layer next
+  async packLayer() {
+    const head = this.headState(); head.step = this.step;
+    return await zip(packBin(head, this.arrays()), false);
+  }
+  async loadLayer(gz) {
+    const { head, parts } = unpackBin(await zip(new Uint8Array(gz), true));
+    this.arrays().forEach((a, i) => { if (parts[i] && parts[i].byteLength === a.byteLength) new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(parts[i]); });
+    this.restore(head); this.step = head.step || this.step;
+  }
+  // newest trail segments since the last pulse, quantized like saved geometry
+  geoTail(cap) {
+    const n = Math.min(this.gtotal - this.pulseCursor, cap, this.gcount);
+    const q = new Uint16Array(n * 6), c = new Uint8Array(n), b = new Uint32Array(n);
+    for (let j = 0; j < n; j++) { const s = ((this.ghead - n + j) % this.gcap + this.gcap) % this.gcap; q.set(this.gq.subarray(s * 6, s * 6 + 6), j * 6); c[j] = this.gc[s]; b[j] = this.gb[s]; }
+    this.pulseCursor = this.gtotal;
+    return [q, c, b];
+  }
+  // ----- the small live summary peers need: screen memory, structures, counters, needles, map and new segments
+  async packPulse(stride) {
+    const keys = ["marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
+      "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest"];
+    const head = { step: this.step, forcedRate: this.forcedRate() }; for (const k of keys) head[k] = this[k];
+    const nd = this.d3 ? needleData(this, stride) : null, map = memImage(this), tail = this.gcap ? this.geoTail(8000) : [new Uint16Array(0), new Uint8Array(0), new Uint32Array(0)];
+    head.mapW = map.w;
+    const arrs = [this.recent, this.fpCounts, this.banMask, this.banUntil, map.data, ...tail];
+    if (nd) arrs.push(nd.cell, nd.mask, nd.layer, nd.owner);
+    return await zip(packBin(head, arrs), false);
+  }
+  async applyPulse(gz) {
+    const { head, parts } = unpackBin(await zip(new Uint8Array(gz), true));
+    const f32 = u => new Float32Array(u.slice().buffer), u16 = u => new Uint16Array(u.slice().buffer), u32 = u => new Uint32Array(u.slice().buffer);
+    for (const k in head) if (!["step", "forcedRate", "mapW"].includes(k)) this[k] = head[k];
+    this.step = head.step; this.rForced = head.forcedRate || 0;
+    this.recent.set(f32(parts[0])); this.fpCounts.set(f32(parts[1])); this.banMask.set(u16(parts[2])); this.banUntil.set(u32(parts[3]));
+    this.rMap = { w: head.mapW, data: new Uint8ClampedArray(parts[4].slice().buffer) };
+    const q = u16(parts[5]), c = parts[6], b = u32(parts[7]), n = c.length, segs = new Float32Array(n * 8);
+    for (let j = 0; j < n; j++) { for (let k = 0; k < 6; k++) segs[j * 8 + k] = q[j * 6 + k] / 65535; segs[j * 8 + 6] = c[j]; segs[j * 8 + 7] = b[j]; }
+    if (parts.length > 8) this.rNeedles = { cell: u16(parts[8]), mask: u16(parts[9]), layer: u16(parts[10]), owner: new Uint8Array(parts[11]) };
+    return segs;
+  }
+}
+// header JSON plus a list of binary parts
+function packBin(head, arrs) {
+  const hb = new TextEncoder().encode(JSON.stringify(head));
+  let total = 8 + hb.length; for (const a of arrs) total += 4 + a.byteLength;
+  const buf = new Uint8Array(total), dv = new DataView(buf.buffer);
+  dv.setUint32(0, hb.length); buf.set(hb, 4); let o = 4 + hb.length; dv.setUint32(o, arrs.length); o += 4;
+  for (const a of arrs) { dv.setUint32(o, a.byteLength); o += 4; buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o); o += a.byteLength; }
+  return buf;
+}
+function unpackBin(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), hl = dv.getUint32(0);
+  const head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + hl)));
+  let o = 4 + hl; const n = dv.getUint32(o); o += 4; const parts = [];
+  for (let i = 0; i < n; i++) { const len = dv.getUint32(o); o += 4; parts.push(u8.subarray(o, o + len)); o += len; }
+  return { head, parts };
 }
 
 // ----- structure detection on a screen memory (one layer's, or all layers summed)
@@ -995,29 +1052,43 @@ class Ensemble {
     this.ccatalog = {}; this.clive = {}; this.cfound = []; this.cdisc = 0; this.crep = 0; this.cbans = 0; this.crossBans = 0; this.ccomps = [];
     this.sim = this.members.map(() => this.members.map(() => 0)); this.maxCorr = 0; this.diversity = 1; this.score = 0;
     this.echo = { v: 0, id: null }; this.clatest = { step: 0, text: "" };
+    this.mode = "solo"; this.baseStep = 0; this.cnew = {};
   }
+  local(m) { return this.mode === "solo" || !m.remote; }
+  setOwned(list) {
+    this.mode = "layered"; if (!this.baseStep) this.baseStep = this.step;
+    const own = new Set(list);
+    for (const m of this.members) { const wasRemote = m.remote; m.remote = !own.has(m.idx); if (wasRemote && !m.remote) m.pulseCursor = m.gtotal; }
+  }
+  ownedCount() { return this.members.filter(m => !m.remote).length; }
+  // total work: in a shared field every layer counts its own steps from where the field was loaded
+  dstep() { return this.mode === "solo" ? this.step : this.baseStep + this.members.reduce((s, m) => s + Math.max(0, m.step - this.baseStep), 0); }
   spawn() { for (const m of this.members) m.spawn(); }
   tick() {
     this.step++;
-    for (const m of this.members) m.tick(this.step);
+    if (this.mode === "solo") for (const m of this.members) m.tick(this.step);
+    else for (const m of this.members) if (!m.remote) m.tick();
     if (this.step - this.lastAna >= ANALYSE_EVERY) { this.analyse(); this.lastAna = this.step; }
     if (archiveFps.length && this.step - this.lastEcho >= 1800 && this.step > 3000) { this.lastEcho = this.step; this.checkEcho(); }
   }
   analyse() {
-    const now = this.step, ms = this.members;
-    for (const m of ms) for (let r = 0; r < SR * SR; r++) if (m.banMask[r] && m.banUntil[r] <= now) m.banMask[r] = 0;
-    // 1. each layer alone
-    for (const m of ms) m.applyRules(detect(m.recent, m.regionInside, now), now);
-    // 2. no two layers may hold the same structure at once: the earliest holder keeps it
+    const now = this.step, ms = this.members, local = m => this.local(m);
+    for (const m of ms) if (local(m)) for (let r = 0; r < SR * SR; r++) if (m.banMask[r] && m.banUntil[r] <= m.step) m.banMask[r] = 0;
+    // 1. each layer alone; a remote layer's rules are applied by whoever runs it, here it is only read
+    for (const m of ms) {
+      if (local(m)) m.applyRules(detect(m.recent, m.regionInside, m.step), m.step);
+      else { m.comps = detect(m.recent, m.regionInside, m.step); for (const c of m.comps) c.banned = !!(m.live[c.token] && m.live[c.token].banned); }
+    }
+    // 2. no two layers may hold the same structure at once: the earliest holder (by the clock) keeps it
     if (ms.length > 1) {
       const holders = {};
-      ms.forEach(m => m.comps.forEach(c => { (holders[c.token] = holders[c.token] || []).push({ m, c, since: m.live[c.token].since }); }));
+      ms.forEach(m => m.comps.forEach(c => { const lv = m.live[c.token]; if (!lv) return; (holders[c.token] = holders[c.token] || []).push({ m, c, t: lv.t || lv.since || 0 }); }));
       for (const tok in holders) {
         const hs = holders[tok]; if (hs.length < 2) continue;
-        hs.sort((a, b) => a.since - b.since || a.m.idx - b.m.idx);
+        hs.sort((a, b) => a.t - b.t || a.m.idx - b.m.idx);
         for (let i = 1; i < hs.length; i++) {
           const { m, c } = hs[i], lv = m.live[tok];
-          if (lv.banned || !strict || c.kind === K_VOID) continue;
+          if (!local(m) || lv.banned || !strict || c.kind === K_VOID) continue;
           m.ban(c); lv.banned = true; c.banned = true; m.crossBans++; this.crossBans++;
           m.said(`dropped a ${describe(c, this.d3)} that layer ${hs[0].m.name} already holds`);
         }
@@ -1043,25 +1114,34 @@ class Ensemble {
         clive[c.token] = { since: now, banned: false };
         if (!entry) {
           this.ccatalog[c.token] = { n: 1, kind: c.kind, first: now }; this.cdisc++;
-          ms.forEach((m, i) => { m.emergentCredit += share[i] / all; });
+          ms.forEach((m, i) => { if (local(m)) m.emergentCredit += share[i] / all; });
           const text = describe(c, this.d3), who = ms.filter((m, i) => share[i] / all > 0.15).map(m => m.name).join(" + ");
           this.cfound.unshift({ step: now, kind: c.kind, text, who }); if (this.cfound.length > 8) this.cfound.pop();
-          this.clatest = { step: now, text: `emergent structure from layers ${who}: ${text}` };
+          this.clatest = { step: this.dstep(), text: `emergent structure from layers ${who}: ${text}` };
+          this.cnew[c.token] = { n: 1, kind: c.kind, text, who, t: Date.now() };
           logEv(this.id, `emergent: ${text} (layers ${who})`, "ok");
         } else {
           const ahead = entry.n > minN; entry.n++; this.crep++;
-          if (ahead && strict && c.kind !== K_VOID) { ms[lead].ban(c); clive[c.token].banned = true; this.cbans++; ms[lead].said(`led a repeat of an emergent ${describe(c, this.d3)}, so it was banned in this layer`); }
+          if (ahead && strict && c.kind !== K_VOID && local(ms[lead])) { ms[lead].ban(c); clive[c.token].banned = true; this.cbans++; ms[lead].said(`led a repeat of an emergent ${describe(c, this.d3)}, so it was banned in this layer`); }
         }
       } else {
         clive[c.token] = was;
-        if (!was.banned && strict && c.kind !== K_VOID && now - was.since > STALE) { ms[lead].ban(c); was.banned = true; this.cbans++; }
+        if (!was.banned && strict && c.kind !== K_VOID && now - was.since > STALE && local(ms[lead])) { ms[lead].ban(c); was.banned = true; this.cbans++; }
       }
       c.banned = clive[c.token].banned;
     }
     this.clive = clive; this.ccomps = ccomps;
-    for (const m of ms) { const rr = m.recent; for (let i = 0; i < rr.length; i++) rr[i] *= 0.85; }
+    for (const m of ms) if (local(m)) { const rr = m.recent; for (let i = 0; i < rr.length; i++) rr[i] *= 0.85; }
     this.judge();
   }
+  // emergent structures from a shared catalog count as already found here
+  mergeCollective(cat) {
+    for (const k in cat) if (!this.ccatalog[k]) this.ccatalog[k] = { n: cat[k].n || 1, kind: cat[k].kind || 0, first: 0 };
+    const list = Object.entries(cat).filter(([, v]) => v && v.text).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, 8);
+    if (list.length) this.cfound = list.map(([, v]) => ({ step: 0, kind: v.kind || 0, text: v.text, who: v.who || "" }));
+    this.cdisc = Object.keys(cat).length;
+  }
+  drainNew() { const o = this.cnew; this.cnew = {}; return o; }
   judge() {
     const ms = this.members, N = ms.length, count = {};
     for (const m of ms) for (const k in m.catalog) count[k] = (count[k] || 0) + 1;
@@ -1080,8 +1160,10 @@ class Ensemble {
         // two layers are drifting into the same picture: the one contributing less is knocked onto new headings
         this.lastCollabJolt = this.step;
         const [a, b] = pair, loser = ms[a].contribution <= ms[b].contribution ? ms[a] : ms[b], other = loser === ms[a] ? ms[b] : ms[a];
-        loser.jolt(); loser.said(`looked ${Math.round(mx * 100)}% like layer ${other.name}, so its particles were knocked onto new headings`);
-        logEv(this.id, `layers ${ms[a].name} and ${ms[b].name} looked ${Math.round(mx * 100)}% alike; layer ${loser.name} was jolted`, "echo");
+        if (this.local(loser)) {
+          loser.jolt(); loser.said(`looked ${Math.round(mx * 100)}% like layer ${other.name}, so its particles were knocked onto new headings`);
+          logEv(this.id, `layers ${ms[a].name} and ${ms[b].name} looked ${Math.round(mx * 100)}% alike; layer ${loser.name} was jolted`, "echo");
+        }
       }
     }
     const unique = ms.reduce((s, m) => s + m.unique, 0), shared = ms.reduce((s, m) => s + m.shared, 0);
@@ -1103,7 +1185,7 @@ class Ensemble {
     this.echo = best;
     if (strict && best.v > ECHO_LIMIT && this.step - this.lastEchoJolt > 2400) {
       this.lastEchoJolt = this.step;
-      for (const m of this.members) { m.jolt(); m.said(`the whole field looked ${Math.round(best.v * 100)}% like ${best.id}, so every particle was knocked onto a new heading`); }
+      for (const m of this.members) if (this.local(m)) { m.jolt(); m.said(`the whole field looked ${Math.round(best.v * 100)}% like ${best.id}, so every particle was knocked onto a new heading`); }
       logEv(this.id, `${Math.round(best.v * 100)}% like ${best.id}, all layers jolted`, "echo");
     }
   }
@@ -1116,7 +1198,7 @@ class Ensemble {
   stats() {
     const ms = this.members;
     const sum = k => ms.reduce((s, m) => s + m[k], 0);
-    return { step: this.step, time: this.time, rate: this.rate || 0, marks: sum("marks"), reachable: sum("reachable"), layerOpens: sum("layerOpens"), maxLayer: Math.max(...ms.map(m => m.maxLayer)),
+    return { step: this.dstep(), time: this.time, rate: this.rate || 0, mode: this.mode, cnew: this.drainNew(), marks: sum("marks"), reachable: sum("reachable"), layerOpens: sum("layerOpens"), maxLayer: Math.max(...ms.map(m => m.maxLayer)),
       refusals: sum("refusals"), forced: sum("forced"), forcedRecent: ms.reduce((s, m) => s + m.forcedRate(), 0) / ms.length, bounces: sum("bounces"), uniqueBounces: sum("uniqueBounces"),
       dyes: sum("dyes"), swaps: sum("swaps"), discoveries: sum("discoveries"), bans: sum("bans") + this.cbans, live: ms.reduce((s, m) => s + m.comps.length, 0),
       cdisc: this.cdisc, cfound: this.cfound.slice(0, 6), crossBans: this.crossBans, score: this.score, diversity: this.diversity, maxCorr: this.maxCorr,
@@ -1150,6 +1232,29 @@ class Ensemble {
     });
     return await zip(new Uint8Array(buf), false);
   }
+  async packGeoMember(idx, limit) {
+    const m = this.members[idx], n = m.gcap ? Math.min(m.gcount, limit) : 0;
+    const buf = new ArrayBuffer(8 + n * 17), dv = new DataView(buf);
+    dv.setUint32(0, 1); dv.setUint32(4, n); let o = 8;
+    for (let j = 0; j < n; j++) {
+      const s = ((m.ghead - n + j) % m.gcap + m.gcap) % m.gcap;
+      for (let q = 0; q < 6; q++) { dv.setUint16(o, m.gq[s * 6 + q]); o += 2; }
+      dv.setUint8(o, m.gc[s]); o += 1; dv.setUint32(o, m.gb[s]); o += 4;
+    }
+    return await zip(new Uint8Array(buf), false);
+  }
+  async loadGeoMember(idx, gz) {
+    const u = await zip(new Uint8Array(gz), true), dv = new DataView(u.buffer, u.byteOffset, u.byteLength), m = this.members[idx];
+    const n = dv.getUint32(4); let o = 8; const s = new Float32Array(n * 8);
+    for (let j = 0; j < n; j++) {
+      const k = j * 8;
+      for (let q = 0; q < 6; q++) { s[k + q] = dv.getUint16(o) / 65535; o += 2; }
+      s[k + 6] = dv.getUint8(o); o += 1; s[k + 7] = dv.getUint32(o); o += 4;
+      if (m.gcap) m.geoPush(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5], s[k + 6], s[k + 7]);
+    }
+    m.pulseCursor = m.gtotal;
+    return s;
+  }
   async loadGeo(gz) {
     const u = await zip(new Uint8Array(gz), true), dv = new DataView(u.buffer, u.byteOffset, u.byteLength), out = [];
     let o = 0; const nl = dv.getUint32(o); o += 4;
@@ -1179,7 +1284,7 @@ class Ensemble {
       for (const a of arrs) { new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(buf.subarray(o, o + a.byteLength)); o += a.byteLength; }
       m.restore(legacy ? head : head.members[i]);
     });
-    E.step = head.step || 0; E.time = head.time || 0; E.lastAna = head.lastAna || E.step;
+    E.step = head.step || 0; E.time = head.time || 0; E.lastAna = head.lastAna || E.step; E.baseStep = E.step;
     for (const m of E.members) m.step = E.step;
     if (!legacy && head.c) Object.assign(E, head.c);
     E.judge();
@@ -1200,6 +1305,7 @@ function fieldInfo(E) {
   };
 }
 function memImage(m) {
+  if (m.remote) return m.rMap ? { w: m.rMap.w, data: new Uint8ClampedArray(m.rMap.data) } : { w: m.d3 ? G3 : G, data: new Uint8ClampedArray((m.d3 ? G3 * G3 : G * G) * 4) };
   const cols = m.colors;
   if (m.d3) {
     const N = G3, d = new Uint8ClampedArray(N * N * 4), vals = new Float32Array(N * N), own = new Int8Array(N * N);
@@ -1231,6 +1337,7 @@ function memImage(m) {
 }
 // only cells that hold memory, on a lattice (stride 1 = every cell, 2 = every second cell on each axis)
 function needleData(m, stride) {
+  if (m.remote) { const r = m.rNeedles; return r ? { cell: r.cell.slice(), mask: r.mask.slice(), layer: r.layer.slice(), owner: r.owner.slice() } : { cell: new Uint16Array(0), mask: new Uint16Array(0), layer: new Uint16Array(0), owner: new Uint8Array(0) }; }
   const L = m.insideList, cells = [], masks = [], layers = [], owners = [];
   for (let i = 0; i < L.length; i++) {
     const c = L[i];
@@ -1245,7 +1352,7 @@ function overlayData(E, target) {
   const comps = target < 0 && E.members.length > 1 ? E.ccomps : (E.members[Math.max(0, target)] || E.members[0]).comps;
   const bans = new Uint8Array(SR * SR);
   const ms = target < 0 ? E.members : [E.members[Math.max(0, target)] || E.members[0]];
-  for (const m of ms) for (let r = 0; r < SR * SR; r++) if (m.banMask[r] && m.banUntil[r] > E.step) bans[r] = 1;
+  for (const m of ms) for (let r = 0; r < SR * SR; r++) if (m.banMask[r] && m.banUntil[r] > m.step) bans[r] = 1;
   return { comps: comps.map(c => ({ kind: c.kind, banned: !!c.banned, emergent: !!c.emergent, cells: c.cells, oris: c.oris })), bans };
 }
 
@@ -1255,7 +1362,7 @@ let lastT = 0, carry = 0, lastPost = 0, lastStats = 0, lastMem = 0, rateSteps = 
 function post(m, tr) { self.postMessage(m, tr || []); }
 function postFrame(now) {
   const ms = E.members, segs = ms.map(m => m.takeSegs()), heads = ms.map(m => m.heads());
-  post({ t: "frame", id: E.id, step: E.step, segs, heads }, segs.map(s => s.buffer).concat(heads.map(h => h.buffer)));
+  post({ t: "frame", id: E.id, step: E.dstep(), clock: E.step, steps: ms.map(m => m.step), segs, heads }, segs.map(s => s.buffer).concat(heads.map(h => h.buffer)));
   if (now - lastStats > 220) {
     lastStats = now;
     post({ t: "stats", id: E.id, s: E.stats(), overlay: overlayData(E, target), logs: logs.splice(0) });
@@ -1270,7 +1377,8 @@ function postFrame(now) {
 }
 function loop() {
   const t0 = performance.now();
-  if (E && running && !watching) {
+  const active = E && running && !watching && (E.mode === "solo" || E.ownedCount() > 0);
+  if (active) {
     if (!lastT) lastT = t0;
     const dt = Math.min(0.25, (t0 - lastT) / 1000); lastT = t0;
     const max = speed >= 999, want = max ? Infinity : dt * 60 * speed + carry;
@@ -1282,7 +1390,7 @@ function loop() {
     if (rateTime > 0.5) { E.rate = rateSteps / rateTime; rateSteps = 0; rateTime = 0; }
   } else lastT = t0;
   if (E && t0 - lastPost >= 15) { lastPost = t0; postFrame(t0); }
-  setTimeout(loop, E && running && !watching && speed >= 999 ? 0 : 4);
+  setTimeout(loop, active && speed >= 999 ? 0 : 4);
 }
 self.onmessage = async e => {
   const m = e.data;
@@ -1313,7 +1421,31 @@ self.onmessage = async e => {
     else if (m.t === "needles") { needlesOn = m.v; if (m.stride) needleStride = m.stride; lastMem = 0; }
     else if (m.t === "target") { target = m.v; lastStats = lastMem = 0; }
     else if (m.t === "archive") archiveFps = m.list.map(x => ({ id: x.id, fp: Float32Array.from(x.fp) }));
-    else if (m.t === "setStep" && E) { E.step = m.v; for (const f of E.members) f.step = m.v; }
+    else if (m.t === "setStep" && E) { E.step = m.v; E.baseStep = m.v; for (const f of E.members) f.step = m.v; }
+    // ----- per-person layers
+    else if (m.t === "layered" && E) { E.setOwned(m.owned || []); lastT = 0; }
+    else if (m.t === "own" && E) {
+      const own = E.members.filter(f => !f.remote).map(f => f.idx).filter(i => i !== m.idx);
+      if (m.on) own.push(m.idx);
+      E.setOwned(own); lastT = 0;
+      post({ t: "owned", req: m.req, step: E.members[m.idx].step });
+    } else if (m.t === "packLayer") {
+      const f = E.members[m.idx], gz = await f.packLayer(), geo = await E.packGeoMember(m.idx, m.geoLimit || 25000);
+      post({ t: "packedLayer", req: m.req, step: f.step, b64: toB64(gz), geoB64: toB64(geo) });
+    } else if (m.t === "packPulse") {
+      const f = E.members[m.idx], gz = await f.packPulse(needleStride);
+      post({ t: "packedPulse", req: m.req, step: f.step, b64: toB64(gz), move: `step ${commas(f.latest.step)} · layer ${f.name} · ${f.latest.text}`.slice(0, 200) });
+    } else if (m.t === "loadLayer") {
+      const f = E.members[m.idx];
+      if (m.state) await f.loadLayer(m.state);
+      const segs = m.geo ? await E.loadGeoMember(m.idx, m.geo) : new Float32Array(0);
+      post({ t: "layerLoaded", req: m.req, step: f.step, segs }, [segs.buffer]);
+    } else if (m.t === "pulse") {
+      const f = E.members[m.idx];
+      const segs = f.remote ? await f.applyPulse(m.data) : new Float32Array(0);
+      if (E.ownedCount() === 0) E.analyse();
+      post({ t: "pulsed", req: m.req, step: f.step, segs }, [segs.buffer]);
+    } else if (m.t === "collective" && E) E.mergeCollective(m.catalog || {});
   } catch (err) { post({ t: "error", req: m.req, message: String(err && err.message || err) }); }
 };
 post({ t: "ready" });
@@ -1331,7 +1463,7 @@ const STORE = "nullLight.v1", CHECKPOINT_MS = 20000;
 const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256, 999];
 const PCOUNTS = [1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
 const GLOWS = [
-  { key: "auto", name: "Auto (keeps lines readable)", half: -1 },
+  { key: "auto", name: "Auto", half: -1 },
   { key: "perm", name: "Permanent", half: 0 },
   { key: "long", name: "Long (100k-step half-life)", half: 100000 },
   { key: "mid", name: "Medium (30k-step half-life)", half: 30000 },
@@ -1664,6 +1796,7 @@ function accUpdate(T, mats, full, steps, limit) {
     T.drawn[i] = R.total;
     if (n <= 0) return;
     setBlend(L.glBlend);
+    gl.uniform1f(U(P.lines, "u_step"), L.step || view.step);
     gl.uniform3fv(U(P.lines, "u_cols"), L.colsFlat); gl.uniform1f(U(P.lines, "u_gain"), trailGain(L));
     gl.bindVertexArray(R.vao); drawRingRange(L, (R.head - n + R.cap) % R.cap, n);
   });
@@ -1704,9 +1837,10 @@ function drawOverlays(mats, pxScale, dim) {
   for (const L of vis) {
     const hd = L.heads; if (!hd) continue;
     const np = hd.length / 7, l0 = o / 5;
-    for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k + 4]; dynData[o + 1] = hd[k + 5]; dynData[o + 2] = hd[k + 6]; dynData[o + 3] = view.step; dynData[o + 4] = hd[k + 3]; dynData[o + 5] = hd[k]; dynData[o + 6] = hd[k + 1]; dynData[o + 7] = hd[k + 2]; dynData[o + 8] = view.step; dynData[o + 9] = hd[k + 3]; o += 10; }
+    const b = L.step || view.step;
+    for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k + 4]; dynData[o + 1] = hd[k + 5]; dynData[o + 2] = hd[k + 6]; dynData[o + 3] = b; dynData[o + 4] = hd[k + 3]; dynData[o + 5] = hd[k]; dynData[o + 6] = hd[k + 1]; dynData[o + 7] = hd[k + 2]; dynData[o + 8] = b; dynData[o + 9] = hd[k + 3]; o += 10; }
     const p0 = o / 5;
-    for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k]; dynData[o + 1] = hd[k + 1]; dynData[o + 2] = hd[k + 2]; dynData[o + 3] = view.step; dynData[o + 4] = hd[k + 3]; o += 5; }
+    for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k]; dynData[o + 1] = hd[k + 1]; dynData[o + 2] = hd[k + 2]; dynData[o + 3] = b; dynData[o + 4] = hd[k + 3]; o += 5; }
     ranges.push([L, l0, np * 2, p0, np]);
   }
   if (!o) return;
@@ -1748,11 +1882,11 @@ function renderGL() {
   const moving = now - (GLR.lastMove || 0) < 150;
   if (!GLR.valid || moved) { accUpdate(T, mats, true, 0, moving ? Math.ceil(500000 / view.layers.length) : Infinity); GLR.partial = moving; }
   else if (GLR.partial && !moving) { accUpdate(T, mats, true, 0); GLR.partial = false; }
-  else accUpdate(T, mats, false, view.step - GLR.lastStep);
+  else accUpdate(T, mats, false, (view.clock || 0) - (GLR.lastClock || 0));
   // needles refresh at most once a second, less often when frames are slow
   const slow = GLR.frameMs > 45 ? Math.min(8, Math.round(GLR.frameMs / 25)) : 1;
   if (!moving && (GLR.ndlStale || (GLR.ndlDirty && now - (GLR.lastNdl || 0) > 1000 * slow))) { ndlUpdate(T, mats, 1); GLR.ndlDirty = false; GLR.ndlStale = false; GLR.lastNdl = now; }
-  GLR.valid = true; GLR.key = key; GLR.lastStep = view.step;
+  GLR.valid = true; GLR.key = key; GLR.lastStep = view.step; GLR.lastClock = view.clock || 0;
   const dim = fadeDim(), keepNdl = set.memView;
   if (GLR.ndlStale) set.memView = false;
   composite(T, null, w, h, dim);
@@ -1788,7 +1922,7 @@ function setupField(info) {
   const recipe = info.recipe, space = NL.spaceOf(recipe);
   const gpuBlends = recipe.members.every(m => (NL.BLENDS.find(b => b.key === m.blend) || {}).gl);
   const useGL = (space === "3d" || gpuBlends) && (GLR.ok || (!GLR.tried && (GLR.tried = true, initGL())));
-  view = { id: info.id, recipe, space, gl: useGL, step: info.step, lastStep: info.step, decay: 0, shared: null, layers: [] };
+  view = { id: info.id, recipe, space, gl: useGL, step: info.step, clock: info.step, lastStep: info.step, decay: 0, shared: null, layers: [] };
   view.layers = info.members.map((mi, i) => {
     const r = recipe.members[i], colors = NL.colorsFor(r), pal = NL.PALETTES.find(p => p.key === r.pal) || NL.PALETTES[0];
     let blend = NL.BLENDS.find(b => b.key === r.blend) || NL.BLENDS[0];
@@ -1796,7 +1930,8 @@ function setupField(info) {
     const t = colors[0].rgb, tint = [(t[0] / 255) * 0.5 + 0.45, (t[1] / 255) * 0.5 + 0.45, (t[2] / 255) * 0.5 + 0.45];
     const colsFlat = new Float32Array(36); colors.forEach((c, j) => { colsFlat[j * 3] = c.rgb[0] / 255; colsFlat[j * 3 + 1] = c.rgb[1] / 255; colsFlat[j * 3 + 2] = c.rgb[2] / 255; });
     return { i, name: NL.LAYER_NAMES[i], recipe: r, colors, blend, glBlend, tint, colsFlat, contour: mi.contour, insideList: mi.insideList, GZ: mi.GZ, z0: mi.z0, Lz: mi.Lz,
-      tableName: mi.name, note: mi.note, pegs: mi.pegs, palName: pal.name, heads: null, visible: true, ring: null, nd: null, ndData: null, alphaMul: 1 };
+      tableName: mi.name, note: mi.note, pegs: mi.pegs, palName: pal.name, heads: null, visible: true, ring: null, nd: null, ndData: null, alphaMul: 1,
+      step: info.step, lastBirth: -1, drips: [] };
   });
   lastShape = recipe.members[0].shape;
   glc.hidden = !useGL; rim.hidden = useGL; trail.hidden = useGL;
@@ -1807,7 +1942,7 @@ function setupField(info) {
   if (useGL) for (const L of view.layers) glLayer(L);
   renderRim();
   phase = "draw"; overlay = null; stats = null;
-  if (info.geoSegs) info.geoSegs.forEach((g, i) => { const L = view.layers[i]; if (!L) return; if (useGL) ringAppend(L, g); else strokeSegs(L, g); });
+  if (info.geoSegs) info.geoSegs.forEach((g, i) => { const L = view.layers[i]; if (!L) return; for (let k = 7; k < g.length; k += 8) if (g[k] > L.lastBirth) L.lastBirth = g[k]; if (useGL) ringAppend(L, g); else strokeSegs(L, g); });
   setState("Drawing", "");
   fieldLabels(); buildCollab();
   if (target >= view.layers.length) setTarget(-1);
@@ -1822,9 +1957,6 @@ function fieldLabels() {
   setText($("cornerL"), `${view.id} · ${view.space === "3d" ? "depth" : "flat"} · ${n} layer${n > 1 ? "s" : ""}`);
   setText($("dShape"), view.layers.map(L => `${n > 1 ? L.name + ": " : ""}${L.tableName}${view.space === "3d" ? " tunnel" : ""}`).join(" · "));
   setText($("dMeta"), `${view.space === "3d" ? (r.arrange === "stack" && n > 1 ? "layers stacked along the tunnel · " : "one-point perspective · ") : ""}${L0.recipe.count} particles per layer · ${n * 12} colours`);
-  $("memCap").textContent = view.space === "3d"
-    ? "40 × 40 cells across, 16 headings each, seen straight down the tunnel: each pixel sums a column of cells. In the tunnel itself the same memory is drawn as needles: each cell shows a short line for every heading it has spent in its current layer, so the stored memory reads as lines in space. A full star means the cell is about to open a new layer."
-    : "128 × 128 cells, 12 headings each. A particle may enter a cell only on a heading that cell has not used in its current layer; otherwise it turns to the nearest unused one. When a cell has used all 12, it opens a new layer. Brightness shows how full the current layer is; tint shows the colour that last lit the cell.";
   if (!$("fieldName").value || $("fieldName").dataset.auto === "1") { $("fieldName").value = `${L0.tableName}${view.space === "3d" ? " tunnel" : ""} × ${n}`; $("fieldName").dataset.auto = "1"; }
 }
 
@@ -1922,19 +2054,47 @@ function drawStructures() {
 }
 
 // ================= messages from the simulation =================
+// every layer keeps its own step; a remote layer's segments are only drawn once (newer births than already shown)
+function drawLayerSegs(L, s) {
+  if (!s || !s.length) return;
+  for (let k = 7; k < s.length; k += 8) if (s[k] > L.lastBirth) L.lastBirth = s[k];
+  if (view.gl) ringAppend(L, s); else { (L.pend = L.pend || []).push(s); L.pendN = (L.pendN || 0) + s.length / 8; }
+}
+function applySegs(idx, s, dripMs) {
+  const L = view && view.layers[idx]; if (!L || !s || !s.length) return;
+  let first = 0; while (first < s.length / 8 && s[first * 8 + 7] <= L.lastBirth) first++;
+  const fresh = first ? s.slice(first * 8) : s; if (!fresh.length) return;
+  for (let k = 7; k < fresh.length; k += 8) if (fresh[k] > L.lastBirth) L.lastBirth = fresh[k];
+  if (!dripMs) { if (view.gl) ringAppend(L, fresh); else { (L.pend = L.pend || []).push(fresh); L.pendN = (L.pendN || 0) + fresh.length / 8; } return; }
+  (L.drips = L.drips || []).push({ s: fresh, t0: performance.now(), dur: dripMs, done: 0 });
+}
+// peers' light arrives in pulses; it is drawn out over the gap between pulses so their layers look live
+function dripTick() {
+  if (!view) return;
+  const now = performance.now();
+  for (const L of view.layers) {
+    if (!L.drips || !L.drips.length) continue;
+    for (const d of L.drips) {
+      const n = d.s.length / 8, upto = Math.min(n, Math.ceil(n * Math.min(1, (now - d.t0) / d.dur)));
+      if (upto > d.done) { const part = d.s.subarray(d.done * 8, upto * 8); if (view.gl) ringAppend(L, part); else { (L.pend = L.pend || []).push(part.slice()); L.pendN = (L.pendN || 0) + upto - d.done; } d.done = upto; }
+    }
+    L.drips = L.drips.filter(d => d.done < d.s.length / 8);
+  }
+}
 function onFrame(m) {
   if (!view || m.id !== view.id) return;
-  const steps = m.step - view.step; view.step = m.step;
-  m.segs.forEach((s, i) => {
-    const L = view.layers[i]; if (!L) return;
-    L.heads = m.heads[i];
-    if (view.gl) ringAppend(L, s); else if (s.length) { (L.pend = L.pend || []).push(s); L.pendN = (L.pendN || 0) + s.length / 8; }
-  });
+  const clock = m.clock != null ? m.clock : m.step, steps = clock - (view.clock != null ? view.clock : clock);
+  view.clock = clock; view.step = m.step;
+  if (m.steps) m.steps.forEach((st, i) => { if (view.layers[i]) view.layers[i].step = st; });
+  m.segs.forEach((s, i) => { const L = view.layers[i]; if (!L) return; L.heads = m.heads[i]; drawLayerSegs(L, s); });
   if (!view.gl) canvasAfterglow(steps);
 }
 function onStats(m) {
   if (!view || m.id !== view.id) return;
   stats = m.s; overlay = m.overlay;
+  const sh = view.shared;
+  if (sh && sh.layered && m.s.cnew && Object.keys(m.s.cnew).length)
+    api("rpc/nl_merge_collective", { p_field: sh.fieldId, p_entries: m.s.cnew }).then(cat => simSend({ t: "collective", catalog: cat || {} })).catch(() => {});
   // flat trails thin out as the field gets deeper, so dense areas stay coloured instead of burning to white
   m.s.members.forEach((ms, i) => { const L = view.layers[i]; if (L) L.alphaMul = Math.max(0.35, 1 / Math.sqrt(1 + 0.25 * ms.marks / Math.max(1, ms.reachable))); });
   for (const [id, msg, cls] of m.logs) log(id, msg, cls);
@@ -1983,7 +2143,7 @@ function updateHud() {
   else setHTML(e, `– <small>measuring</small>`);
   e.classList.toggle("hot", !!(s.echo && s.echo.v > ECHO_LIMIT));
   setText($("memPct"), `${fmt(s.marks)} entries · ${fmt(s.reachable)} per layer`);
-  setText($("cornerH"), view.gl && view.space === "3d" ? (isHome() ? "drag to orbit" : "double-click for the one-point view") : "");
+
 }
 function setTarget(t) {
   target = t; simSend({ t: "target", v: t });
@@ -1997,7 +2157,15 @@ function buildCollab() {
     const r = L.recipe, rule = NL.RULES.find(x => x.key === r.rule) || NL.RULES[0];
     const d = document.createElement("div"); d.className = "member" + (target === i ? " target" : ""); d.id = `cbm${i}`;
     d.innerHTML = `<div class="mh"><h4><i style="background:${L.colors[0].css}"></i>Layer ${L.name}</h4><div class="mb"><button type="button" data-a="map" aria-pressed="false">Map</button>${view.gl ? `<button type="button" data-a="vis" aria-pressed="true">Shown</button>` : ""}</div></div>
-      <div class="rc"></div><div class="swatches"></div><div class="ms"></div><div class="cbar"><i></i></div>`;
+      <div class="rc"></div><div class="who" hidden></div><div class="swatches"></div><div class="ms"></div><div class="cbar"><i></i></div>`;
+    const rb = document.createElement("button"); rb.type = "button"; rb.dataset.a = "run"; rb.hidden = true;
+    rb.addEventListener("click", async () => {
+      const sh = view && view.shared; if (!sh || !sh.layered || layerBusy) return;
+      layerBusy = true;
+      try { if (sh.own.has(i)) { if (sh.own.size > 1) await releaseLayer(i, true); } else if (await claimLayer(i)) {} else log(view.id, `layer ${L.name} was just taken by someone else`, "echo"); } catch (e) {}
+      layerBusy = false; sharedUI();
+    });
+    d.querySelector(".mb").prepend(rb);
     d.querySelector(".rc").textContent = `${L.tableName}${view.space === "3d" ? " tunnel" : ""} · ${L.palName} · ${L.blend.name}${view.gl && !L.blend.gl ? " (drawn additive)" : ""} · ${rule.name}`;
     const sw = d.querySelector(".swatches"); for (const c of L.colors) { const i2 = document.createElement("i"); i2.style.background = c.css; sw.append(i2); }
     d.querySelector('[data-a="map"]').addEventListener("click", () => setTarget(target === i ? -1 : i));
@@ -2006,7 +2174,21 @@ function buildCollab() {
     box.append(d);
   });
   $("cbMatrix").innerHTML = ""; $("cbList").innerHTML = "";
-  setText($("cbScore"), "0"); setText($("cbVerdict"), n > 1 ? "judging the layers together" : "one layer: add layers in Controls to collaborate");
+  setText($("cbScore"), "0"); setText($("cbVerdict"), "");
+}
+function updateLayerCards() {
+  const sh = view && view.shared; if (!view) return;
+  view.layers.forEach((L, i) => {
+    const d = $(`cbm${i}`); if (!d) return;
+    const who = d.querySelector(".who"), rb = d.querySelector('[data-a="run"]');
+    if (!sh || !sh.layered) { who.hidden = true; rb.hidden = true; return; }
+    const r = (sh.layers || []).find(l => l.idx === i), mine = sh.own.has(i), free = !mine && (!r || leaseFree(r));
+    who.hidden = false;
+    setText(who, mine ? `you (${net.handle})` : free ? "free" : r.holder_handle);
+    who.style.color = mine ? "var(--ok)" : free ? "var(--dim)" : "var(--ink)";
+    rb.hidden = !(free || (mine && sh.own.size > 1));
+    setText(rb, mine ? "Hand over" : "Run");
+  });
 }
 function updateCollab() {
   const s = stats; if (!s || !view) return;
@@ -2015,10 +2197,10 @@ function updateCollab() {
   const uniq = s.members.reduce((a, m) => a + m.unique, 0), shared = s.members.reduce((a, m) => a + m.shared, 0);
   setText($("cbVerdict"), n > 1
     ? `${uniq} unique · ${s.cdisc} emergent · ${shared} shared · ${s.crossBans} cross-bans · diversity ${s.diversity.toFixed(2)}`
-    : `${uniq} structures from one layer. Add layers in Controls to judge a collaboration.`);
+    : `${uniq} unique`);
   s.members.forEach((m, i) => {
     const d = $(`cbm${i}`); if (!d) return;
-    setHTML(d.querySelector(".ms"), `<b>${m.discoveries}</b> found · <b>${m.unique}</b> unique · ${m.shared} shared · ${m.emergentCredit.toFixed(1)} emergent credit · ${m.crossBans} dropped · ${Math.round(m.forcedRecent * 100)}% forced · ${Math.round(m.contribution * 100)}% of the credit`);
+    setHTML(d.querySelector(".ms"), `${view.shared && view.shared.layered ? `step <b>${commas(m.step || 0)}</b> · ` : ""}<b>${m.discoveries}</b> found · <b>${m.unique}</b> unique · ${m.shared} shared · ${m.emergentCredit.toFixed(1)} emergent credit · ${m.crossBans} dropped · ${Math.round(m.forcedRecent * 100)}% forced · ${Math.round(m.contribution * 100)}% of the credit`);
     d.querySelector(".cbar i").style.width = (m.contribution * 100) + "%";
   });
   if (n > 1 && s.sim) {
@@ -2030,10 +2212,10 @@ function updateCollab() {
         return `<td style="background:rgba(${hot ? "255,138,116" : "245,241,230"},${(0.08 + a * 0.35).toFixed(2)})">${Math.round(v * 100)}%</td>`;
       }).join("") + "</tr>";
     });
-    setHTML($("cbMatrix"), h + "</table><p class=\"cap\" style=\"margin:6px 0 0\">How alike each pair of layers looks in the combined picture. Above 40%, the layer with less credit is pushed apart.</p>");
+    setHTML($("cbMatrix"), h + "</table>");
   } else setHTML($("cbMatrix"), "");
   const list = (s.cfound || []).map(f => `<li class="find"><b>${fmt(f.step)}</b><span style="color:${NL.KINDS[f.kind].col}">${esc(f.text)} · layers ${esc(f.who)}</span></li>`).join("");
-  setHTML($("cbList"), list || `<li><b></b><span>${n > 1 ? "None yet. They appear when layers overlap into a structure none of them holds alone." : "Needs two or more layers."}</span></li>`);
+  setHTML($("cbList"), list || "");
 }
 function updateStructPanel() {
   const s = stats; if (!s) return;
@@ -2044,7 +2226,7 @@ function updateStructPanel() {
   found.sort((a, b) => b.step - a.step);
   const multi = view.layers.length > 1;
   setHTML($("stList"), found.slice(0, 8).map(f => `<li class="find"><b>${fmt(f.step)}</b><span style="color:${NL.KINDS[f.kind].col}">${multi ? "layer " + f.who + " · " : ""}${esc(f.text)}</span></li>`).join("")
-    || `<li><b></b><span>Nothing yet. Structures show up after a few thousand steps.</span></li>`);
+    || "");
 }
 
 // ================= recipes and the archive =================
@@ -2182,7 +2364,7 @@ async function saveStill() {
     else { c = document.createElement("canvas"); c.width = c.height = W; const x = c.getContext("2d"); x.fillStyle = "#05060a"; x.fillRect(0, 0, W, W); x.drawImage(rim, 0, 0); x.drawImage(trail, 0, 0); }
     const blob = await new Promise(r => c.toBlob(r, "image/png"));
     const url = URL.createObjectURL(blob), name = `null-light-${view.id}-step-${view.step}.png`;
-    openViewer(url, `${view.id} at step ${commas(view.step)} · ${c.width} × ${c.height} PNG · ${(blob.size / 1048576).toFixed(1)} MB${location.hostname.endsWith("hexfield.org") ? "" : " · if the download button does nothing here, right-click the picture to save it"}`, name);
+    openViewer(url, `${view.id} at step ${commas(view.step)} · ${c.width} × ${c.height} PNG · ${(blob.size / 1048576).toFixed(1)} MB`, name);
   } catch (e) { log(view.id, `still failed: ${e.message}`, "echo"); }
   busy.hidden = true;
 }
@@ -2281,7 +2463,7 @@ function ensureHandle() {
 }
 function needHandle() {
   const h = $("handle").value.trim();
-  if (!h) { setText($("myRun"), "Add your name first, so the board knows whose steps these are."); $("handle").focus(); return null; }
+  if (!h) { setText($("myRun"), "Name needed"); $("handle").focus(); return null; }
   net.handle = h; try { localStorage.setItem("nl.handle", h); } catch (e) {}
   return h;
 }
@@ -2292,27 +2474,23 @@ async function netCheck() {
     net.comp = comp && comp[0] || null;
     if (!net.online) { net.online = true; $("netBody").hidden = false; }
     setText($("netState"), "online");
-    setText($("netNote"), "The Comp is one field that never ends: whoever opens hexfield.org picks it up exactly where the last session stopped, memory and picture included. One person runs it at a time and everyone else watches live; when the runner leaves, the next visitor takes over automatically. Progress saves every 20 seconds, and the board counts the steps each person adds.");
     renderFields(); renderBoard(); renderComp();
   } catch (e) {
     net.online = false; $("netBody").hidden = true;
     setText($("netState"), "offline");
-    setText($("netNote"), location.hostname.endsWith("hexfield.org")
-      ? `The shared field server did not answer (${e.message}). Solo fields still work; try again in a minute.`
-      : "Shared fields run at hexfield.org. Here you can still run solo fields, which save in this browser.");
   }
 }
 const leaseFree = row => !row.holder_handle || !row.lease_until || new Date(row.lease_until) < new Date();
 function renderFields() {
   const ul = $("fieldList"); ul.innerHTML = "";
-  if (!net.list.length) { ul.innerHTML = `<li><small>No shared fields yet. Share this one to start.</small></li>`; return; }
+  if (!net.list.length) { ul.innerHTML = ""; return; }
   for (const row of net.list) {
     const mine = view && view.shared && view.shared.fieldId === row.id;
     const li = document.createElement("li"); if (mine) li.className = "mine";
     const b = document.createElement("b"); b.textContent = row.main ? `${row.name} · the Comp` : row.name;
     const s = document.createElement("small"); s.textContent = `step ${commas(row.step)} · ${leaseFree(row) ? "free to run" : "running: " + row.holder_handle} · by ${row.created_by}`;
     const btn = document.createElement("button"); btn.type = "button"; btn.textContent = mine ? "Open" : "Join"; btn.disabled = !!mine;
-    btn.addEventListener("click", () => joinField(row.id));
+    btn.addEventListener("click", () => row.main ? joinComp(row.id) : joinField(row.id));
     li.append(b, btn, s); ul.append(li);
   }
 }
@@ -2321,21 +2499,30 @@ async function renderBoard() {
     const rows = await api("rpc/nl_leaderboard", { p_field: view && view.shared ? view.shared.fieldId : null }) || [];
     setText($("boardTitle"), view && view.shared ? `Board · ${view.shared.name}` : "Board · all fields");
     const ol = $("board"); ol.innerHTML = "";
-    if (!rows.length) { ol.innerHTML = `<li><span>No steps on the board yet.</span><b></b></li>`; return; }
+    if (!rows.length) { ol.innerHTML = ""; return; }
     for (const r of rows) { const li = document.createElement("li"); li.innerHTML = "<span></span><b></b>"; li.firstChild.textContent = r.handle; li.lastChild.textContent = commas(r.steps); ol.append(li); }
   } catch (e) {}
 }
 function sharedUI() {
   const sh = view && view.shared;
+  if (sh && sh.layered) {
+    $("bShare").hidden = true; $("bLeave").hidden = false; $("bTake").hidden = true;
+    $("bNew").disabled = true; $("bNew").title = "Go solo to skip"; setText($("bLeave"), "Go solo");
+    const own = [...sh.own].sort().map(i => NL.LAYER_NAMES[i]), others = (sh.layers || []).filter(l => !sh.own.has(l.idx) && !leaseFree(l)).map(l => `${l.holder_handle} on ${NL.LAYER_NAMES[l.idx]}`);
+    const el = $("dShared"); el.hidden = false;
+    setText(el, `the Comp · ${own.length ? "you: " + own.join(", ") : "watching"}${others.length ? " · " + others.join(", ") : ""}`);
+    setText($("myRun"), "");
+    updateLayerCards();
+    return;
+  }
   $("bShare").hidden = !!sh; $("bLeave").hidden = !sh; $("bTake").hidden = !(sh && sh.role === "watcher");
   $("bNew").disabled = !!sh; $("bNew").title = sh ? "Leave the shared field to skip" : "";
   const el = $("dShared"); el.hidden = !sh;
-  if (sh) setText(el, sh.main ? (sh.role === "runner" ? "the Comp · you are running it; it saves every 20 s and passes on when you leave" : `the Comp · watching ${sh.holder || "nobody"} live; you take over when they leave`)
+  if (sh) setText(el, sh.main ? (sh.role === "runner" ? "the Comp · running" : `the Comp · ${sh.holder || "free"}`)
     : sh.role === "runner" ? `shared field "${sh.name}" · you are running it` : `shared field "${sh.name}" · watching ${sh.holder || "nobody"}`);
   setText($("bLeave"), sh && sh.main ? "Go solo" : "Leave field");
-  if (sh && sh.role === "runner") setText($("myRun"), `Your run: ${dur(sh.myTime)} · ${commas(view.step - sh.joinStep)} steps run.`);
-  else if (sh) setText($("myRun"), sh.holder ? `${sh.holder} is running this field. The picture refreshes when they save.` : "Nobody is running this field. Take over to continue it.");
-  else setText($("myRun"), "");
+  if (sh && sh.role === "runner") setText($("myRun"), `${dur(sh.myTime)} · +${commas(view.step - sh.joinStep)}`);
+  else setText($("myRun"), sh && sh.holder ? sh.holder : "");
 }
 async function packForShare() {
   const p = await simCall({ t: "pack", b64: true, geo: true, geoLimit: 40000 });
@@ -2351,9 +2538,11 @@ async function shareField(opts = {}) {
     const id = await api("rpc/nl_create_field", { p_name: name, p_recipe: view.recipe, p_handle: handle, p_runner: net.runner, p_state: p.b64, p_image: image, p_geometry: geometry, p_step: p.step, p_main: !!opts.main });
     view.shared = { fieldId: id, name, main: !!opts.main, role: "runner", ckStep: p.step, ckAt: Date.now(), joinStep: p.step, myTime: 0, holder: handle };
     idb.del("solo"); log(view.id, opts.main ? `started the Comp: everyone who visits will continue this field` : `shared as "${name}"`, "ok"); sharedUI(); ok = true;
+    if (opts.main) view.shared.role = "watcher";
   } catch (e) { setText($("myRun"), `Could not share: ${e.message}`); }
   net.busy = false; $("bShare").disabled = false;
-  netCheck();
+  await netCheck();
+  if (ok && opts.main && net.comp) await joinComp(net.comp.id);
   return ok;
 }
 // load a shared field exactly as its last session left it (memory, trails and step), then run it if nobody else is
@@ -2378,6 +2567,142 @@ async function joinField(id, opts = {}) {
   } catch (e) { setText($("myRun"), `Could not join: ${e.message}`); simSend({ t: "run", v: set.running }); }
   net.busy = false;
 }
+// ================= the Comp, one layer per person =================
+// Everyone in the Comp runs their own layer at the same time. Each runner pulses a small summary every 4 s and saves
+// the full layer every 20 s; everyone reads the other layers' pulses, so the cross-layer rules and the picture stay live.
+set.adopt = true;
+function parseGeo(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = [];
+  let o = 0; const nl = dv.getUint32(o); o += 4;
+  for (let li = 0; li < nl; li++) {
+    const n = dv.getUint32(o); o += 4; const s = new Float32Array(n * 8);
+    for (let j = 0; j < n; j++) { const k = j * 8; for (let q = 0; q < 6; q++) { s[k + q] = dv.getUint16(o) / 65535; o += 2; } s[k + 6] = dv.getUint8(o); o += 1; s[k + 7] = dv.getUint32(o); o += 4; }
+    out.push(s);
+  }
+  return out;
+}
+async function applyLayerGeometry(idx, b64) { const g = parseGeo(await zip(fromB64(b64), true)); if (g[0]) applySegs(idx, g[0], 0); }
+async function applyLayerPulse(idx, b64, dripMs) {
+  const buf = fromB64(b64).buffer, r = await simCall({ t: "pulse", idx, data: buf }, [buf]);
+  applySegs(idx, r.segs, dripMs);
+}
+async function joinComp(id) {
+  ensureHandle(); if (net.busy) return; net.busy = true;
+  try {
+    await leaveShared();
+    if (view && !view.shared) await autosave();
+    const rows = await api(`nl_fields?id=eq.${encodeURIComponent(id)}&select=id,name,step,state,image,geometry,collective,main`);
+    const row = rows && rows[0]; if (!row) throw new Error("the Comp is gone");
+    row.step = Number(row.step);
+    await loadField(fromB64(row.state).buffer, { geo: row.geometry ? fromB64(row.geometry).buffer : null, workerGeo: true, image: row.image });
+    simSend({ t: "layered", owned: [] });
+    view.shared = { fieldId: row.id, name: row.name, main: true, layered: true, role: "watcher", own: new Set(), layers: [], ck: {}, pulseSeen: {}, freeSeen: {}, myTime: 0, joinStep: row.step, ckAt: Date.now(), holder: "" };
+    simSend({ t: "collective", catalog: row.collective || {} });
+    // every layer's newest save and pulse, so the picture and the rules start complete
+    const ls = await api(`nl_layers?field_id=eq.${encodeURIComponent(row.id)}&select=idx,holder_handle,lease_until,step,live_step,pulse,geometry,pulse_at,latest_move`) || [];
+    for (const l of ls) {
+      if (l.geometry) await applyLayerGeometry(l.idx, l.geometry);
+      if (l.pulse) { await applyLayerPulse(l.idx, l.pulse, 0); view.shared.pulseSeen[l.idx] = l.pulse_at; }
+    }
+    view.shared.layers = ls.map(l => ({ idx: l.idx, holder_handle: l.holder_handle, lease_until: l.lease_until, step: l.step, live_step: l.live_step, pulse_at: l.pulse_at, latest_move: l.latest_move }));
+    simSend({ t: "run", v: set.running });
+    log(view.id, `opened the Comp at step ${commas(row.step)}`, "ok");
+  } catch (e) { setText($("myRun"), `Could not open the Comp: ${e.message}`); simSend({ t: "run", v: set.running }); }
+  net.busy = false;
+  if (view && view.shared && view.shared.layered) await layerTick();
+  sharedUI(); renderFields(); renderBoard(); renderComp(true);
+}
+async function claimLayer(idx) {
+  const sh = view.shared;
+  const c = await api("rpc/nl_claim_layer", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner, p_handle: ensureHandle() });
+  if (!c || !c.ok) return false;
+  // continue from that layer's newest full save, exactly where its last runner stopped
+  const r = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&idx=eq.${idx}&select=state,geometry`);
+  const row = r && r[0];
+  if (row && row.state) {
+    const st = fromB64(row.state).buffer, geo = row.geometry ? fromB64(row.geometry).buffer : null;
+    const res = await simCall({ t: "loadLayer", idx, state: st, geo }, [st, geo].filter(Boolean));
+    applySegs(idx, res.segs, 0);
+  }
+  const o = await simCall({ t: "own", idx, on: true });
+  sh.own.add(idx); sh.ck[idx] = { step: o.step, at: Date.now() }; sh.role = "runner"; sh.holder = net.handle;
+  log(view.id, `you run layer ${NL.LAYER_NAMES[idx]} of the Comp from step ${commas(o.step)}`, "ok");
+  buildCollab();
+  return true;
+}
+async function releaseLayer(idx, save = true) {
+  const sh = view && view.shared; if (!sh || !sh.own.has(idx)) return;
+  if (save) await layerCheckpoint(idx, true);
+  sh.own.delete(idx); simSend({ t: "own", idx, on: false });
+  try { await api("rpc/nl_release_layer", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner }); } catch (e) {}
+  if (!sh.own.size) sh.role = "watcher";
+}
+let layerSaving = false;
+async function layerCheckpoint(idx, final) {
+  const sh = view && view.shared; if (!sh || !sh.own.has(idx)) return;
+  while (layerSaving) await new Promise(r => setTimeout(r, 100));
+  layerSaving = true;
+  try {
+    const p = await simCall({ t: "packLayer", idx, geoLimit: 25000 }), ck = sh.ck[idx], added = Math.max(0, p.step - ck.step);
+    const lead = Math.min(...sh.own) === idx, ms = stats && stats.members && stats.members[idx];
+    const move = ms ? `step ${commas(ms.latest.step)} · layer ${NL.LAYER_NAMES[idx]} · ${ms.latest.text}`.slice(0, 200) : "";
+    const ok = await api("rpc/nl_layer_checkpoint", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner, p_steps_added: added, p_state: p.b64, p_geometry: p.geoB64,
+      p_image: lead ? (view.gl ? snapshot(768, 0.86) : trailJpeg(1024, 0.86)) : null, p_thumb: lead ? snapshot(160, 0.75) : null, p_move: move });
+    if (ok) { ck.step = p.step; ck.at = Date.now(); if (!final) renderBoard(); }
+    else { sh.own.delete(idx); simSend({ t: "own", idx, on: false }); if (!sh.own.size) sh.role = "watcher"; log(view.id, `lost layer ${NL.LAYER_NAMES[idx]} (its lease ran out)`, "echo"); }
+  } catch (e) { log(view.id, `save failed: ${e.message}`, "echo"); if (sh.ck[idx]) sh.ck[idx].at = Date.now() - CHECKPOINT_MS + 8000; }
+  layerSaving = false;
+}
+let layerBusy = false;
+async function layerTick() {
+  const sh = view && view.shared; if (!sh || !sh.layered || layerBusy || net.busy) return;
+  layerBusy = true;
+  try {
+    // 1. my layers: a pulse keeps the lease and tells peers what changed
+    for (const idx of [...sh.own]) {
+      const p = await simCall({ t: "packPulse", idx });
+      const ok = await api("rpc/nl_layer_pulse", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner, p_pulse: p.b64, p_live_step: p.step, p_move: p.move });
+      if (!ok) { sh.own.delete(idx); simSend({ t: "own", idx, on: false }); if (!sh.own.size) sh.role = "watcher"; log(view.id, `lost layer ${NL.LAYER_NAMES[idx]} (its lease ran out)`, "echo"); }
+    }
+    // 2. everyone else's layers
+    const ls = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&select=idx,holder_handle,lease_until,step,live_step,pulse_at,latest_move`) || [];
+    sh.layers = ls;
+    const changed = ls.filter(l => !sh.own.has(l.idx) && l.pulse_at && l.pulse_at !== sh.pulseSeen[l.idx]);
+    if (changed.length) {
+      const ps = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&idx=in.(${changed.map(l => l.idx).join(",")})&select=idx,pulse,pulse_at`) || [];
+      for (const p of ps) if (p.pulse && !sh.own.has(p.idx)) { await applyLayerPulse(p.idx, p.pulse, 3800); sh.pulseSeen[p.idx] = p.pulse_at; }
+    }
+    // 3. the shared catalog, and whether someone is waiting for a layer
+    const f = (await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=collective,wanted_at,step`) || [])[0];
+    if (f) { simSend({ t: "collective", catalog: f.collective || {} }); sh.fieldStep = Number(f.step); }
+    const wanted = !!(f && f.wanted_at && Date.now() - Date.parse(f.wanted_at) < 15000);
+    if (wanted && sh.own.size > 1) { const give = Math.max(...sh.own); await releaseLayer(give); log(view.id, `someone arrived, so you handed layer ${NL.LAYER_NAMES[give]} over`, ""); }
+    // 4. take a free layer: always when I have none; idle ones too while nobody is waiting
+    const free = [];
+    for (let i = 0; i < view.layers.length; i++) { if (sh.own.has(i)) continue; const r = ls.find(l => l.idx === i); if (!r || leaseFree(r)) free.push(i); }
+    for (const k of Object.keys(sh.freeSeen)) if (!free.includes(+k)) delete sh.freeSeen[k];
+    for (const i of free) sh.freeSeen[i] = (sh.freeSeen[i] || 0) + 1;
+    if (free.length && !sh.own.size) await claimLayer(free[0]);
+    else if (free.length && set.adopt && !wanted) {
+      const i = free.find(k => sh.freeSeen[k] >= 2);
+      if (i !== undefined && await claimLayer(i)) log(view.id, `layer ${NL.LAYER_NAMES[i]} was idle, so you run it too until someone else arrives`, "");
+    }
+    if (!free.length && !sh.own.size && Date.now() - (sh.wantAt || 0) > 8000) { await api("rpc/nl_want_layer", { p_field: sh.fieldId }); sh.wantAt = Date.now(); }
+  } catch (e) {}
+  layerBusy = false;
+  sharedUI();
+}
+// save and let go of whatever this browser runs in a shared field
+async function leaveShared() {
+  const sh = view && view.shared; if (!sh) return;
+  if (sh.layered) { for (const idx of [...sh.own]) await releaseLayer(idx, true); }
+  else if (sh.role === "runner") { await checkpoint(true); try { await api("rpc/nl_release", { p_field: sh.fieldId, p_runner: net.runner }); } catch (e) {} }
+}
+setInterval(layerTick, 4000);
+setInterval(() => {
+  const sh = view && view.shared; if (!sh || !sh.layered) return;
+  for (const idx of sh.own) if (Date.now() - sh.ck[idx].at > CHECKPOINT_MS) { layerCheckpoint(idx, false); break; }
+}, 3000);
 const ago = t => { const s = Math.max(0, (Date.now() - new Date(t).getTime()) / 1000); return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
 // the Comp's live memory: consecutive checkpoints by the same person are one session
 let compFetchAt = 0;
@@ -2386,17 +2711,17 @@ async function renderComp(force) {
   box.hidden = !c; if (!c) return;
   const inComp = view && view.shared && view.shared.fieldId === c.id;
   $("bComp").hidden = inComp;
-  const running = leaseFree(c) ? "nobody is running it right now, so the next visitor picks it up" : `${c.holder_handle} is running it now`;
-  setText($("compStatus"), `Started by ${c.created_by} ${ago(c.created_at)}. Step ${commas(c.step)}; ${running}.${inComp ? "" : " You are on a solo field."}`);
+  setText($("compStatus"), `step ${commas(c.step)} · ${leaseFree(c) ? "free" : c.holder_handle} · since ${ago(c.created_at)}`);
   if (!force && Date.now() - compFetchAt < 25000) return;
   compFetchAt = Date.now();
   try {
-    const rows = await api(`nl_checkpoints?field_id=eq.${encodeURIComponent(c.id)}&select=step,steps_added,handle,thumb,latest_move,created_at&order=created_at.desc&limit=80`) || [];
+    const rows = await api(`nl_checkpoints?field_id=eq.${encodeURIComponent(c.id)}&select=step,steps_added,handle,thumb,latest_move,created_at,layer&order=created_at.desc&limit=120`) || [];
     const sessions = [];
     for (const r of rows) {
       const last = sessions[sessions.length - 1];
-      if (last && last.handle === r.handle && new Date(last.start) - new Date(r.created_at) < 5 * 60000) { last.start = r.created_at; last.steps += r.steps_added; last.thumb = last.thumb || r.thumb; }
-      else sessions.push({ handle: r.handle, start: r.created_at, end: r.created_at, steps: r.steps_added, step: r.step, thumb: r.thumb, move: r.latest_move });
+      const open = sessions.find(se => se.handle === r.handle && new Date(se.start) - new Date(r.created_at) < 5 * 60000);
+      if (open) { open.start = r.created_at; open.steps += r.steps_added; open.thumb = open.thumb || r.thumb; if (r.layer != null && !open.layers.includes(r.layer)) open.layers.push(r.layer); }
+      else sessions.push({ handle: r.handle, start: r.created_at, end: r.created_at, steps: r.steps_added, step: r.step, thumb: r.thumb, move: r.latest_move, layers: r.layer != null ? [r.layer] : [] });
     }
     const ol = $("compSessions"); ol.innerHTML = "";
     for (const se of sessions.slice(0, 10)) {
@@ -2406,12 +2731,12 @@ async function renderComp(force) {
       const tx = document.createElement("div");
       const mins = Math.max(1, Math.round((new Date(se.end) - new Date(se.start)) / 60000));
       tx.innerHTML = "<b></b><span></span><span class=\"mv\"></span>";
-      tx.children[0].textContent = se.handle;
+      tx.children[0].textContent = se.handle + (se.layers.length ? ` · layer${se.layers.length > 1 ? "s" : ""} ${se.layers.sort().map(x => NL.LAYER_NAMES[x]).join(", ")}` : "");
       tx.children[1].textContent = `${ago(se.end)} · ${mins} min · +${fmt(se.steps)} steps · reached step ${commas(se.step)}`;
       tx.children[2].textContent = se.move || "";
       li.append(im, tx); ol.append(li);
     }
-    if (!sessions.length) ol.innerHTML = `<li><div class="noimg"></div><div><span>No sessions yet.</span></div></li>`;
+    if (!sessions.length) ol.innerHTML = "";
   } catch (e) {}
 }
 async function checkpoint(final) {
@@ -2429,7 +2754,7 @@ async function checkpoint(final) {
 }
 async function leaveField() {
   const sh = view && view.shared; if (!sh) return;
-  if (sh.role === "runner") { await checkpoint(true); try { await api("rpc/nl_release", { p_field: sh.fieldId, p_runner: net.runner }); } catch (e) {} }
+  await leaveShared();
   log(view.id, `left "${sh.name}"`, "");
   view.shared = null; simSend({ t: "watch", v: false }); sharedUI();
   const saved = await idb.get("solo");
@@ -2440,7 +2765,7 @@ async function leaveField() {
   renderFields(); renderBoard();
 }
 async function watchTick() {
-  const sh = view && view.shared; if (!sh || sh.role !== "watcher") return;
+  const sh = view && view.shared; if (!sh || sh.role !== "watcher" || sh.layered) return;
   try {
     const rows = await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=step,holder_handle,lease_until,latest_move,updated_at`);
     const row = rows && rows[0]; if (!row) return;
@@ -2461,7 +2786,7 @@ setInterval(() => {
   if (!view) return;
   // save every 20 s, or every 10 s when the field is running fast, so a closed tab loses as little as possible
   const sh = view.shared, since = Date.now() - (sh ? sh.ckAt : 0);
-  if (sh && sh.role === "runner" && (since > CHECKPOINT_MS || (since > 10000 && view.step - sh.ckStep > 40000))) checkpoint(false);
+  if (sh && !sh.layered && sh.role === "runner" && (since > CHECKPOINT_MS || (since > 10000 && view.step - sh.ckStep > 40000))) checkpoint(false);
 }, 5000);
 setInterval(() => { if (view && !view.shared) autosave(); }, 15000);
 setInterval(watchTick, 8000);
@@ -2469,10 +2794,13 @@ setInterval(() => { if (view && view.shared) renderFields(); netCheck(); }, 3000
 // closing the tab frees the Comp at once (a tiny keepalive request), so the next visitor never waits for the lease
 window.addEventListener("pagehide", () => {
   const sh = view && view.shared;
-  if (sh && sh.role === "runner") try { fetch("/api/rpc/nl_release", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ p_field: sh.fieldId, p_runner: net.runner }) }); } catch (e) {}
+  const send = (fn, body) => { try { fetch("/api/rpc/" + fn, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); } catch (e) {} };
+  if (sh && sh.layered) for (const idx of sh.own) send("nl_release_layer", { p_field: sh.fieldId, p_idx: idx, p_runner: net.runner });
+  else if (sh && sh.role === "runner") send("nl_release", { p_field: sh.fieldId, p_runner: net.runner });
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "hidden" || !view) return;
+  if (view.shared && view.shared.layered) { for (const idx of [...view.shared.own]) releaseLayer(idx, true); return; }
   if (view.shared && view.shared.role === "runner") {
     const sh = view.shared;
     checkpoint(true).then(() => api("rpc/nl_release", { p_field: sh.fieldId, p_runner: net.runner }).catch(() => {}));
@@ -2516,9 +2844,10 @@ function frame(t) {
       if (performance.now() - fadeStart > 850 && !fading) { fading = true; newField().catch(e => log("—", `could not start a field: ${e.message}`, "echo")).finally(() => { fading = false; }); }
     }
     if (view.gl && GLR.ok && !GLR.lost) renderGL();
+    dripTick();
     drawHeads();
     if (frameNo % 60 === 0 && view.shared) { if (view.shared.role === "runner" && set.running) view.shared.myTime += 1; sharedUI(); }
-    if (frameNo % 20 === 0 && view.gl && view.space === "3d") setText($("cornerH"), isHome() ? "drag to orbit" : "double-click for the one-point view");
+
   }
   requestAnimationFrame(frame);
 }
@@ -2545,26 +2874,26 @@ $("rGlow").addEventListener("input", e => { set.glowAmt = +e.target.value; setTe
 $("bMem").addEventListener("click", () => { GLR.ndlDirty = true; });
 function fillSelect(id, list, onSet, auto, label, value) {
   const s = $(id); s.innerHTML = "";
-  if (auto) s.innerHTML = `<option value="">Auto (least used)</option>`;
+  if (auto) s.innerHTML = `<option value="">Auto</option>`;
   for (const x of list) { const o = document.createElement("option"); o.value = x.key; o.textContent = label(x); s.append(o); }
   if (value !== undefined) s.value = value;
   s.addEventListener("change", () => onSet(s.value));
 }
 fillSelect("sRes", RES, v => { set.res = RES.find(r => r.key === v); resize(true); GLR.valid = false; if (view && !view.gl) log(view.id, `drawing at ${W} × ${W} px`, ""); }, false, x => x.name, set.res.key);
-fillSelect("sNeedle", [{ key: "1", name: "Every cell (heaviest)" }, { key: "2", name: "Every 2nd cell" }, { key: "3", name: "Every 3rd cell" }], v => { set.ndStride = +v; simSend({ t: "needles", v: set.memView, stride: set.ndStride }); GLR.ndlDirty = true; }, false, x => x.name, "2");
+fillSelect("sNeedle", [{ key: "1", name: "Every cell" }, { key: "2", name: "Every 2nd cell" }, { key: "3", name: "Every 3rd cell" }], v => { set.ndStride = +v; simSend({ t: "needles", v: set.memView, stride: set.ndStride }); GLR.ndlDirty = true; }, false, x => x.name, "2");
 fillSelect("sGlow", GLOWS, v => { set.glow = GLOWS.find(g => g.key === v); GLR.valid = false; }, false, x => x.name, set.glow.key);
 fillSelect("sLayersN", [1, 2, 3, 4].map(n => ({ key: String(n), name: n === 1 ? "1 layer" : `${n} layers working together` })), v => { set.layers = +v; }, false, x => x.name, String(set.layers));
 fillSelect("sArrange", NL.ARRANGES, v => { set.arrange = v; }, false, x => x.name, set.arrange);
 fillSelect("sSpace", NL.SPACES, v => { set.lockSpace = v; }, true, x => x.name, set.lockSpace);
 fillSelect("sPal", NL.PALETTES, v => { set.lockPal = v; }, true, x => x.name);
-fillSelect("sBlend", NL.BLENDS, v => { set.lockBlend = v; }, true, x => `${x.name}: ${x.note}${x.gl ? "" : " (flat only)"}`);
-fillSelect("sRule", NL.RULES, v => { set.lockRule = v; }, true, x => `${x.name}: ${x.note}`);
+fillSelect("sBlend", NL.BLENDS, v => { set.lockBlend = v; }, true, x => x.name);
+fillSelect("sRule", NL.RULES, v => { set.lockRule = v; }, true, x => x.name);
 $("handle").value = net.handle;
 $("fieldName").addEventListener("input", () => { $("fieldName").dataset.auto = "0"; });
 $("bShare").addEventListener("click", shareField);
 $("bLeave").addEventListener("click", leaveField);
 $("bTake").addEventListener("click", () => view && view.shared && joinField(view.shared.fieldId));
-$("bComp").addEventListener("click", () => net.comp && joinField(net.comp.id, { auto: true }));
+$("bComp").addEventListener("click", () => net.comp && joinComp(net.comp.id));
 $("viewClose").addEventListener("click", closeViewer);
 let eraseArmed = 0;
 $("bErase").addEventListener("click", () => {
@@ -2611,7 +2940,7 @@ tableEl.addEventListener("dblclick", () => { if (view && view.gl) home(); });
   simSend({ t: "speed", v: set.speed }); simSend({ t: "strict", v: set.strict }); simSend({ t: "needles", v: set.memView }); sendArchive();
   if (inlineMode) log("—", "Web Workers are blocked here, so the simulation runs on the page thread and may stutter", "echo");
   await netCheck();
-  if (net.online && net.comp) { await joinField(net.comp.id, { auto: true }); if (view) { requestAnimationFrame(frame); exposeTest(); return; } }
+  if (net.online && net.comp) { await joinComp(net.comp.id); if (view) { requestAnimationFrame(frame); exposeTest(); return; } }
   let resumed = false;
   const saved = await idb.get("solo");
   if (saved && saved.state) {

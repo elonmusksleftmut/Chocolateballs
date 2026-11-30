@@ -76,6 +76,16 @@ hexfield.org hosts one permanent shared field, **the Comp**. Every visitor picks
 - **Live memory:** the panel lists recent sessions: who ran it, how long, steps added, the step reached, the last move and a thumbnail. Thumbnails are kept for the latest 300 saves.
 - **Names:** visitors without a name run as `guest-xxxx` and can rename themselves. "Go solo" leaves the Comp for a private field; "Back to the Comp" returns.
 
+## Per-person layers
+
+In the Comp, each person runs one layer, all at the same time.
+
+- **Claiming:** layers are leased one at a time (45 s, renewed by pulses). Arriving with nobody else there, you run every idle layer. When someone new arrives and every layer is taken, a runner holding more than one hands one over.
+- **Pulses (every 4 s):** each runner sends a small summary of their layer: screen memory, structure catalog and live structures, counters, a sample of memory needles, the memory map, and the newest trail segments. Peers apply it to their copy of that layer. The cross-layer rules (no shared structures, emergent structures, similarity) therefore run between people, and the other layers' light is drawn out smoothly over the gap between pulses.
+- **Full saves (every 20 s):** each layer saves its own memory and trail geometry, and its steps are credited to its runner on the board. Whoever takes a layer over continues from that save.
+- **Emergent structures:** merged into one catalog per field on the server. The first finder's entry wins.
+- **Bans and jolts** only ever act on your own layers; each runner's browser enforces the rules for theirs.
+
 ## Brightness
 
 Depth fields, and flat fields using GPU blends, get a glow made from the light buffer's coarser mip levels. It's laid over the sharp lines and tone-mapped with automatic exposure. A soft, hue-preserving shoulder means dense areas never clip to white. Use the Brightness and Glow sliders to tune it. Trail strength scales with supersampling, so higher resolutions don't look dimmer.
