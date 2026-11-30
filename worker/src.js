@@ -53,7 +53,7 @@ async function proxy(req, env, url) {
   if (!env.SUPABASE_URL || !env.SUPABASE_KEY) return json({ error: "Shared fields are not connected yet." }, 503);
   const rest = url.pathname.slice("/api/".length);
   const isRpc = /^rpc\/nl_[a-z_]+$/.test(rest) && req.method === "POST";
-  const isRead = /^nl_(fields|checkpoints|layers|moments)$/.test(rest) && req.method === "GET";
+  const isRead = /^nl_(fields|checkpoints|layers|moments|bakes)$/.test(rest) && req.method === "GET";
   if (!isRpc && !isRead) return json({ error: "Not allowed." }, 403);
   const len = Number(req.headers.get("content-length") || 0);
   if (len > 20_000_000) return json({ error: "Request is too large." }, 413);

@@ -77,7 +77,13 @@ The "latest move" line shows the most recent thing the field did that was new to
 
 Newer light burns brighter and older light settles deeper. Each plane sets its own exposure from how much light it holds, so a young field and one with millions of steps both sit in the mid-tones. A flat layer is lifted by its memory: cells the field has worked longest stand highest, so the time it has spent becomes the third dimension. The panel shows what went into the bake: steps, particle moves and memory layers opened. The caption is the last thing the field did.
 
-Nothing is stored. Every bake is derived again from the running field, every 12 seconds while it's open, so in the Comp it keeps changing as people run it. "Save picture" renders one at 2400 px. Very large fields are thinned evenly to about 70,000 segments per layer, so a bake stays quick, and the main view rests while the bake is open.
+The live bake is derived again from the running field every 12 seconds while it's open, so in the Comp it keeps changing as people run it. Layers other people run get their full saved trails from the server first (fetched again at most every five minutes), with their live trails laid on top, so every block carries its whole history. "Save picture" renders one at 2400 px. Very large fields are thinned evenly to about 70,000 segments per layer, so a bake stays quick, and the main view rests while the bake is open.
+
+### Kept bakes
+
+Every ten minutes, a field that's running keeps a small copy of its bake: each layer's three planes at 96 px, the step, and the last thing the field did. This happens whether or not the bake is open. In a shared field it goes to `nl_bakes` through `nl_add_bake`. Only someone holding a live lease on the field or one of its layers can add one, at most one every ten minutes per field. The record must be under 300 kB, and each field keeps its newest 240. Solo fields keep their newest 120 in the browser.
+
+Under the live bake, the newest 36 kept bakes stand in a row, oldest on the left. Each is one block with its layers' planes laid side by side, as tall as the field had grown when it was kept. Click a block to see its step, time and caption.
 
 ## Hexfield 1 (hexfield.org/1)
 
@@ -236,7 +242,7 @@ Depth fields, and flat fields using GPU blends, get a glow made from the light b
 
 Pieces:
 
-- `supabase/migrations/…_null_light_shared_fields.sql`: tables `nl_fields` and `nl_checkpoints`, with RLS (later migrations add `nl_layers` and `nl_moments`). Browsers can read but never write tables directly: all writes go through `nl_create_field`, `nl_claim`, `nl_checkpoint` and `nl_release`, and the lease token can't be read.
+- `supabase/migrations/…_null_light_shared_fields.sql`: tables `nl_fields` and `nl_checkpoints`, with RLS (later migrations add `nl_layers`, `nl_moments` and `nl_bakes`). Browsers can read but never write tables directly: all writes go through `nl_create_field`, `nl_claim`, `nl_checkpoint` and `nl_release`, and the lease token can't be read.
 - `worker/`: a Cloudflare Worker that serves the page and passes `/api/*` through to Supabase, so the key stays server-side. Build with `node worker/build.mjs`, then deploy with `npx wrangler deploy -c worker/wrangler.toml`.
 - The Worker needs `SUPABASE_URL` (in `wrangler.toml`) and a `SUPABASE_KEY` secret (the project's publishable key): `npx wrangler secret put SUPABASE_KEY -c worker/wrangler.toml`.
 
