@@ -34,13 +34,13 @@ body.is-touch .touch{display:flex}
 #stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.18)}
 </style>
 <canvas id="c"></canvas>
-<div class="hud" id="hl"><div>Alive<b id="hAlive">0</b></div><div>Out<b id="hKills">0</b></div><div>Ping<b id="hPing">–</b></div></div>
+<div class="hud" id="hl"><div>On field<b id="hAlive">0</b></div><div>Escaped<b id="hKills">0</b></div><div>Ping<b id="hPing">–</b></div></div>
 <div class="hud" id="hc"><b id="hPhase"></b><span id="hSub"></span></div>
 <div class="hud" id="feed"></div>
 <canvas id="mini" width="300" height="300"></canvas>
 <div id="banner"></div>
 <div id="stick"><i></i></div>
-<div class="touch"><button id="tBolt" type="button">Bolt</button><button id="tShove" type="button">Shove</button><button id="tJump" type="button">Jump</button></div>
+<div class="touch"><button id="tShove" type="button">Shove</button><button id="tJump" type="button">Jump</button></div>
 <div id="start">
   <div class="card">
     <h1>Hexfield 1</h1>
@@ -48,7 +48,7 @@ body.is-touch .touch{display:flex}
     <input id="nm" maxlength="20" autocomplete="nickname" spellcheck="false">
     <button id="play" type="button">Play</button>
     <button id="solo" type="button" class="alt">Play offline</button>
-    <p id="keys">WASD move · Space jump · Click shove · E bolt</p>
+    <p id="keys">WASD move · Space jump · Click shove</p>
     <p id="msg"></p>
     <p><a href="/sim" id="simLink">The field</a></p>
   </div>
@@ -63,11 +63,11 @@ const $ = id => document.getElementById(id);
 const cv = $("c"), ctx = cv.getContext("2d"), mini = $("mini"), mctx = mini.getContext("2d");
 const { W, CS, G, P_R, ST, COL } = HX;
 const PAL = ["#f2f4ff", "#ff4d6d", "#ff9f1c", "#ffd23f", "#b7f04a", "#3ddc97", "#2ee6d6", "#3ab0ff", "#5b6cff", "#9b5cff", "#e14cff", "#ff5cb4", "#8ff7ff", "#ffe08a", "#a6ff8f", "#c9b6ff"];
-const S = { ws: null, mode: "", myId: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Array(16).fill(0), wallList: [], roster: new Map(), snaps: [], last: null, me: null, phase: "warmup", pt: 0, zone: null, bolts: [], feed: [], ping: 0, win: null, spect: 0, local: null, dirty: true, crumble: new Set(), lastRecv: 0, round: 0 };
+const S = { known: new Map(), doorsIn: new Set(), diodesIn: new Set(), hint: null, ws: null, mode: "", myId: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Array(16).fill(0), wallList: [], roster: new Map(), snaps: [], last: null, me: null, phase: "warmup", pt: 0, zone: null, bolts: [], feed: [], ping: 0, win: null, spect: 0, local: null, dirty: true, crumble: new Set(), lastRecv: 0, round: 0 };
 let dpr = 1, vw = 0, vh = 0;
 function resize() { dpr = Math.min(2, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); }
 addEventListener("resize", resize); resize();
-if (matchMedia("(pointer: coarse)").matches) { document.body.classList.add("is-touch"); $("keys").textContent = "Left thumb move · buttons jump, shove, bolt"; }
+if (matchMedia("(pointer: coarse)").matches) { document.body.classList.add("is-touch"); $("keys").textContent = "Left thumb move · buttons jump and shove"; }
 // ----- isometric: x and y run along the diamond's edges, height goes up the screen
 const R2 = Math.SQRT2, HZ = 0.8, THICK = 30;
 const isoU = (x, y) => (x - y) / R2, isoV = (x, y, z) => (x + y) / (2 * R2) - z * HZ;
@@ -176,6 +176,7 @@ function refreshMini(now) { if (!S.dirty || now - miniAt < 400) return; S.dirty 
 function onMsg(m) {
   if (m.t === "w") { S.myId = m.id; S.me = null; }
   else if (m.t === "m") {
+    S.known = new Map(); S.hint = null; S.reveal = null;
     const s = atob(m.cells); for (let i = 0; i < s.length; i++) S.cells[i] = s.charCodeAt(i);
     S.walls.fill(0); const wl = m.wl || []; for (let i = 0; i < wl.length; i += 2) S.walls[wl[i]] = wl[i + 1];
     S.mats = m.mats || S.mats; S.W = { cells: S.cells, walls: S.walls, mats: S.mats };
@@ -186,18 +187,26 @@ function onMsg(m) {
   else if (m.t === "s") {
     S.lastRecv = performance.now();
     for (let i = 0; i < m.d.length; i += 2) applyCell(m.d[i], m.d[i + 1]);
-    S.phase = m.ph; S.pt = m.pt; S.zone = m.z; S.bolts = m.b; S.win = m.win;
+    S.phase = m.ph; S.pt = m.pt; S.zone = m.z; S.bolts = m.b; S.win = m.win; S.left = m.left; S.esc = m.esc; S.vis = m.vis || 290; S.reveal = m.reveal;
+    // doors and diodes you've seen stay on your map; what's in sight right now is drawn brighter
+    S.doorsIn = new Set(); for (const [id, x, y] of m.doors || []) { S.known.set("d" + id, { kind: "door", id, x, y }); S.doorsIn.add("d" + id); }
+    S.diodesIn = new Set(); for (const [id, x, y, used] of m.diodes || []) { S.known.set("i" + id, { kind: "diode", id, x, y, used }); S.diodesIn.add("i" + id); }
+    if (m.hint && (!S.hint || Math.abs(S.hint.a - m.hint[0]) > 0.001 || m.hint[1] < S.hint.age)) S.hint = { a: m.hint[0], age: m.hint[1], at: performance.now() - m.hint[1] * 1000 };
+    if (m.ph !== "play") S.hint = null;
     m.recv = performance.now(); S.snaps.push(m); if (S.snaps.length > 30) S.snaps.shift();
     for (const f of m.f) feedEvent(f);
     reconcile(m);
   } else if (m.t === "pong") S.ping = Math.round(performance.now() - m.c);
 }
 const nameOf = id => (S.roster.get(id) || {}).name || "?";
+const ord = n => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
 function feedEvent(f) {
   let text = "";
   if (f.k === "out") text = f.by ? `${nameOf(f.by)} knocked ${nameOf(f.a)} into the void` : `${nameOf(f.a)} fell`;
-  else if (f.k === "win") text = f.a ? `${nameOf(f.a)} wins` : "nobody survived";
-  else if (f.k === "start") text = "the field is live";
+  else if (f.k === "win") text = f.a ? `${nameOf(f.a)} got out first` : "nobody got out";
+  else if (f.k === "start") text = "find the way out";
+  else if (f.k === "esc") text = `${nameOf(f.a)} got out (${ord(f.n)})`;
+  else if (f.k === "false") text = "that door was false";
   if (!text) return;
   S.feed.unshift({ text, t: performance.now() }); S.feed.length = Math.min(S.feed.length, 6);
   $("feed").innerHTML = S.feed.map(x => `<span>${x.text.replace(/[<&>]/g, "")}</span>`).join("");
@@ -205,7 +214,7 @@ function feedEvent(f) {
 // ----- your own player is predicted locally with the shared movement code and nudged toward the server
 function reconcile(m) {
   const row = m.ps.find(r => r[0] === S.myId); if (!row) return;
-  const [, x, y, z, , fl, , vx, vy] = row;
+  const [, x, y, z, , fl, , vx, vy, esc] = row; S.myEsc = esc || 0;
   if (!S.me || !(fl & 1) || (fl & 2)) { S.me = { x, y, z, vx, vy, vz: 0, stun: 0, inp: S.inp, alive: !!(fl & 1), falling: !!(fl & 2) }; return; }
   const me = S.me; me.alive = true; me.falling = false;
   const lat = Math.min(0.15, S.ping / 2000), tx = x + vx * lat, ty = y + vy * lat, err = Math.hypot(tx - me.x, ty - me.y);
@@ -219,11 +228,11 @@ const keys = new Set(); let mouseX = 0, mouseY = 0, touchAim = null;
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT") { if (e.key === "Enter") $("play").click(); return; }
   const k = e.key.toLowerCase(); keys.add(k);
-  if (k === " ") { e.preventDefault(); jump(); } else if (k === "e" || k === "q") bolt(); else if (k === "f" || k === "shift") shove();
+  if (k === " ") { e.preventDefault(); jump(); } else if (k === "f" || k === "shift") shove();
 });
 addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
 cv.addEventListener("mousemove", e => { mouseX = e.clientX; mouseY = e.clientY; });
-cv.addEventListener("mousedown", e => { mouseX = e.clientX; mouseY = e.clientY; if (e.button === 2) bolt(); else shove(); });
+cv.addEventListener("mousedown", e => { mouseX = e.clientX; mouseY = e.clientY; shove(); });
 cv.addEventListener("contextmenu", e => e.preventDefault());
 function jump() { S.inp.j++; if (S.me && S.me.z === 0 && S.me.alive && !S.me.falling) S.me.vz = HX.JUMP_V; sendInput(true); }
 // ----- walls: drawn every frame as blocks, sorted by depth with the players so pillars hide whoever is behind them
@@ -250,14 +259,13 @@ function wallBlock(k, c, t) {
   if (cls === 3 && hf < h) { ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.55 + 0.25 * Math.sin(t / 400 + k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...P(x, y + CS, h * 0.55)); ctx.lineTo(...P(x + CS, y + CS, h * 0.55)); ctx.stroke(); }
 }
 function shove() { S.inp.s++; sendInput(true); }
-function bolt() { S.inp.b++; sendInput(true); }
 // touch: a floating stick on the left half, buttons on the right; actions aim at the nearest rival
 let stickId = null, sx0 = 0, sy0 = 0;
 cv.addEventListener("touchstart", e => { for (const t of e.changedTouches) if (t.clientX < vw * 0.55 && stickId === null) { stickId = t.identifier; sx0 = t.clientX; sy0 = t.clientY; const st = $("stick"); st.style.display = "block"; st.style.left = sx0 + "px"; st.style.top = sy0 + "px"; } e.preventDefault(); }, { passive: false });
 cv.addEventListener("touchmove", e => { for (const t of e.changedTouches) if (t.identifier === stickId) { let dx = t.clientX - sx0, dy = t.clientY - sy0; const d = Math.hypot(dx, dy), m = Math.min(1, d / 50); if (d > 0) { dx /= d; dy /= d; } S.touchMove = [dx * m, dy * m]; $("stick").firstChild.style.transform = `translate(${dx * m * 36}px,${dy * m * 36}px)`; } e.preventDefault(); }, { passive: false });
 const endStick = e => { for (const t of e.changedTouches) if (t.identifier === stickId) { stickId = null; S.touchMove = null; $("stick").style.display = "none"; $("stick").firstChild.style.transform = ""; } };
 cv.addEventListener("touchend", endStick); cv.addEventListener("touchcancel", endStick);
-for (const [id, fn] of [["tJump", jump], ["tShove", shove], ["tBolt", bolt]]) $(id).addEventListener("touchstart", e => { e.preventDefault(); fn(); }, { passive: false });
+for (const [id, fn] of [["tJump", jump], ["tShove", shove]]) $(id).addEventListener("touchstart", e => { e.preventDefault(); fn(); }, { passive: false });
 // screen directions to world: up the screen is world (-1,-1)
 const toWorld = (sx, sy) => [(sx + sy) / R2, (sy - sx) / R2];
 function screenToGround(px, py, z) {
@@ -318,7 +326,7 @@ function offline(name) {
       for (const p of old.players.values()) { const q = HX.addPlayer(L.w, p.id, p.name, p.bot); q.hue = p.hue; }
       onMsg(HX.mapMsg(L.w)); onMsg(HX.roster(L.w));
     }
-    onMsg(JSON.parse(JSON.stringify(HX.snapshot(L.w))));
+    onMsg(JSON.parse(JSON.stringify(HX.view(L.w, S.myId, HX.common(L.w)))));
   }, 50);
 }
 // ----- drawing
@@ -335,7 +343,7 @@ function interp(now) {
   for (let i = sn.length - 1; i > 0; i--) if (sn[i - 1].recv <= rt) { a = sn[i - 1]; b = sn[i]; break; }
   const k = b === a ? 1 : Math.max(0, Math.min(1, (rt - a.recv) / (b.recv - a.recv || 1)));
   const amap = new Map(a.ps.map(r => [r[0], r]));
-  return b.ps.map(r => { const o = amap.get(r[0]) || r; const L = (i) => o[i] + (r[i] - o[i]) * k; return { id: r[0], x: L(1), y: L(2), z: L(3), aim: r[4], fl: r[5], kills: r[6], alive: !!(r[5] & 1), falling: !!(r[5] & 2) }; });
+  return b.ps.map(r => { const o = amap.get(r[0]) || r; const L = (i) => o[i] + (r[i] - o[i]) * k; return { id: r[0], x: L(1), y: L(2), z: L(3), aim: r[4], fl: r[5], kills: r[6], alive: !!(r[5] & 1), falling: !!(r[5] & 2), esc: r[9] || 0 }; });
 }
 const stars = Array.from({ length: 260 }, () => [Math.random() * 5000 - 1800, Math.random() * 5000 - 1800, Math.random() * 1.4 + 0.2, Math.random()]);
 const fallT = new Map();
@@ -373,6 +381,22 @@ function ball(o, t, c) {
   ctx.fillText(r.name, sx, sy - rad - 7 * dpr / c.s);
   ctx.globalAlpha = 1;
 }
+// a door: two posts and a lintel round a shimmering pane. Every door looks the same; only one is the way out.
+function doorFrame(o, t) {
+  const live = S.doorsIn.has("d" + o.id), x = o.x, y = o.y, H = 60, half = 15;
+  // the door faces the viewer, spanning the screen-horizontal (x - y) direction
+  const ax = half / Math.SQRT2, P = (dx, dy, z) => [isoU(x + dx, y + dy), isoV(x + dx, y + dy, z)];
+  const L = P(-ax, ax, 0), R = P(ax, -ax, 0), Lt = P(-ax, ax, H), Rt = P(ax, -ax, H);
+  ctx.globalAlpha = live ? 1 : 0.4;
+  // light spilling onto the floor
+  const fu = isoU(x, y), fv = isoV(x, y, 0), fg = ctx.createRadialGradient(fu, fv, 2, fu, fv, 34); fg.addColorStop(0, "rgba(150,255,230,.45)"); fg.addColorStop(1, "rgba(150,255,230,0)");
+  ctx.fillStyle = fg; ctx.beginPath(); ctx.ellipse(fu, fv, 34, 17, 0, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createLinearGradient(0, Lt[1], 0, L[1]); g.addColorStop(0, `rgba(170,255,235,${0.4 + 0.2 * Math.sin(t / 250 + o.id)})`); g.addColorStop(1, "rgba(120,220,255,.8)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(...L); ctx.lineTo(...R); ctx.lineTo(...Rt); ctx.lineTo(...Lt); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(230,245,255,1)"; ctx.lineWidth = 4.5; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(...L); ctx.lineTo(...Lt); ctx.lineTo(...Rt); ctx.lineTo(...R); ctx.stroke();
+  ctx.lineCap = "butt"; ctx.globalAlpha = 1;
+}
 function ground(c) { const a = c.s / R2, b = c.s / (2 * R2), w = cv.width, h = cv.height; ctx.setTransform(a, b, -a, b, w / 2 - c.u * c.s, h / 2 - c.v * c.s); }
 function screen(c) { const w = cv.width, h = cv.height; ctx.setTransform(c.s, 0, 0, c.s, w / 2 - c.u * c.s, h / 2 - c.v * c.s); }
 function draw(t, view) {
@@ -402,14 +426,49 @@ function draw(t, view) {
     ctx.fillStyle = `rgba(0,0,0,${0.5 - Math.min(0.35, o.z / 260)})`; ctx.beginPath(); ctx.arc(o.x + 2, o.y + 2, P_R * (1 - Math.min(0.45, o.z / 300)), 0, Math.PI * 2); ctx.fill();
     if (o.fl & 8) { ctx.strokeStyle = `hsla(${r.hue},100%,75%,.85)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(o.x, o.y, HX.SHOVE_REACH, o.aim - 0.9, o.aim + 0.9); ctx.stroke(); }
   }
-  for (const [x, y] of S.bolts) { const g = ctx.createRadialGradient(x, y, 0, x, y, 16); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(140,220,255,.9)"); g.addColorStop(1, "rgba(80,160,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill(); }
+  // diodes: a glyph on the floor, an arrow into a bar; spent ones go grey
+  for (const o of S.known.values()) {
+    if (o.kind !== "diode") continue;
+    const live = S.diodesIn.has("i" + o.id), a = live ? 1 : 0.35, glow = o.used ? "150,150,160" : "255,190,80";
+    ctx.save(); ctx.translate(o.x, o.y); ctx.globalAlpha = a;
+    ctx.fillStyle = `rgba(${glow},${o.used ? 0.12 : 0.18 + 0.12 * Math.sin(t / 300 + o.id)})`; ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgb(${glow})`; ctx.fillStyle = `rgb(${glow})`; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-6, -5); ctx.lineTo(3, 0); ctx.lineTo(-6, 5); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(4, -5.5); ctx.lineTo(4, 5.5); ctx.stroke();
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  // players who just touched a diode light up (you see that they got a signal, not what it said)
+  for (const o of order) if (o.fl & 16) { ctx.strokeStyle = "rgba(255,190,80,.9)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(o.x, o.y, 18 + (t % 400) / 40, 0, Math.PI * 2); ctx.stroke(); }
+  // your signal: an arrow round you toward the exit, fading
+  const me = view.find(o => o.id === S.myId);
+  if (S.hint && me && me.alive) {
+    const age = (performance.now() - S.hint.at) / 1000, a = Math.max(0, 1 - age / 7);
+    if (a > 0) {
+      ctx.save(); ctx.translate(me.x, me.y); ctx.rotate(S.hint.a); ctx.globalAlpha = a;
+      ctx.strokeStyle = "rgba(255,200,90,.9)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 30, -0.5, 0.5); ctx.stroke();
+      ctx.fillStyle = "rgba(255,210,110,.95)"; ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(34, -8); ctx.lineTo(34, 8); ctx.closePath(); ctx.fill();
+      for (let i = 0; i < 3; i++) { const d = 60 + ((t / 6 + i * 40) % 120); ctx.globalAlpha = a * (1 - (d - 60) / 120); ctx.beginPath(); ctx.moveTo(d + 8, 0); ctx.lineTo(d, -5); ctx.lineTo(d, 5); ctx.closePath(); ctx.fill(); }
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
+  }
   // walls and players together, back to front
   screen(c);
   const halfW = cv.width / 2 / c.s + 60, halfH = cv.height / 2 / c.s + 120, items = [];
   for (const k of S.wallList) { if (!(S.walls[k] & 3) || ST(S.cells[k]) === 0) continue; const x = (k % G + 0.5) * CS, y = (Math.floor(k / G) + 0.5) * CS; if (Math.abs(isoU(x, y) - c.u) > halfW || Math.abs(isoV(x, y, 0) - c.v) > halfH) continue; items.push([x + y + CS * 0.5, k, null]); }
   for (const o of order) if (!o.falling) items.push([o.x + o.y, -1, o]);
+  for (const o of S.known.values()) if (o.kind === "door") items.push([o.x + o.y + 4, -2, o]);
   items.sort((a, b) => a[0] - b[0]);
-  for (const [, k, o] of items) if (o) ball(o, t, c); else wallBlock(k, c, t);
+  for (const [, k, o] of items) if (k === -2) doorFrame(o, t); else if (o) ball(o, t, c); else wallBlock(k, c, t);
+  // the exit, revealed once the round is over
+  if (S.reveal) { const [rx, ry] = S.reveal, u = isoU(rx, ry), v = isoV(rx, ry, 0), g = ctx.createLinearGradient(0, v - 260, 0, v); g.addColorStop(0, "rgba(140,255,220,0)"); g.addColorStop(1, "rgba(140,255,220,.55)"); ctx.fillStyle = g; ctx.fillRect(u - 10, v - 260, 20, 260); }
+  // fog: you only see so far, and the server only tells you about what's in sight
+  if (me && me.alive && S.phase === "play") {
+    ground(c);
+    const R = S.vis, g = ctx.createRadialGradient(me.x, me.y, R * 0.72, me.x, me.y, R);
+    g.addColorStop(0, "rgba(3,4,10,0)"); g.addColorStop(1, "rgba(3,4,10,.78)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(me.x, me.y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.rect(-2400, -2400, W + 4800, W + 4800); ctx.arc(me.x, me.y, R, 0, Math.PI * 2, true); ctx.fillStyle = "rgba(3,4,10,.78)"; ctx.fill("evenodd");
+  }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   // minimap, turned so up matches the screen
   mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, 300, 300);
@@ -417,17 +476,20 @@ function draw(t, view) {
   mctx.imageSmoothingEnabled = false; mctx.drawImage(miniC, 0, 0, 300, 300);
   const k = 300 / W;
   if (S.zone) { mctx.strokeStyle = "rgba(255,90,120,.9)"; mctx.lineWidth = 2.5; mctx.beginPath(); mctx.arc(S.zone[0] * k, S.zone[1] * k, S.zone[2] * k, 0, Math.PI * 2); mctx.stroke(); }
+  for (const o of S.known.values()) { mctx.fillStyle = o.kind === "door" ? "#bff" : o.used ? "#777" : "#ffbe50"; mctx.fillRect(o.x * k - (o.kind === "door" ? 5 : 3), o.y * k - (o.kind === "door" ? 5 : 3), o.kind === "door" ? 10 : 6, o.kind === "door" ? 10 : 6); }
+  if (S.reveal) { mctx.strokeStyle = "#8fffd8"; mctx.lineWidth = 3; mctx.beginPath(); mctx.arc(S.reveal[0] * k, S.reveal[1] * k, 12, 0, Math.PI * 2); mctx.stroke(); }
   for (const o of view) { if (!o.alive) continue; mctx.fillStyle = o.id === S.myId ? "#fff" : `hsl(${(S.roster.get(o.id) || { hue: 0 }).hue},90%,60%)`; mctx.beginPath(); mctx.arc(o.x * k, o.y * k, o.id === S.myId ? 6 : 4, 0, Math.PI * 2); mctx.fill(); }
   mctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 function hud(view) {
-  const alive = view.filter(o => o.alive).length, mine = view.find(o => o.id === S.myId);
-  $("hAlive").textContent = alive; $("hKills").textContent = mine ? mine.kills : 0; $("hPing").textContent = S.mode === "offline" ? "solo" : S.ping ? S.ping : "–";
+  const alive = S.left != null ? S.left : view.filter(o => o.alive).length, mine = view.find(o => o.id === S.myId);
+  $("hAlive").textContent = alive; $("hKills").textContent = S.esc || 0; $("hPing").textContent = S.mode === "offline" ? "solo" : S.ping ? S.ping : "–";
   let ph = "", sub = "", ban = "";
   if (S.phase === "warmup") { ph = `Starting in ${Math.max(0, Math.ceil(10 - S.pt))}`; sub = `${S.roster.size} on the field`; }
-  else if (S.phase === "play") { ph = S.pt < 25 ? `Zone closes in ${Math.ceil(25 - S.pt)}` : "Zone closing"; if (mine && !mine.alive) { sub = `Watching ${nameOf(S.spect)}`; } }
-  else if (S.phase === "end") { ban = S.win ? (S.win === S.myId ? "You win" : `${nameOf(S.win)} wins`) : "Nobody survived"; ban += `<small>Next field in ${Math.max(0, Math.ceil(7 - S.pt))}</small>`; }
-  if (S.phase === "play" && mine && !mine.alive && S.me && !S.me.alive) ban = `Out<small>${alive} left</small>`;
+  else if (S.phase === "play") { ph = S.pt < 25 ? `Find the way out · ${Math.ceil(25 - S.pt)}` : `Collapse in ${Math.max(0, Math.ceil(182 - S.pt))}`; if (mine && !mine.alive) { sub = `Watching ${nameOf(S.spect)}`; } }
+  else if (S.phase === "end") { ban = S.myEsc ? `You got out · ${ord(S.myEsc)}` : S.win ? `${nameOf(S.win)} got out first` : "Nobody got out"; ban += `<small>Next field in ${Math.max(0, Math.ceil(7 - S.pt))}</small>`; }
+  if (S.phase === "play" && S.myEsc) ban = `You got out · ${ord(S.myEsc)}<small>${alive} still on the field</small>`;
+  else if (S.phase === "play" && mine && !mine.alive && S.me && !S.me.alive) ban = `Fell<small>${alive} still on the field</small>`;
   $("hPhase").textContent = ph; $("hSub").textContent = sub; $("banner").innerHTML = ban;
 }
 // ----- start

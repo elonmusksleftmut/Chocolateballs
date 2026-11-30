@@ -126,7 +126,9 @@ export class Arena {
       HX.fillBots(this.w, () => this.nextId++);
       this.broadcast(HX.mapMsg(this.w)); this.broadcast(HX.roster(this.w));
     }
-    this.broadcast(HX.snapshot(this.w));
+    // everyone gets their own view: what they can see, and their own signals
+    const com = HX.common(this.w);
+    for (const c of [...this.clients.values()]) { try { c.ws.send(JSON.stringify(HX.view(this.w, c.id, com))); } catch (e) { this.leave(c); } }
   }
   send(c, m) { try { c.ws.send(JSON.stringify(m)); } catch (e) { this.leave(c); } }
   broadcast(m) { const s = JSON.stringify(m); for (const c of [...this.clients.values()]) { try { c.ws.send(s); } catch (e) { this.leave(c); } } }

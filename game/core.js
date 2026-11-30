@@ -6,6 +6,8 @@ const HX = (() => {
   const SHOVE_CD = 0.65, SHOVE_REACH = 52, SHOVE_IMP = 300, BOLT_CD = 1.7, BOLT_V = 660, BOLT_LIFE = 0.7, BOLT_IMP = 240, BOLT_R = 15;
   const FALL_T = 0.75, WARN = 1.6, WARMUP = 10, END_T = 7, ZONE_START = 25, ZONE_END = 170, MIN_ZONE = 70, MIN_PLAYERS = 8, MAX_PLAYERS = 24;
   const LIVE_PAINTERS = 5, PAINTER_V = 150, TABLE_R = 740;
+  // escape: one real exit among identical doors, diodes that tell only you which way it is, and sight limited to VIS
+  const VIS = 290, HINT_T = 7, N_DOORS = 4, N_DIODES = 10, DOOR_R = 11, DIODE_R = 10;
   // cell byte: bits 0-1 state (0 void, 1 solid, 2 crumbling), bits 2-5 colour
   const ST = v => v & 3, COL = v => (v >> 2) & 15;
 
@@ -130,16 +132,20 @@ const HX = (() => {
   }
   // ----- players
   function addPlayer(w, id, name, bot) {
-    const p = { id, name, bot, hue: Math.floor(w.rnd() * 360), x: C0, y: C0, z: 0, vz: 0, vx: 0, vy: 0, aim: 0, alive: w.phase !== "play", falling: 0, stun: 0, shoveCd: 0, boltCd: 0, shoveFx: -9, kills: 0, lastHit: null, inp: { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 }, seen: { j: 0, s: 0, b: 0 }, spect: w.phase === "play" };
+    const p = { id, name, bot, hue: Math.floor(w.rnd() * 360), x: C0, y: C0, z: 0, vz: 0, vx: 0, vy: 0, aim: 0, alive: w.phase !== "play", falling: 0, escaped: 0, used: new Set(), hint: null, diodeFx: -9, stun: 0, shoveCd: 0, boltCd: 0, shoveFx: -9, kills: 0, lastHit: null, inp: { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 }, seen: { j: 0, s: 0, b: 0 }, spect: w.phase === "play" };
     if (p.alive) spawnAt(w, p, id % 12, 12);
     w.players.set(id, p); return p;
   }
   function spawnAt(w, p, k, n) {
     // solid ground spread evenly round the field, so nobody starts in reach of anybody
     n = n || 12;
-    for (let tries = 0; tries < 600; tries++) {
-      const a = (k / n) * Math.PI * 2 + (tries % 7 - 3) * 0.05, rr = 420 - Math.floor(tries / 7) * 6 + (k % 2) * 60, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr;
-      if (solidAt(w, x, y) && solidAt(w, x + 8, y) && solidAt(w, x - 8, y) && solidAt(w, x, y + 8) && solidAt(w, x, y - 8) && !blocked(w, x, y, 0) && !padAt(w, cellAt(x, y))) { p.x = x; p.y = y; return; }
+    const rr0 = w.rnd;
+    for (let tries = 0; tries < 900; tries++) {
+      // the ring first; after that anywhere on the field
+      let a = (k / n) * Math.PI * 2 + (tries % 7 - 3) * 0.05, rr = 420 - Math.floor(tries / 7) * 6 + (k % 2) * 60;
+      if (tries >= 200) { a = rr0() * Math.PI * 2; rr = Math.sqrt(rr0()) * TABLE_R * 0.92; }
+      const x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr;
+      if (solidAt(w, x, y) && solidAt(w, x + 8, y) && solidAt(w, x - 8, y) && solidAt(w, x, y + 8) && solidAt(w, x, y - 8) && !blocked(w, x, y, 0) && !padAt(w, cellAt(x, y)) && (tries > 850 || !(w.phase === "play" && w.doors && w.doors.some(d => Math.hypot(d.x - x, d.y - y) < (d.real ? 520 : VIS + 40))))) { p.x = x; p.y = y; return; }
     }
     p.x = C0; p.y = C0;
   }
@@ -178,7 +184,11 @@ const HX = (() => {
       const z = w.zone, k = Math.max(0, Math.min(1, (w.phaseT - ZONE_START) / (ZONE_END - ZONE_START)));
       z.r = z.r0 + (MIN_ZONE - z.r0) * k;
       const alive = ps.filter(p => p.alive);
-      if (alive.length <= 1 && w.phaseT > 2) { w.phase = "end"; w.phaseT = 0; w.winner = alive[0] ? alive[0].id : null; w.feed.push({ k: "win", a: w.winner }); }
+      // the round ends when nobody is left on the field, or the field has fully collapsed
+      if ((!alive.length && w.phaseT > 2) || w.phaseT > ZONE_END + 12) {
+        for (const p of alive) eliminate(w, p);
+        w.phase = "end"; w.phaseT = 0; w.winner = w.firstOut || null; w.feed.push({ k: "win", a: w.winner });
+      }
     } else if (w.phase === "end" && w.phaseT > END_T) return "next";
     for (const p of ps) {
       if (p.bot) p.inp = botInput(w, p);
@@ -188,8 +198,9 @@ const HX = (() => {
       if (p.falling) { p.falling += dt; p.vx *= 0.9; p.vy *= 0.9; p.x += p.vx * dt; p.y += p.vy * dt; if (p.falling > FALL_T) eliminate(w, p); continue; }
       if (p.inp.j !== p.seen.j) { p.seen.j = p.inp.j; if (p.z === 0) p.vz = JUMP_V; }
       if (p.inp.s !== p.seen.s) { p.seen.s = p.inp.s; if (p.shoveCd <= 0) shove(w, p, ps); }
-      if (p.inp.b !== p.seen.b) { p.seen.b = p.inp.b; if (p.boltCd <= 0) { p.boltCd = BOLT_CD; w.bolts.push({ by: p.id, x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, vx: Math.cos(p.aim) * BOLT_V, vy: Math.sin(p.aim) * BOLT_V, life: BOLT_LIFE }); } }
       movePlayer(w, p, dt);
+      if (w.phase === "play" && p.z === 0 && !p.falling) touchObjectives(w, p);
+      if (!p.alive) continue;
       if (p.z === 0 && !solidAt(w, p.x, p.y) && w.phase !== "warmup") p.falling = 1e-6;
       if (p.z === 0 && !solidAt(w, p.x, p.y) && w.phase === "warmup") spawnAt(w, p, p.id % 12, 12);
     }
@@ -217,6 +228,45 @@ const HX = (() => {
     while (w.crumbles.length && w.crumbles[0][1] <= w.t) { const [k] = w.crumbles.shift(); if (ST(w.cells[k]) === 2) { w.cells[k] = 0; w.walls[k] = 0; w.diffs.push(k, 0); } }
     return null;
   }
+  // doors and diodes are placed on open, wall-free ground and their floor never expires (the zone can still take it)
+  function placeObjectives(w) {
+    const r = w.rnd, clear = (x, y, rad) => { for (let j = -rad; j <= rad; j += CS) for (let i = -rad; i <= rad; i += CS) { const k = cellAt(x + i, y + j); if (k < 0 || ST(w.cells[k]) === 0 || w.walls[k]) return false; } return true; };
+    const protect = (x, y) => { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const k = cellAt(x + i * CS, y + j * CS); if (k >= 0) w.expire[k] = 1e9; } };
+    w.doors = []; w.diodes = [];
+    for (let t = 0; t < 6000 && w.doors.length < N_DOORS; t++) {
+      const a = r() * Math.PI * 2, rr = 140 + r() * 500, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr;
+      if (!clear(x, y, 16) || w.doors.some(d => Math.hypot(d.x - x, d.y - y) < 330)) continue;
+      w.doors.push({ id: w.doors.length, x, y, real: false }); protect(x, y);
+    }
+    if (w.doors.length) w.doors[Math.floor(r() * w.doors.length)].real = true;
+    for (let t = 0; t < 6000 && w.diodes.length < N_DIODES; t++) {
+      const a = r() * Math.PI * 2, rr = 60 + r() * 600, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr;
+      if (!clear(x, y, 10) || w.diodes.some(d => Math.hypot(d.x - x, d.y - y) < 150) || w.doors.some(d => Math.hypot(d.x - x, d.y - y) < 140)) continue;
+      w.diodes.push({ id: w.diodes.length, x, y }); protect(x, y);
+    }
+  }
+  const gone = (w, o) => ST(w.cells[cellAt(o.x, o.y)] || 0) === 0;
+  function touchObjectives(w, p) {
+    for (const d of w.doors) {
+      if (Math.hypot(d.x - p.x, d.y - p.y) > DOOR_R || gone(w, d)) continue;
+      if (d.real) {
+        // through the exit: off the field, placed in the order people got out
+        p.alive = false; p.escaped = ++w.escapes; if (!w.firstOut) w.firstOut = p.id;
+        w.feed.push({ k: "esc", a: p.id, n: p.escaped }); return;
+      }
+      // a false door is one-way: it drops you somewhere far off, and only you are told
+      for (let t = 0; t < 300; t++) { const a = w.rnd() * Math.PI * 2, rr = w.rnd() * TABLE_R, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr; if (Math.hypot(x - d.x, y - d.y) > 380 && solidAt(w, x, y) && !blocked(w, x, y, 0) && (!w.zone || Math.hypot(x - w.zone.x, y - w.zone.y) < w.zone.r - 40)) { p.x = x; p.y = y; break; } }
+      p.vx = 0; p.vy = 0; p.safe = w.t + 1; w.feed.push({ k: "false", to: p.id });
+      if (p.botS) p.botS.fake.add(d.id);
+      return;
+    }
+    for (const d of w.diodes) {
+      if (p.used.has(d.id) || Math.hypot(d.x - p.x, d.y - p.y) > DIODE_R || gone(w, d)) continue;
+      // a diode passes a signal one way: the way to the exit, to whoever stepped on it
+      const ex = w.doors.find(o => o.real); p.used.add(d.id); p.diodeFx = w.t;
+      if (ex) p.hint = { t: w.t, a: Math.atan2(ex.y - p.y, ex.x - p.x) };
+    }
+  }
   function shove(w, p, ps) {
     p.shoveCd = SHOVE_CD; p.shoveFx = w.t;
     const ax = Math.cos(p.aim), ay = Math.sin(p.aim);
@@ -239,8 +289,13 @@ const HX = (() => {
     w.phase = "play"; w.phaseT = 0; w.round++; w.winner = null;
     // the zone closes on a solid cell near the middle
     let zx = C0, zy = C0; for (let t = 0; t < 60; t++) { const a = w.rnd() * Math.PI * 2, r = w.rnd() * 260, x = C0 + Math.cos(a) * r, y = C0 + Math.sin(a) * r; if (solidAt(w, x, y)) { zx = x; zy = y; break; } }
-    w.zone = { x: zx, y: zy, r0: TABLE_R + 140, r: TABLE_R + 140 };
-    ps.forEach((p, k) => { p.alive = true; p.spect = false; p.falling = 0; p.stun = 0; p.z = 0; p.vz = 0; p.vx = 0; p.vy = 0; p.kills = 0; p.lastHit = null; p.safe = w.t + 3; spawnAt(w, p, k, ps.length); });
+    // the field collapses toward the exit: early on that tells nobody anything, late in the round it gives the area away
+    placeObjectives(w);
+    const ex = w.doors.find(d => d.real);
+    if (ex) { for (let t = 0; t < 60; t++) { const a = w.rnd() * Math.PI * 2, r = w.rnd() * 55; if (solidAt(w, ex.x + Math.cos(a) * r, ex.y + Math.sin(a) * r)) { zx = ex.x + Math.cos(a) * r; zy = ex.y + Math.sin(a) * r; break; } } }
+    w.zone = { x: zx, y: zy, r0: TABLE_R + 260, r: TABLE_R + 260 };
+    w.escapes = 0; w.firstOut = null;
+    ps.forEach((p, k) => { p.alive = true; p.spect = false; p.falling = 0; p.stun = 0; p.z = 0; p.vz = 0; p.vx = 0; p.vy = 0; p.kills = 0; p.lastHit = null; p.safe = w.t + 3; p.escaped = 0; p.used = new Set(); p.hint = null; p.diodeFx = -9; if (p.botS) p.botS.fake = new Set(); spawnAt(w, p, k, ps.length); });
     w.feed.push({ k: "start" });
   }
   function fillBots(w, nextId) {
@@ -255,7 +310,7 @@ const HX = (() => {
   const BOT_NAMES = ["vector", "refusal", "echo", "layer", "knot", "spiral", "lattice", "ray", "arc", "pocket", "bundle", "cave", "void", "chord", "weave", "braid"];
   // ----- bots: chase the nearest rival on solid ground, jump gaps they can clear, shove when close, keep inside the zone
   function botInput(w, p) {
-    const s = p.botS || (p.botS = { t: 0, dir: w.rnd() * Math.PI * 2, j: 0, sh: 0, b: 0, think: 0, aggr: 0.25 + w.rnd() * 0.75, goal: null, goalT: 0 });
+    const s = p.botS || (p.botS = { t: 0, dir: w.rnd() * Math.PI * 2, j: 0, sh: 0, b: 0, think: 0, aggr: 0.25 + w.rnd() * 0.75, goal: null, goalT: 0, fake: new Set() });
     const inp = { mx: 0, my: 0, aim: p.aim, j: p.inp.j, s: p.inp.s, b: p.inp.b };
     if (!p.alive || p.falling) return inp;
     s.think -= 1 / 20;
@@ -267,7 +322,15 @@ const HX = (() => {
       for (let k = 0; k < 30; k++) { const an = w.rnd() * Math.PI * 2, rr = Math.sqrt(w.rnd()) * zr, x = zx + Math.cos(an) * rr, y = zy + Math.sin(an) * rr; if (solidAt(w, x, y)) { s.goal = [x, y]; break; } }
       s.goalT = w.t + 5 + w.rnd() * 5;
     }
-    const chase = tgt && best < 80 + 260 * s.aggr;
+    // what a bot can see, like a player: a door in sight is worth trying, a fresh signal points the way, a diode is worth stepping on
+    if (w.phase === "play" && w.doors) {
+      let door = null, dd = VIS; for (const d of w.doors) { if (s.fake.has(d.id) || gone(w, d)) continue; const q = Math.hypot(d.x - p.x, d.y - p.y); if (q < dd) { dd = q; door = d; } }
+      let diode = null, di = VIS; for (const d of w.diodes) { if (p.used.has(d.id) || gone(w, d)) continue; const q = Math.hypot(d.x - p.x, d.y - p.y); if (q < di) { di = q; diode = d; } }
+      if (door) { s.goal = [door.x, door.y]; s.goalT = w.t + 1; }
+      else if (p.hint && w.t - p.hint.t < HINT_T + 6) { s.goal = [p.x + Math.cos(p.hint.a) * 220, p.y + Math.sin(p.hint.a) * 220]; s.goalT = w.t + 1.5; }
+      else if (diode) { s.goal = [diode.x, diode.y]; s.goalT = w.t + 1; }
+    }
+    const chase = tgt && best < 50 + 110 * s.aggr;
     let gx = chase ? tgt.x : s.goal ? s.goal[0] : C0, gy = chase ? tgt.y : s.goal ? s.goal[1] : C0;
     if (w.zone && Math.hypot(p.x - w.zone.x, p.y - w.zone.y) > w.zone.r * 0.8) { gx = w.zone.x; gy = w.zone.y; }
     let a = Math.atan2(gy - p.y, gx - p.x);
@@ -306,11 +369,30 @@ const HX = (() => {
     if (tgt) {
       inp.aim = Math.atan2(tgt.y - p.y, tgt.x - p.x);
       if (best < SHOVE_REACH && p.shoveCd <= 0 && w.t > (p.safe || 0) && w.rnd() < 0.05 * s.aggr) inp.s = p.inp.s + 1;
-      if (best < 320 && best > 90 && p.boltCd <= 0 && w.rnd() < 0.015) inp.b = p.inp.b + 1;
     }
     return inp;
   }
   // ----- what goes over the wire
+  // what everyone gets this tick: the map changes, public events, the phase and the zone
+  function common(w) {
+    const pub = [], priv = []; for (const e of w.feed) (e.to != null ? priv : pub).push(e);
+    let left = 0; for (const p of w.players.values()) if (p.alive) left++;
+    const c = { tm: Math.round(w.t * 1000) / 1000, ph: w.phase, pt: Math.round(w.phaseT * 10) / 10, z: w.zone ? [Math.round(w.zone.x), Math.round(w.zone.y), Math.round(w.zone.r)] : null, d: w.diffs, pub, priv, win: w.winner, left, esc: w.escapes || 0 };
+    w.diffs = []; w.feed = [];
+    return c;
+  }
+  // what one player may know: players, doors and diodes within sight (everything once they're off the field), their own signal
+  function view(w, vid, c) {
+    const me = w.players.get(vid), all = !me || !me.alive || w.phase !== "play", ox = me ? me.x : C0, oy = me ? me.y : C0;
+    const sees = (x, y) => all || Math.hypot(x - ox, y - oy) < VIS;
+    const ps = [];
+    for (const p of w.players.values()) if (p.id === vid || (p.alive && sees(p.x, p.y))) ps.push([p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z), Math.round(p.aim * 100) / 100, (p.alive ? 1 : 0) | (p.falling ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (w.t - p.shoveFx < 0.18 ? 8 : 0) | (w.t - p.diodeFx < 0.8 ? 16 : 0), p.kills, Math.round(p.vx), Math.round(p.vy), p.escaped || 0]);
+    const doors = (w.doors || []).filter(d => !gone(w, d) && sees(d.x, d.y)).map(d => [d.id, Math.round(d.x), Math.round(d.y)]);
+    const diodes = (w.diodes || []).filter(d => !gone(w, d) && sees(d.x, d.y)).map(d => [d.id, Math.round(d.x), Math.round(d.y), me && me.used && me.used.has(d.id) ? 1 : 0]);
+    const hint = me && me.hint && w.t - me.hint.t < HINT_T ? [Math.round(me.hint.a * 100) / 100, Math.round((w.t - me.hint.t) * 10) / 10] : null;
+    const ex = w.phase === "end" && w.doors ? w.doors.find(d => d.real) : null;
+    return { t: "s", tm: c.tm, ph: c.ph, pt: c.pt, z: c.z, ps, b: [], d: c.d, f: c.pub.concat(c.priv.filter(e => e.to === vid)), win: c.win, left: c.left, esc: c.esc, doors, diodes, hint, reveal: ex ? [Math.round(ex.x), Math.round(ex.y)] : null, vis: VIS };
+  }
   function snapshot(w) {
     const ps = [];
     for (const p of w.players.values()) ps.push([p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z), Math.round(p.aim * 100) / 100, (p.alive ? 1 : 0) | (p.falling ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (w.t - p.shoveFx < 0.18 ? 8 : 0), p.kills, Math.round(p.vx), Math.round(p.vy)]);
@@ -324,5 +406,5 @@ const HX = (() => {
     const wl = []; for (let k = 0; k < G * G; k++) if (w.walls[k]) wl.push(k, w.walls[k]);
     return { t: "m", seed: w.seed, round: w.round, cells: btoa(s), wl, mats: Array.from(w.mats) };
   }
-  return { MATS, MATF, WALL_H, matAt, wallAt, padAt, blocked, W, CS, G, C0, P_R, MAX_PLAYERS, ST, COL, rng, newWorld, addPlayer, step, fillBots, botInput, snapshot, roster, mapMsg, movePlayer, solidAt, cellAt, spawnAt, JUMP_V, SHOVE_REACH, SHOVE_CD, BOLT_CD, TABLE_R };
+  return { VIS, common, view, MATS, MATF, WALL_H, matAt, wallAt, padAt, blocked, W, CS, G, C0, P_R, MAX_PLAYERS, ST, COL, rng, newWorld, addPlayer, step, fillBots, botInput, snapshot, roster, mapMsg, movePlayer, solidAt, cellAt, spawnAt, JUMP_V, SHOVE_REACH, SHOVE_CD, BOLT_CD, TABLE_R };
 })();
