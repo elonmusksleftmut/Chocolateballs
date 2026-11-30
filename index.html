@@ -4398,8 +4398,9 @@ registerProcessor("hx-rec",R);`;
   const LOOP_LAT = 2;
   function finish() {
     const L = LOOP; L.st = "build"; try { G.comp.disconnect(L.sp); L.sp.disconnect(); L.z.disconnect(); } catch (e) {}
-    // the compressor looks 6 ms ahead, so everything it passes arrives that much late
-    const sr = L.sr, N = Math.round((L.to - L.from) * sr), out = [new Float32Array(N), new Float32Array(N)], lag = Math.round(0.00608 * sr), got = new Uint8Array(N);
+    // the master chain delays everything by about 10 ms (the compressor looks 6 ms ahead; the oversampled clipper
+    // adds the rest), so the capture is shifted back by exactly that
+    const sr = L.sr, N = Math.round((L.to - L.from) * sr), out = [new Float32Array(N), new Float32Array(N)], lag = Math.round(0.01025 * sr), got = new Uint8Array(N);
     for (const [t0, a, b] of L.chunks) {
       const i0 = Math.round((t0 - L.from) * sr) - lag;
       for (let i = 0; i < a.length; i++) { let k = i0 + i; if (k < 0) continue; if (k < N) got[k] = 1; else { k -= N; if (k >= N) continue; } out[0][k] += a[i]; out[1][k] += b[i]; }

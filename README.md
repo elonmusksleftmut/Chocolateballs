@@ -244,6 +244,19 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - The detune widens as the layers grow more different, and widens again in a drop.
   - It plays the bass pattern in a groove and a drop, and holds each chord as a low swell in a break and in Grid mode. The kick ducks it.
   - In a drop the plucks harmonise with themselves at the Reese's interval of the moment, so the whole band moves through the same intervals.
+- **The woodwind:** a flute-like lead in the high register (G4 to E6).
+  - **Sound:** a triangle body with a little second harmonic, breath noise tuned to the note, a short chiff as each note speaks, a small scoop up into pitch, and vibrato that blooms on held notes. It echoes lightly in the delay.
+  - **The melody:** composed for each chord from the lock, so everyone in a field hears the same tune.
+    - Each chord opens on the one note its P, L or R move just changed, so the melody sings the lock's moving voice.
+    - From there it moves mostly by step, answers a leap by stepping back, and lands on chord tones on strong beats.
+    - It comes to rest on the root or fifth at the end of every four chords.
+  - **Rhythm:** each chord takes one of eight rhythms, never the same as the chord before.
+  - **Sections:** in a break only its long notes play, softer; in a drop it's louder.
+- **Mix:**
+  - The master chain cuts rumble below 30 Hz, compresses firmly, and ends in an oversampled soft clipper, so peaks are rounded off before full scale and nothing can clip.
+  - The Reese has its own cut below 38 Hz and a dip at 220 Hz where bass turns to mud. Its drive and resonance are gentle, and the kick ducks it hard.
+  - The drone sits an octave above the bass, and at most 44 voices sound at once.
+  - The loop capture is shifted back by the chain's 10 ms delay, so bar 1 still starts on the first sample.
 - **Harmony panel:** the torus, turning. The notes are labelled and flare as they sound. The tour so far is lit, the chord now is bright and the next is dashed, and the walk is drawn through the chord centres. Under it is the lock, with the moves already made, the next move, and how far through the 24 it is. It runs with the sound off too.
 - **No-repeat rhythm:** within an eight-bar phrase, a slot never plays the same colour twice. A repeat turns to a neighbouring note. If every neighbour is used, it's refused and plays as a muted ghost note. Each new phrase starts with a fresh memory. Strong beats keep to the chord's own tones.
 - **Delay:** plucks echo in a ping-pong delay three sixteenths long.
