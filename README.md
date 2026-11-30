@@ -146,6 +146,19 @@ hexfield.org/sim hosts one permanent shared field, **the Comp**. Every visitor p
 - **Live memory:** the panel lists recent sessions: who ran it, how long, steps added, the step reached, the last move and a thumbnail. Thumbnails are kept for the latest 300 saves.
 - **Names:** visitors without a name run as `guest-xxxx` and can rename themselves. "Go solo" leaves the Comp for a private field; "Back to the Comp" returns.
 
+## The track stream
+
+People watching the Comp never run anyone else's layer. They replay it from what its runner sends.
+
+- **What goes out:** every turn each particle made since the last pulse, at saved-geometry precision (16 bits a coordinate), with the step it happened at and its colour. Each turn is sent as a small move from the one before (zigzag varints), together with:
+  - each particle's anchor, its last turn already sent;
+  - where each particle is at the moment of the pulse.
+  
+  A pulse carries up to 48,000 turns (16,000 on phones), against 8,000 plain segments before, and takes about 40% less space per segment. If a pulse would carry more, the oldest turns are left out, and those particles pick up from the last turn left out.
+- **Checked on arrival:** each pulse carries a fingerprint (SHA-256) of the values themselves. The viewer decodes the moves, recomputes the fingerprint, and shows the pulse only if it matches, so what's drawn is exactly what the runner's sim made. Each pulse also names the fingerprint of the pulse before, so a missed pulse is noticed. In tests, every segment came back bit for bit (9,574 of 9,574, and 35,987 of 35,987).
+- **Replay:** the viewer plays a pulse's turns at the steps they happened, over the gap until the next pulse, and moves the real particles along their real paths. Other people's layers now have moving particles. Seams between pulses are exact, because each pulse starts from the turns the last one ended on.
+- **When a pulse is late:** the particles glide on a little along their last heading without leaving light, and the next pulse puts them back on their real paths.
+
 ## Per-person layers
 
 In the Comp, each person runs one layer, all at the same time.
@@ -186,7 +199,7 @@ In the Comp, each person runs one layer, all at the same time.
 
 ## Particles
 
-Particles are glass beads. A dark collar cuts into the light behind each one, so it stays readable over dense trails. Each bead has a glow outside the collar. The body has a wrapped diffuse light from the upper left, a warm core, a tight highlight, a soft bounce from below and a fresnel rim. Beads are smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
+Particles are the hot tips of their own trails, not shapes stamped on top. The line a particle is drawing now brightens from its last turn to the particle, and the particle itself is a small white-hot core in its colour inside a soft glow. All of it is added as light, so it sits in the scene with the trails. Particles are smaller and dimmer with depth.
 
 ## Colour combinations
 

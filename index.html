@@ -727,6 +727,7 @@ class Field {
     const S = this.segs, k = this.nseg * 8, zo = this.d3 ? this.z0 : 0;
     S[k] = P.lx; S[k + 1] = P.ly; S[k + 2] = this.d3 ? zo + P.lz : 0; S[k + 3] = P.x; S[k + 4] = P.y; S[k + 5] = this.d3 ? zo + P.z : 0; S[k + 6] = P.g; S[k + 7] = this.step;
     if (this.gcap) this.geoPush(S[k], S[k + 1], S[k + 2], S[k + 3], S[k + 4], S[k + 5], P.g, this.step);
+    if (this.tk) this.tkTurn(P.i, S[k + 3], S[k + 4], S[k + 5], P.g);
     this.nseg++; P.lx = P.x; P.ly = P.y; P.lz = P.z;
   }
   takeSegs() { const out = this.segs.slice(0, this.nseg * 8); this.nseg = 0; return out; }
@@ -1242,31 +1243,126 @@ class Field {
     this.pulseCursor = this.gtotal;
     return [q, c, b];
   }
+  // ----- the track stream: every turn each particle has made since the last pulse, at saved-geometry precision, with the
+  // step it happened at. A viewer replays the real paths and moves the real particles along them without running anything.
+  trackOn() {
+    if (this.tk) return;
+    const zo = this.d3 ? this.z0 : 0; this.tk = { a: new Uint16Array(0), as: new Uint32Array(0), n: 0, p: [], q: [], s: [], c: [], prev: "" };
+    this.tkAnchors(zo);
+  }
+  // anchors: each particle's last turn the viewer already has (new particles start where they are)
+  tkAnchors(zo) {
+    const t = this.tk, np = this.parts.length; if (t.n >= np && t.a.length >= np * 3) return;
+    const a = new Uint16Array(np * 3), as = new Uint32Array(np); a.set(t.a.subarray(0, Math.min(t.a.length, np * 3))); as.set(t.as.subarray(0, Math.min(t.as.length, np)));
+    for (let i = t.n; i < np; i++) { const P = this.parts[i]; a[i * 3] = q16(P.lx); a[i * 3 + 1] = q16(P.ly); a[i * 3 + 2] = q16(this.d3 ? zo + P.lz : 0); as[i] = this.step; }
+    t.a = a; t.as = as; t.n = np;
+  }
+  tkTurn(i, x, y, z, g) {
+    const t = this.tk; t.p.push(i); t.q.push(q16(x), q16(y), q16(z)); t.s.push(this.step); t.c.push(g);
+    if (t.p.length > 400000) { const d = t.p.length - 200000; for (let j = 0; j < d; j++) { const k = t.p[j]; if (k < t.n) { t.a[k * 3] = t.q[j * 3]; t.a[k * 3 + 1] = t.q[j * 3 + 1]; t.a[k * 3 + 2] = t.q[j * 3 + 2]; t.as[k] = t.s[j]; } } t.p.splice(0, d); t.q.splice(0, d * 3); t.s.splice(0, d); t.c.splice(0, d); }
+  }
+  async packTracks(cap) {
+    this.trackOn();
+    const t = this.tk, zo = this.d3 ? this.z0 : 0; this.tkAnchors(zo);
+    const np = this.parts.length, n = t.p.length, from = Math.max(0, n - cap);
+    // more turns than one pulse carries: the oldest are left out and those particles pick up from the last one left out
+    for (let j = 0; j < from; j++) { const i = t.p[j]; if (i < np) { t.a[i * 3] = t.q[j * 3]; t.a[i * 3 + 1] = t.q[j * 3 + 1]; t.a[i * 3 + 2] = t.q[j * 3 + 2]; t.as[i] = t.s[j]; } }
+    const cnt = new Uint32Array(np); for (let j = from; j < n; j++) if (t.p[j] < np) cnt[t.p[j]]++;
+    const start = new Uint32Array(np + 1); for (let i = 0; i < np; i++) start[i + 1] = start[i] + cnt[i];
+    const m = start[np], V = new Uint16Array(m * 3), S = new Uint32Array(m), C = new Uint8Array(m), fill = start.slice(0, np);
+    for (let j = from; j < n; j++) { const i = t.p[j]; if (i >= np) continue; const o = fill[i]++; V[o * 3] = t.q[j * 3]; V[o * 3 + 1] = t.q[j * 3 + 1]; V[o * 3 + 2] = t.q[j * 3 + 2]; S[o] = t.s[j]; C[o] = t.c[j]; }
+    const A = t.a.slice(0, np * 3), AS = t.as.slice(0, np), H = new Uint16Array(np * 3), HG = new Uint8Array(np);
+    this.parts.forEach((P, i) => { H[i * 3] = q16(P.x); H[i * 3 + 1] = q16(P.y); H[i * 3 + 2] = q16(this.d3 ? zo + P.z : 0); HG[i] = P.g; });
+    // each turn as a move from the one before (from the anchor first), zigzag varints
+    const w = vwrite();
+    for (let i = 0; i < np; i++) {
+      let x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2], st = AS[i];
+      for (let o = start[i]; o < start[i + 1]; o++) { w.z(V[o * 3] - x); w.z(V[o * 3 + 1] - y); w.z(V[o * 3 + 2] - z); w.u(S[o] - st); x = V[o * 3]; y = V[o * 3 + 1]; z = V[o * 3 + 2]; st = S[o]; }
+    }
+    // the log moves on before anything waits, so turns made meanwhile go in the next pulse
+    for (let i = 0; i < np; i++) if (cnt[i]) { const o = start[i + 1] - 1; t.a[i * 3] = V[o * 3]; t.a[i * 3 + 1] = V[o * 3 + 1]; t.a[i * 3 + 2] = V[o * 3 + 2]; t.as[i] = S[o]; }
+    t.p.length = 0; t.q.length = 0; t.s.length = 0; t.c.length = 0;
+    const step = this.step, prev = t.prev, chain = t.chain = (t.chain || Promise.resolve()).then(() => fp16([A, AS, cnt, V, S, C, H, HG, new Uint32Array([step >>> 0])]));
+    // the fingerprint covers the values themselves, so a viewer that decodes them can check it got back exactly these
+    const th = await chain; t.prev = th;
+    const meta = { np, m, th, tp: prev, left: from, step };
+    return { meta, arrs: [A, AS, cnt, w.out(), C, H, HG] };
+  }
   // ----- the small live summary peers need: screen memory, structures, counters, needles, map and new segments
   async packPulse(stride, tailCap) {
     const keys = ["marks", "layerOpens", "maxLayer", "refusals", "forced", "bounces", "uniqueBounces", "jolts", "dyes", "swaps", "crossBans",
       "catalog", "live", "found", "discoveries", "repeats", "bans", "emergentCredit", "latest"];
     const head = { step: this.step, forcedRate: this.forcedRate(), r: this.r }; for (const k of keys) head[k] = this[k];
-    const nd = this.d3 ? needleData(this, stride) : null, map = memImage(this), tail = this.gcap ? this.geoTail(tailCap || 8000) : [new Uint16Array(0), new Uint8Array(0), new Uint32Array(0)];
+    // the new light goes out as tracks, so the tail of plain segments is left empty
+    const nd = this.d3 ? needleData(this, stride) : null, map = memImage(this), tail = [new Uint16Array(0), new Uint8Array(0), new Uint32Array(0)];
+    this.pulseCursor = this.gtotal;
     head.mapW = map.w;
     const arrs = [this.recent, this.fpCounts, this.banMask, this.banUntil, map.data, ...tail];
     if (nd) arrs.push(nd.cell, nd.mask, nd.layer, nd.owner);
+    const tr = await this.packTracks((tailCap || 8000) * 6); head.tk = { ...tr.meta, at: arrs.length }; head.step = tr.meta.step; arrs.push(...tr.arrs);
     return await zip(packBin(head, arrs), false);
   }
   async applyPulse(gz) {
     const { head, parts } = unpackBin(await zip(new Uint8Array(gz), true));
     const f32 = u => new Float32Array(u.slice().buffer), u16 = u => new Uint16Array(u.slice().buffer), u32 = u => new Uint32Array(u.slice().buffer);
-    for (const k in head) if (!["step", "forcedRate", "mapW", "r"].includes(k)) this[k] = head[k];
+    for (const k in head) if (!["step", "forcedRate", "mapW", "r", "tk"].includes(k)) this[k] = head[k];
     if (head.r && JSON.stringify(head.r) !== JSON.stringify(this.r)) { this.r = head.r; this.colors = NL.colorsFor(this.r); }
     this.step = head.step; this.rForced = head.forcedRate || 0;
     this.recent.set(f32(parts[0])); this.fpCounts.set(f32(parts[1])); this.banMask.set(u16(parts[2])); this.banUntil.set(u32(parts[3]));
     this.rMap = { w: head.mapW, data: new Uint8ClampedArray(parts[4].slice().buffer) };
-    const q = u16(parts[5]), c = parts[6], b = u32(parts[7]), n = c.length, segs = new Float32Array(n * 8);
-    for (let j = 0; j < n; j++) { for (let k = 0; k < 6; k++) segs[j * 8 + k] = q[j * 6 + k] / 65535; segs[j * 8 + 6] = c[j]; segs[j * 8 + 7] = b[j]; }
-    if (this.gcap) for (let j = 0; j < n; j++) this.geoPush(segs[j * 8], segs[j * 8 + 1], segs[j * 8 + 2], segs[j * 8 + 3], segs[j * 8 + 4], segs[j * 8 + 5], segs[j * 8 + 6], segs[j * 8 + 7]);
-    if (parts.length > 8) this.rNeedles = { cell: u16(parts[8]), mask: u16(parts[9]), layer: u16(parts[10]), owner: new Uint8Array(parts[11]) };
+    this.lastTracks = null;
+    let segs;
+    if (head.tk) segs = await this.readTracks(head, parts);
+    else {
+      const q = u16(parts[5]), c = parts[6], b = u32(parts[7]), n = c.length; segs = new Float32Array(n * 8);
+      for (let j = 0; j < n; j++) { for (let k = 0; k < 6; k++) segs[j * 8 + k] = q[j * 6 + k] / 65535; segs[j * 8 + 6] = c[j]; segs[j * 8 + 7] = b[j]; }
+    }
+    if (this.gcap) for (let j = 0, n = segs.length / 8; j < n; j++) this.geoPush(segs[j * 8], segs[j * 8 + 1], segs[j * 8 + 2], segs[j * 8 + 3], segs[j * 8 + 4], segs[j * 8 + 5], segs[j * 8 + 6], segs[j * 8 + 7]);
+    if (head.tk ? head.tk.at > 8 : parts.length > 8) this.rNeedles = { cell: u16(parts[8]), mask: u16(parts[9]), layer: u16(parts[10]), owner: new Uint8Array(parts[11]) };
     return segs;
   }
+  // decode a pulse's tracks, check them against their fingerprint, and rebuild the segments (each turn from the one before)
+  async readTracks(head, parts) {
+    const k = head.tk, P = i => parts[k.at + i], u16 = u => new Uint16Array(u.slice().buffer), u32 = u => new Uint32Array(u.slice().buffer);
+    const A = u16(P(0)), AS = u32(P(1)), cnt = u32(P(2)), C = P(4).slice(), H = u16(P(5)), HG = P(6).slice(), np = k.np, rd = vread(P(3));
+    const start = new Uint32Array(np + 1); for (let i = 0; i < np; i++) start[i + 1] = start[i] + cnt[i];
+    const m = start[np], V = new Uint16Array(m * 3), S = new Uint32Array(m);
+    for (let i = 0; i < np; i++) {
+      let x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2], st = AS[i];
+      for (let o = start[i]; o < start[i + 1]; o++) { x += rd.z(); y += rd.z(); z += rd.z(); st += rd.u(); V[o * 3] = x; V[o * 3 + 1] = y; V[o * 3 + 2] = z; S[o] = st; }
+    }
+    const ok = (await fp16([A, AS, cnt, V, S, C, H, HG, new Uint32Array([head.step >>> 0])])) === k.th;
+    const T = this.tkStat || (this.tkStat = { ok: 0, bad: 0, gaps: 0, turns: 0, left: 0 });
+    if (!ok) { T.bad++; return new Float32Array(0); }
+    if (this.tkPrev && k.tp !== this.tkPrev) T.gaps++;
+    this.tkPrev = k.th; T.ok++; T.turns += m; T.left += k.left || 0;
+    const f = 1 / 65535, segs = new Float32Array(m * 8);
+    for (let i = 0; i < np; i++) {
+      let x = A[i * 3] * f, y = A[i * 3 + 1] * f, z = A[i * 3 + 2] * f;
+      for (let o = start[i]; o < start[i + 1]; o++) { const q = o * 8, nx = V[o * 3] * f, ny = V[o * 3 + 1] * f, nz = V[o * 3 + 2] * f; segs[q] = x; segs[q + 1] = y; segs[q + 2] = z; segs[q + 3] = nx; segs[q + 4] = ny; segs[q + 5] = nz; segs[q + 6] = C[o]; segs[q + 7] = S[o]; x = nx; y = ny; z = nz; }
+    }
+    const fl = a => { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] * f; return o; };
+    this.lastTracks = { np, step: head.step, A: fl(A), AS, start, V: fl(V), S, C, H: fl(H), HG };
+    return segs;
+  }
+}
+// saved-geometry precision, shared by geometry and tracks
+const q16 = v => v <= 0 ? 0 : v >= 1 ? 65535 : (v * 65535 + 0.5) | 0;
+// unsigned and zigzag varints
+function vwrite() {
+  let b = new Uint8Array(1 << 16), n = 0;
+  const u = x => { if (n + 6 > b.length) { const c = new Uint8Array(b.length * 2); c.set(b); b = c; } while (x > 127) { b[n++] = (x & 127) | 128; x = Math.floor(x / 128); } b[n++] = x; };
+  return { u, z: v => u(v >= 0 ? v * 2 : -v * 2 - 1), out: () => b.slice(0, n) };
+}
+function vread(u8) {
+  let o = 0; const u = () => { let x = 0, m = 1, c; do { c = u8[o++]; x += (c & 127) * m; m *= 128; } while (c & 128); return x; };
+  return { u, z: () => { const v = u(); return v % 2 ? -(v + 1) / 2 : v / 2; } };
+}
+// the first 16 bytes of a SHA-256 over typed arrays, as hex
+async function fp16(arrs) {
+  let n = 0; for (const a of arrs) n += a.byteLength; const u = new Uint8Array(n); let o = 0;
+  for (const a of arrs) { u.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o); o += a.byteLength; }
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", u)); return Array.from(h.subarray(0, 16), x => x.toString(16).padStart(2, "0")).join("");
 }
 // header JSON plus a list of binary parts
 function packBin(head, arrs) {
@@ -1442,7 +1538,7 @@ class Ensemble {
   setOwned(list) {
     this.mode = "layered"; if (!this.baseStep) this.baseStep = this.step;
     const own = new Set(list);
-    for (const m of this.members) { const wasRemote = m.remote; m.remote = !own.has(m.idx); if (wasRemote && !m.remote) m.pulseCursor = m.gtotal; }
+    for (const m of this.members) { const wasRemote = m.remote; m.remote = !own.has(m.idx); if (wasRemote && !m.remote) { m.pulseCursor = m.gtotal; m.tk = null; } }
   }
   ownedCount() { return this.members.filter(m => !m.remote).length; }
   // total work: in a shared field every layer counts its own steps from where the field was loaded
@@ -1855,6 +1951,20 @@ self.onmessage = async e => {
       if (moved) postRecipe();
     }
     else if (m.t === "pool") pool = { space: m.space, map: m.map || {} };
+    else if (m.t === "trackTest" && E) {
+      // pack a real pulse, decode it the way a viewer does, and compare every segment with the saved geometry
+      const f = E.members[m.idx]; f.tk = null; f.trackOn(); const g0 = f.gtotal;
+      await new Promise(r => setTimeout(r, m.ms || 2000));
+      const pr = f.packPulse(needleStride, m.tail), g1 = f.gtotal, n = Math.min(g1 - g0, f.gcount), want = new Map();
+      const qs = [], cs = [], bs = [];
+      for (let j = 0; j < n; j++) { const s = ((f.ghead - n + j) % f.gcap + f.gcap) % f.gcap, key = Array.from(f.gq.subarray(s * 6, s * 6 + 6)).join(",") + "," + f.gc[s] + "," + f.gb[s]; want.set(key, (want.get(key) || 0) + 1); qs.push(...f.gq.subarray(s * 6, s * 6 + 6)); cs.push(f.gc[s]); bs.push(f.gb[s]); }
+      const gz = await pr, step = f.step; f.remote = true; let segs; try { segs = await f.applyPulse(gz.slice().buffer); } finally { f.remote = false; f.step = step; }
+      let match = 0, extra = 0;
+      for (let j = 0; j < segs.length / 8; j++) { const key = [0, 1, 2, 3, 4, 5].map(k => q16(segs[j * 8 + k])).join(",") + "," + segs[j * 8 + 6] + "," + segs[j * 8 + 7]; const c = want.get(key) || 0; if (c) { match++; want.set(key, c - 1); } else extra++; }
+      const old = await zip(packBin({}, [new Uint16Array(qs), new Uint8Array(cs), new Uint32Array(bs)]), false);
+      const tr = f.lastTracks; f.lastTracks = null;
+      post({ t: "trackTested", req: m.req, tracks: m.give ? tr : null, segs: n, decoded: segs.length / 8, match, extra, missing: n - match, pulseBytes: gz.length, oldTailBytes: old.length, stat: f.tkStat, np: tr ? tr.np : 0 });
+    }
     else if (m.t === "aim") { aimKey = m.key || ""; if (E) E.aim = null; }
     else if (m.t === "aimScore" && E && aimKey) { const A = E.aim || (E.aim = { sum: 0, n: 0, t0: Date.now(), best: null, tries: 0 }); A.sum += m.v; A.n++; }
     else if (m.t === "watch") watching = m.v;
@@ -1885,7 +1995,8 @@ self.onmessage = async e => {
       const segs = f.remote ? await f.applyPulse(m.data) : new Float32Array(0);
       if (JSON.stringify(f.r) !== before) { E.recipe.members[f.idx] = f.r; postRecipe(); }
       if (E.ownedCount() === 0) E.analyse();
-      post({ t: "pulsed", req: m.req, step: f.step, segs }, [segs.buffer]);
+      const tr = f.remote ? f.lastTracks : null; f.lastTracks = null;
+      post({ t: "pulsed", req: m.req, step: f.step, segs: tr ? new Float32Array(0) : segs, tracks: tr, tkStat: f.tkStat || null }, tr ? [tr.A.buffer, tr.AS.buffer, tr.start.buffer, tr.V.buffer, tr.S.buffer, tr.C.buffer, tr.H.buffer, tr.HG.buffer] : [segs.buffer]);
     } else if (m.t === "config" && E) {
       for (const f of E.members) if (E.local(f)) { f.setRecipe(m.part); E.recipe.members[f.idx] = f.r; }
       postRecipe();
@@ -2034,39 +2145,21 @@ const VS_POINTS = `#version 300 es
 layout(location=0) in vec3 a_pos; layout(location=2) in float a_col;
 uniform mat4 u_mvp; uniform mat4 u_mv; uniform vec3 u_cols[12]; uniform float u_px;
 out vec3 v_c; out float v_a;
-// the sprite holds a glow and a dark collar around a lit bead; the bead fills the inner 34%
+// the sprite is a soft glow around a small hot core
 void main() {
   vec3 w = vec3(a_pos.x - 0.5, 0.5 - a_pos.y, -a_pos.z);
   gl_Position = u_mvp * vec4(w, 1.0);
   float d = max(0.05, -(u_mv * vec4(w, 1.0)).z);
-  gl_PointSize = clamp(2.0 * u_px * ${CAMS} / d / 0.34, 4.0, 256.0);
+  gl_PointSize = clamp(2.0 * u_px * ${CAMS} / d / 0.34, 3.0, 160.0);
   v_c = u_cols[int(a_col + 0.5)]; v_a = clamp(${CAMS} / d, 0.45, 1.0);
 }`;
 const FS_POINTS = `#version 300 es
 precision mediump float; in vec3 v_c; in float v_a; out vec4 o;
-// a glass bead: a dark collar cut into the light behind it so it reads against dense trails, a glow outside that,
-// and inside a lit body with a wrapped diffuse, a warm core, a tight highlight, a soft bounce from below and a fresnel rim
+// a particle is the hot tip of its own trail: a small white-hot core in its colour and a soft glow, added as light
 void main() {
-  vec2 p = gl_PointCoord * 2.0 - 1.0; float r = length(p); if (r > 1.0) discard;
-  const float core = 0.34;
-  float halo = exp(-pow(r / 0.72, 2.0) * 3.2) * 0.34 * v_a;
-  vec3 col = v_c * halo; float a = halo * 0.45;
-  float collar = (1.0 - smoothstep(core * 1.02, core * 1.45, r)) * 0.8 * v_a;
-  col *= 1.0 - collar; a = mix(a, 1.0, collar);
-  float rc = r / core;
-  if (rc < 1.0) {
-    float z = sqrt(1.0 - rc * rc); vec3 n = vec3(p / core, z);
-    vec3 L = normalize(vec3(-0.45, -0.6, 0.66)), B = normalize(vec3(0.5, 0.75, 0.45));
-    float wrapd = max((dot(n, L) + 0.35) / 1.35, 0.0);
-    float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 64.0);
-    float bounce = pow(max(dot(reflect(-B, n), vec3(0.0, 0.0, 1.0)), 0.0), 10.0);
-    float fres = pow(1.0 - z, 3.0);
-    vec3 hot = mix(v_c, vec3(1.0), 0.35);
-    vec3 sph = mix(v_c * 0.12, v_c * 1.05, wrapd) + v_c * 0.45 * pow(z, 3.0) + vec3(1.0) * spec * 1.2 + hot * bounce * 0.3 + hot * fres * 0.75;
-    float edge = (1.0 - smoothstep(0.88, 1.0, rc)) * mix(0.75, 1.0, v_a);
-    col = mix(col, sph, edge); a = mix(a, 1.0, edge);
-  }
-  o = vec4(col, a);
+  vec2 p = gl_PointCoord * 2.0 - 1.0; float r2 = dot(p, p); if (r2 > 1.0) discard;
+  float glow = exp(-r2 * 5.0) * 0.32 * v_a, core = exp(-r2 * 38.0) * v_a;
+  o = vec4(v_c * glow + mix(v_c, vec3(1.0), 0.55) * core, 0.0);
 }`;
 const VS_NEEDLES = `#version 300 es
 layout(location=0) in uint a_cell; layout(location=1) in uint a_mask; layout(location=2) in uint a_layer; layout(location=3) in uint a_owner;
@@ -2329,8 +2422,9 @@ function drawOverlays(mats, pxScale, dim) {
   for (const L of vis) {
     const hd = L.heads; if (!hd) continue;
     const np = hd.length / 7, l0 = o / 5;
-    const b = L.step || view.step;
-    for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k + 4]; dynData[o + 1] = hd[k + 5]; dynData[o + 2] = hd[k + 6]; dynData[o + 3] = b; dynData[o + 4] = hd[k + 3]; dynData[o + 5] = hd[k]; dynData[o + 6] = hd[k + 1]; dynData[o + 7] = hd[k + 2]; dynData[o + 8] = b; dynData[o + 9] = hd[k + 3]; o += 10; }
+    const b = L.step || view.step, tipB = 1000;
+    // the line being drawn now brightens from the particle's last turn to the particle
+    for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k + 4]; dynData[o + 1] = hd[k + 5]; dynData[o + 2] = hd[k + 6]; dynData[o + 3] = tipB - 36; dynData[o + 4] = hd[k + 3]; dynData[o + 5] = hd[k]; dynData[o + 6] = hd[k + 1]; dynData[o + 7] = hd[k + 2]; dynData[o + 8] = tipB; dynData[o + 9] = hd[k + 3]; o += 10; }
     const p0 = o / 5;
     for (let i = 0; i < np; i++) { const k = i * 7; dynData[o] = hd[k]; dynData[o + 1] = hd[k + 1]; dynData[o + 2] = hd[k + 2]; dynData[o + 3] = b; dynData[o + 4] = hd[k + 3]; o += 5; }
     ranges.push([L, l0, np * 2, p0, np]);
@@ -2338,14 +2432,13 @@ function drawOverlays(mats, pxScale, dim) {
   if (!o) return;
   gl.bindBuffer(gl.ARRAY_BUFFER, GLR.dyn); gl.bufferData(gl.ARRAY_BUFFER, dynData.subarray(0, o), gl.STREAM_DRAW);
   gl.bindVertexArray(GLR.dynVao);
-  for (const [L, l0, ln] of ranges) { gl.uniform3fv(U(P.lines, "u_cols"), L.colsFlat); gl.uniform1f(U(P.lines, "u_gain"), 0.8); gl.drawArrays(gl.LINES, l0, ln); }
+  gl.uniform1f(U(P.lines, "u_step"), 1000); gl.uniform1f(U(P.lines, "u_half"), 12);
+  for (const [L, l0, ln] of ranges) { gl.uniform3fv(U(P.lines, "u_cols"), L.colsFlat); gl.uniform1f(U(P.lines, "u_gain"), 1.25); gl.drawArrays(gl.LINES, l0, ln); }
   gl.useProgram(P.points);
   gl.uniformMatrix4fv(U(P.points, "u_mvp"), false, mats.mvp); gl.uniformMatrix4fv(U(P.points, "u_mv"), false, mats.mv);
   const npts = ranges.reduce((a, r) => a + r[4], 0), shrink = npts > 400 ? 0.6 : npts > 120 ? 0.8 : 1;
-  gl.uniform1f(U(P.points, "u_px"), 4.8 * dpr * pxScale * shrink);
-  setBlend("over");
+  gl.uniform1f(U(P.points, "u_px"), 3.2 * dpr * pxScale * shrink);
   for (const [L, , , p0, pn] of ranges) { gl.uniform3fv(U(P.points, "u_cols"), L.colsFlat); gl.drawArrays(gl.POINTS, p0, pn); }
-  setBlend("add");
 }
 function composite(T, outFbo, w, h, dim) {
   const gl = GLR.gl, P = GLR.P;
@@ -2514,51 +2607,43 @@ function drawHeads() {
   if (view.gl || phase !== "draw" || isWatching()) return;
   drawPending();
   let total = 0; for (const L of view.layers) if (L.heads) total += L.heads.length / 7;
-  const base = 4.8 * dpr * (total > 400 ? 0.6 : total > 120 ? 0.8 : 1);
-  hctx.lineWidth = 1.05 * dpr; hctx.globalCompositeOperation = "lighter";
+  const base = 3.2 * dpr * (total > 400 ? 0.6 : total > 120 ? 0.8 : 1);
+  // the line being drawn now: faint from the last turn, bright over the stretch nearest the particle
+  hctx.globalCompositeOperation = "lighter";
   for (const L of view.layers) {
     const hd = L.heads; if (!hd) continue;
     for (let i = 0; i < hd.length; i += 7) {
       const col = L.colors[hd[i + 3]] || L.colors[0], [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]), [lx, ly] = proj(hd[i + 4], hd[i + 5], hd[i + 6]);
-      hctx.strokeStyle = col.stroke; hctx.beginPath(); hctx.moveTo(lx * HW, ly * HW); hctx.lineTo(x * HW, y * HW); hctx.stroke();
+      const mx = lx + (x - lx) * 0.6, my = ly + (y - ly) * 0.6;
+      hctx.strokeStyle = col.stroke; hctx.globalAlpha = 0.3; hctx.lineWidth = 1.0 * dpr; hctx.beginPath(); hctx.moveTo(lx * HW, ly * HW); hctx.lineTo(mx * HW, my * HW); hctx.stroke();
+      hctx.globalAlpha = 0.9; hctx.lineWidth = 1.3 * dpr; hctx.beginPath(); hctx.moveTo(mx * HW, my * HW); hctx.lineTo(x * HW, y * HW); hctx.stroke();
     }
   }
-  hctx.globalCompositeOperation = "source-over";
+  // the particle itself: a hot point with a soft glow, added as light
   for (const L of view.layers) {
     const hd = L.heads; if (!hd) continue;
     for (let i = 0; i < hd.length; i += 7) {
       const col = L.colors[hd[i + 3]] || L.colors[0], [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]);
       const near = view.space === "3d" ? Math.max(0, (CAMD / (hd[i + 2] + CAMD) - 0.545) / 0.455) : 1;
-      const r = base * (0.6 + 0.4 * near), spr = sphereSprite(col), size = r / 0.4 * 2;
-      hctx.globalAlpha = 0.65 + 0.35 * near;
+      const size = base * (0.6 + 0.4 * near) * 5.5, spr = glowSprite(col);
+      hctx.globalAlpha = 0.6 + 0.4 * near;
       hctx.drawImage(spr, x * HW - size / 2, y * HW - size / 2, size, size);
     }
   }
+  hctx.globalCompositeOperation = "source-over";
   hctx.globalAlpha = 1;
 }
-// a lit sphere with a soft halo, drawn once per colour and reused for every particle
-const sprites = new Map();
-function sphereSprite(col) {
-  let c = sprites.get(col.css); if (c) return c;
-  const n = 96, R = n * 0.2, cx = n / 2;
+// a particle's light: a small white-hot core in its colour inside a soft glow, drawn once per colour
+const glows = new Map();
+function glowSprite(col) {
+  let c = glows.get(col.css); if (c) return c;
+  const n = 64, h = n / 2, [r, g, b] = col.rgb, hot = v => Math.round(v + (255 - v) * 0.55);
   c = document.createElement("canvas"); c.width = c.height = n;
-  const x = c.getContext("2d"), [r, g, b] = col.rgb;
-  const halo = x.createRadialGradient(cx, cx, R * 0.6, cx, cx, n / 2);
-  halo.addColorStop(0, `rgba(${r},${g},${b},0.35)`); halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
-  x.fillStyle = halo; x.fillRect(0, 0, n, n);
-  // a dark collar so the bead reads against the trails behind it
-  const collar = x.createRadialGradient(cx, cx, R * 1.0, cx, cx, R * 1.45);
-  collar.addColorStop(0, "rgba(0,0,0,0.8)"); collar.addColorStop(1, "rgba(0,0,0,0)");
-  x.fillStyle = collar; x.beginPath(); x.arc(cx, cx, R * 1.45, 0, Math.PI * 2); x.fill();
-  const lift = v => Math.min(255, Math.round(v + (255 - v) * 0.55)), dark = v => Math.round(v * 0.28);
-  const body = x.createRadialGradient(cx - R * 0.38, cx - R * 0.42, R * 0.05, cx, cx, R);
-  body.addColorStop(0, "rgba(255,255,255,1)"); body.addColorStop(0.18, `rgb(${lift(r)},${lift(g)},${lift(b)})`);
-  body.addColorStop(0.62, `rgb(${r},${g},${b})`); body.addColorStop(1, `rgb(${dark(r)},${dark(g)},${dark(b)})`);
-  x.fillStyle = body; x.beginPath(); x.arc(cx, cx, R, 0, Math.PI * 2); x.fill();
-  const rim = x.createRadialGradient(cx, cx, R * 0.72, cx, cx, R);
-  rim.addColorStop(0, `rgba(${lift(r)},${lift(g)},${lift(b)},0)`); rim.addColorStop(1, `rgba(${lift(r)},${lift(g)},${lift(b)},0.55)`);
-  x.fillStyle = rim; x.beginPath(); x.arc(cx, cx, R, 0, Math.PI * 2); x.fill();
-  sprites.set(col.css, c); if (sprites.size > 400) sprites.clear();
+  const x = c.getContext("2d"), gr = x.createRadialGradient(h, h, 0, h, h, h);
+  gr.addColorStop(0, `rgba(${hot(r)},${hot(g)},${hot(b)},1)`); gr.addColorStop(0.12, `rgba(${hot(r)},${hot(g)},${hot(b)},0.85)`);
+  gr.addColorStop(0.24, `rgba(${r},${g},${b},0.35)`); gr.addColorStop(0.55, `rgba(${r},${g},${b},0.1)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = gr; x.fillRect(0, 0, n, n);
+  glows.set(col.css, c); if (glows.size > 400) glows.clear();
   return c;
 }
 function drawStructures() {
@@ -2602,7 +2687,7 @@ function applySegs(idx, s, dripMs) {
 // peers' light arrives in pulses; it is drawn out over the gap between pulses so their layers look live
 function dripTick() {
   if (!view) return;
-  const now = performance.now();
+  const now = performance.now(); replayTick(now);
   for (const L of view.layers) {
     if (!L.drips || !L.drips.length) continue;
     for (const d of L.drips) {
@@ -2670,7 +2755,7 @@ function onFrame(m) {
   const clock = m.clock != null ? m.clock : m.step, steps = clock - (view.clock != null ? view.clock : clock);
   view.clock = clock; view.step = m.step;
   if (m.steps) m.steps.forEach((st, i) => { if (view.layers[i]) view.layers[i].step = st; });
-  m.segs.forEach((s, i) => { const L = view.layers[i]; if (!L) return; L.heads = m.heads[i]; drawLayerSegs(L, s); });
+  m.segs.forEach((s, i) => { const L = view.layers[i]; if (!L) return; if (m.heads[i] && m.heads[i].length) L.rp = null; L.heads = L.rp ? L.rp.heads : m.heads[i]; drawLayerSegs(L, s); });
   if (!view.gl) canvasAfterglow(steps);
 }
 function onStats(m) {
@@ -4850,7 +4935,43 @@ function parseGeo(u8) {
 async function applyLayerGeometry(idx, b64) { const g = parseGeo(await zip(fromB64(b64), true)); if (g[0]) applySegs(idx, g[0], 0); }
 async function applyLayerPulse(idx, b64, dripMs) {
   const buf = fromB64(b64).buffer, r = await simCall({ t: "pulse", idx, data: buf }, [buf]);
-  applySegs(idx, r.segs, dripMs);
+  if (r.tkStat) STREAM.stat[idx] = r.tkStat;
+  if (r.tracks) startReplay(idx, r.tracks, dripMs); else applySegs(idx, r.segs, dripMs);
+}
+// ----- a peer's layer, replayed from its track stream: the real turns at the steps they happened, and the real particles
+// moving along them, played out over the gap until the next pulse. If the next pulse is late the particles glide on along
+// their last heading without leaving light, and the next pulse puts them back on their real paths.
+const STREAM = { stat: {} };
+function startReplay(idx, T, dur) {
+  const L = view && view.layers[idx]; if (!L) return;
+  if (L.rp) replayTo(L, L.rp.s1);                                  // finish the last pulse first, so nothing between pulses is lost
+  let s0 = L.rp ? L.rp.s1 : Infinity; if (!L.rp) for (let i = 0; i < T.np; i++) s0 = Math.min(s0, T.AS[i]);
+  const P = []; for (let i = 0; i < T.np; i++) P.push({ k: T.start[i], e: T.start[i + 1], x: T.A[i * 3], y: T.A[i * 3 + 1], z: T.A[i * 3 + 2], s: T.AS[i] });
+  L.rp = { T, P, s0: Math.min(s0, T.step), s1: T.step, t0: performance.now(), dur: dur || 0, heads: new Float32Array(T.np * 7) };
+  L.heads = L.rp.heads;
+  replayTo(L, dur ? L.rp.s0 : L.rp.s1);
+}
+function replayTo(L, sn) {
+  const R = L.rp, T = R.T, out = [], over = sn > R.s1;
+  for (let i = 0; i < T.np; i++) {
+    const p = R.P[i];
+    while (p.k < p.e && T.S[p.k] <= sn) { const o = p.k; out.push(p.x, p.y, p.z, T.V[o * 3], T.V[o * 3 + 1], T.V[o * 3 + 2], T.C[o], T.S[o]); p.x = T.V[o * 3]; p.y = T.V[o * 3 + 1]; p.z = T.V[o * 3 + 2]; p.s = T.S[o]; p.k++; }
+    let nx, ny, nz, ns, g;
+    if (p.k < p.e) { const o = p.k; nx = T.V[o * 3]; ny = T.V[o * 3 + 1]; nz = T.V[o * 3 + 2]; ns = T.S[o]; g = T.C[o]; }
+    else { nx = T.H[i * 3]; ny = T.H[i * 3 + 1]; nz = T.H[i * 3 + 2]; ns = R.s1; g = T.HG[i]; }
+    let f = ns > p.s ? (sn - p.s) / (ns - p.s) : 1; f = over && p.k >= p.e ? Math.max(0, f) : Math.max(0, Math.min(1, f));
+    const h = R.heads, q = i * 7, cl = v => Math.max(0, Math.min(1, v)), z0 = L.z0 || 0, z1 = z0 + (L.Lz || 0);
+    h[q] = cl(p.x + (nx - p.x) * f); h[q + 1] = cl(p.y + (ny - p.y) * f); h[q + 2] = Math.max(z0, Math.min(z1, p.z + (nz - p.z) * f)); h[q + 3] = g; h[q + 4] = p.x; h[q + 5] = p.y; h[q + 6] = p.z;
+  }
+  if (out.length) drawLayerSegs(L, new Float32Array(out));
+}
+function replayTick(now) {
+  if (!view) return;
+  for (const L of view.layers) {
+    const R = L.rp; if (!R || !R.dur) continue;
+    const k = (now - R.t0) / R.dur;
+    replayTo(L, R.s0 + (R.s1 - R.s0) * Math.min(1.06, k));         // past the end: the particles glide on a little, leaving no light
+  }
 }
 async function joinComp(id) {
   ensureHandle(); if (net.busy) return; net.busy = true;
@@ -5273,7 +5394,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, pool: () => ({ ...POOL }), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
