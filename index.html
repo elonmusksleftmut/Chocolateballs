@@ -3959,7 +3959,7 @@ const SFX = (() => {
   let ac = null, out = null, pl = null, dry = null, dest = null, drone = null, on = false, prev = null, voices = 0, mode = "beat", noise = null;
   const lanes = [];
   const G = { bpm: 100, slot: 0.15, next: -1, off: 0, offAt: 0, kx: 6, bx: BX[0], field: "", act: 0, timer: 0, notes: 0, turned: 0, refused: 0, kicks: 0, hats: 0,
-    home: { r: 9, m: 1 }, div: 0.5, lit: new Float64Array(12), opened: 0, reese: null,
+    home: { r: 9, m: 1 }, div: 0.5, mel: 0, lit: new Float64Array(12), opened: 0, reese: null,
     // song form: the field's own events set the energy; sections change on four-bar lines, with a fill or a build first
     sec: "groove", secAt: 0, pend: "", build: 0, energy: 0.5, fast: 0, slow: 0, boost: 0, evAt: 0, variant: 0, applied: 0, maxLayer: -1, sections: [] };
   const RANK = { break: 0, groove: 1, drop: 2 };
@@ -4016,18 +4016,24 @@ const SFX = (() => {
     // master (fades on and off) -> compressor -> speakers and recordings
     // out: every tonal sound, ducked by the kick, sent dry and to the reverb
     // pl: plucks, into out and a ping-pong delay three sixteenths long; dry: drums, straight to master
-    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
-    G.master = ac.createGain(); G.master.gain.value = 0; G.master.connect(comp); comp.connect(ac.destination); G.comp = comp;
-    if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); comp.connect(dest); }
+    // the master chain: rumble cut below 30 Hz, a firm compressor, a trim, then a soft clipper that rounds any peak
+    // off before full scale (oversampled, so the rounding itself doesn't alias). Nothing can clip past it.
+    const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 30; hp.Q.value = 0.7;
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.knee.value = 8; comp.attack.value = 0.002; comp.release.value = 0.18;
+    const trim = ac.createGain(); trim.gain.value = 0.85;
+    const clip = ac.createWaveShaper(), cc = new Float32Array(4096); for (let i = 0; i < 4096; i++) { const x = i / 2047.5 - 1, a = Math.abs(x); cc[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); } clip.curve = cc; clip.oversample = "4x";
+    G.master = ac.createGain(); G.master.gain.value = 0; G.master.connect(hp); hp.connect(comp); comp.connect(trim); trim.connect(clip); clip.connect(ac.destination); G.comp = clip;
+    if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); clip.connect(dest); }
     G.flt = ac.createBiquadFilter(); G.flt.type = "lowpass"; G.flt.frequency.value = 18000; G.flt.Q.value = 0.9; G.flt.connect(G.master);
     out = ac.createGain(); out.connect(G.flt);
     const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
     out.connect(verb); verb.connect(wet); wet.connect(G.master);
     pl = ac.createGain(); pl.connect(out);
+    G.windBus = ac.createGain(); G.windBus.gain.value = 1; G.windBus.connect(out); const ws = ac.createGain(); ws.gain.value = 0.35; G.windBus.connect(ws); G.windSend = ws;
     const send = ac.createGain(), dl = ac.createDelay(2), dr = ac.createDelay(2), fb = ac.createGain(), damp = ac.createBiquadFilter(), m = ac.createChannelMerger(2), dg = ac.createGain();
     send.gain.value = 0.32; fb.gain.value = 0.38; damp.type = "lowpass"; damp.frequency.value = 2400; dg.gain.value = 0.55;
     dl.delayTime.value = dr.delayTime.value = G.slot * 3;
-    pl.connect(send); send.connect(dl); dl.connect(damp); damp.connect(dr); dr.connect(fb); fb.connect(dl);
+    pl.connect(send); G.windSend.connect(dl); send.connect(dl); dl.connect(damp); damp.connect(dr); dr.connect(fb); fb.connect(dl);
     dl.connect(m, 0, 0); dr.connect(m, 0, 1); m.connect(dg); dg.connect(out);
     G.delay = [dl, dr];
     dry = ac.createGain(); dry.connect(G.master);
@@ -4043,7 +4049,7 @@ registerProcessor("hx-rec",R);`;
     noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
   }
   function tone(t, f, o) {
-    if (voices > 56) return;
+    if (voices > 44) return;
     o = o || {}; const d = o.d || 1, a = o.a || 0.004;
     const osc = ac.createOscillator(), v = ac.createGain(), lp = ac.createBiquadFilter();
     osc.type = o.type || "sine"; osc.frequency.setValueAtTime(f, t);
@@ -4074,19 +4080,22 @@ registerProcessor("hx-rec",R);`;
     o.connect(v); v.connect(dry); o.start(t); o.stop(t + 0.45); G.kicks++;
     // everything else breathes around the kick
     out.gain.setTargetAtTime(0.55, t, 0.01); out.gain.setTargetAtTime(1, t + 0.05, 0.12);
-    if (G.reese) { const b = G.reese.bus.gain; b.setTargetAtTime(0.3, t, 0.006); b.setTargetAtTime(1, t + 0.06, 0.09); }
+    if (G.reese) { const b = G.reese.bus.gain; b.setTargetAtTime(0.2, t, 0.005); b.setTargetAtTime(1, t + 0.07, 0.09); }
   }
   // ----- the Reese: two saws detuned against each other so they beat and phase, a second detuned pair a chosen
   // interval above, a sine underneath, all through a soft clipper and a resonant low-pass that drifts slowly
   function startReese() {
     if (G.reese) return;
-    const bus = ac.createGain(); bus.connect(G.master);
-    const sh = ac.createWaveShaper(), cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(2.4 * x) / Math.tanh(2.4); } sh.curve = cv;
-    const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 400; lp.Q.value = 3.2;
-    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 220; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+    // its own little chain: a cut below 38 Hz, a dip at 220 Hz where bass turns to mud, then into the master
+    const bus = ac.createGain(), bhp = ac.createBiquadFilter(), mud = ac.createBiquadFilter();
+    bhp.type = "highpass"; bhp.frequency.value = 38; bhp.Q.value = 0.7; mud.type = "peaking"; mud.frequency.value = 220; mud.Q.value = 1; mud.gain.value = -4;
+    bus.connect(bhp); bhp.connect(mud); mud.connect(G.master);
+    const sh = ac.createWaveShaper(), cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(1.5 * x) / Math.tanh(1.5); } sh.curve = cv; sh.oversample = "2x";
+    const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 400; lp.Q.value = 1.4;
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 140; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
     const gate = ac.createGain(); gate.gain.value = 0; sh.connect(lp); lp.connect(gate); gate.connect(bus);
     const mk = (pan, g) => { const o = ac.createOscillator(), v = ac.createGain(); o.type = "sawtooth"; o.frequency.value = 65; v.gain.value = g; o.connect(v); if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; v.connect(p); p.connect(sh); } else v.connect(sh); o.start(); return o; };
-    const sub = ac.createOscillator(), sg = ac.createGain(); sub.type = "sine"; sub.frequency.value = 65; sg.gain.value = 0.55; sub.connect(sg); sg.connect(gate); sub.start();
+    const sub = ac.createOscillator(), sg = ac.createGain(); sub.type = "sine"; sub.frequency.value = 65; sg.gain.value = 0.36; sub.connect(sg); sg.connect(gate); sub.start();
     G.reese = { bus, lp, lfo, gate, sub, a: mk(-0.5, 0.3), b: mk(0.5, 0.3), h1: mk(-0.25, 0.15), h2: mk(0.25, 0.15), iv: "" };
   }
   function stopReese() { const R = G.reese; if (!R) return; G.reese = null; R.gate.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { for (const o of [R.a, R.b, R.h1, R.h2, R.sub, R.lfo]) try { o.stop(); } catch (e) {} }, 500); }
@@ -4096,17 +4105,84 @@ registerProcessor("hx-rec",R);`;
     const dc = 9 + 16 * G.div + (G.sec === "drop" ? 8 : 0), up = c => Math.pow(2, c / 1200);
     R.a.frequency.setTargetAtTime(f0 * up(dc), t, 0.01); R.b.frequency.setTargetAtTime(f0 * up(-dc), t, 0.01);
     R.h1.frequency.setTargetAtTime(fh * up(dc * 0.6), t, 0.01); R.h2.frequency.setTargetAtTime(fh * up(-dc * 0.7), t, 0.01); R.sub.frequency.setTargetAtTime(f0, t, 0.01);
-    R.lp.frequency.setTargetAtTime(cut, t, 0.04);
+    R.lp.frequency.setTargetAtTime(Math.min(950, cut), t, 0.04);
     R.gate.gain.setTargetAtTime(vel, t, 0.006); R.gate.gain.setTargetAtTime(0, t + len, 0.035);
     R.iv = IVS[ivi][1]; G.lit[((fold(ch.r) % 12) + 12) % 12] = performance.now();
   }
+  // ----- the woodwind: a flute-like lead. A triangle body with a little second harmonic, breath (noise tuned to the
+  // note), a short chiff as the note speaks, a small scoop up into pitch, and vibrato that blooms on held notes.
+  function wind(t, f, dur, g, pan) {
+    if (voices > 44 || !G.windBus) return;
+    const end = t + dur, rel = 0.12, o = ac.createOscillator(), o2 = ac.createOscillator(), og2 = ac.createGain(), body = ac.createGain(), lp = ac.createBiquadFilter();
+    o.type = "triangle"; o2.type = "sine"; og2.gain.value = 0.18;
+    o.frequency.setValueAtTime(f * 0.982, t); o.frequency.setTargetAtTime(f, t, 0.03); o2.frequency.setValueAtTime(f * 2 * 0.982, t); o2.frequency.setTargetAtTime(f * 2, t, 0.03);
+    const vib = ac.createOscillator(), vg = ac.createGain(), vg2 = ac.createGain(); vib.frequency.value = 5.1 + Math.random() * 0.4;
+    vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(0, t + 0.16); vg.gain.linearRampToValueAtTime(f * 0.007, t + Math.min(dur, 0.55));
+    vg2.gain.setValueAtTime(0, t); vg2.gain.linearRampToValueAtTime(0, t + 0.16); vg2.gain.linearRampToValueAtTime(f * 0.014, t + Math.min(dur, 0.55));
+    vib.connect(vg); vg.connect(o.frequency); vib.connect(vg2); vg2.connect(o2.frequency);
+    lp.type = "lowpass"; lp.frequency.value = Math.min(9000, f * 4.5);
+    body.gain.setValueAtTime(0.0001, t); body.gain.linearRampToValueAtTime(g, t + 0.045); body.gain.setTargetAtTime(g * 0.82, t + 0.06, 0.25); body.gain.setTargetAtTime(0.0001, end, rel / 3);
+    o.connect(lp); o2.connect(og2); og2.connect(lp); lp.connect(body);
+    // breath: noise through a narrow band at the note, following the same breath
+    const br = ac.createBufferSource(), bf = ac.createBiquadFilter(), bg = ac.createGain(); br.buffer = noise; br.loop = true;
+    bf.type = "bandpass"; bf.frequency.value = f; bf.Q.value = 6; bg.gain.setValueAtTime(0.0001, t); bg.gain.linearRampToValueAtTime(g * 0.9, t + 0.04); bg.gain.setTargetAtTime(g * 0.45, t + 0.06, 0.2); bg.gain.setTargetAtTime(0.0001, end, rel / 3);
+    br.connect(bf); bf.connect(bg);
+    // the chiff
+    const ch = ac.createBufferSource(), cf = ac.createBiquadFilter(), cg = ac.createGain(); ch.buffer = noise; cf.type = "bandpass"; cf.frequency.value = Math.min(8000, f * 3); cf.Q.value = 2;
+    cg.gain.setValueAtTime(g * 0.6, t); cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.035); ch.connect(cf); cf.connect(cg);
+    const pn = ac.createStereoPanner ? ac.createStereoPanner() : null; if (pn) { pn.pan.value = pan; body.connect(pn); bg.connect(pn); cg.connect(pn); pn.connect(G.windBus); } else { body.connect(G.windBus); bg.connect(G.windBus); cg.connect(G.windBus); }
+    const stop = end + rel + 0.05; voices++; o.onended = () => { voices--; };
+    for (const x of [o, o2, vib]) { x.start(t); x.stop(stop); } br.start(t, Math.random() * 0.5); br.stop(stop); ch.start(t, Math.random() * 0.5); ch.stop(t + 0.05);
+  }
+  // the melody: composed per chord from the lock, so everyone hears the same tune. It opens each chord on the one
+  // note the P, L or R move just changed, moves mostly by step, answers a leap by stepping back, lands on a chord
+  // tone on strong beats, and comes to rest on the root or fifth at the end of every four chords.
+  const RHY = [[[0, 6], [6, 2], [8, 8], [16, 6], [22, 2], [24, 8]], [[0, 4], [4, 4], [8, 12], [24, 4], [28, 4]], [[2, 4], [6, 2], [8, 6], [14, 2], [16, 16]],
+    [[0, 12], [12, 2], [14, 2], [16, 6], [22, 2], [24, 8]], [[0, 3], [3, 3], [6, 10], [16, 3], [19, 3], [22, 10]], [[4, 4], [8, 8], [16, 4], [20, 4], [24, 8]],
+    [[0, 8], [8, 8], [16, 8], [24, 8]], [[0, 2], [2, 2], [4, 4], [8, 8], [20, 2], [22, 2], [24, 8]]];
+  const mels = new Map();
+  const rhyOf = (c, pos) => hash(G.field + "|r|" + c + "|" + pos) % RHY.length;
+  function melodyFor(c, pos) {
+    const key = G.field + "|" + c + "|" + pos; let M = mels.get(key); if (M) return M;
+    const L = lockFor(c), ch = L.path[pos], pv = L.path[(pos + 23) % 24], rng = NL.mulberry32(hash(key + "|m"));
+    const tones = c2 => [0, c2.m ? 3 : 4, 7].map(i => (c2.r + i) % 12), now = tones(ch), was = tones(pv), moved = now.find(x => !was.includes(x)) ?? now[0];
+    // every playable pitch, as semitones from C3, from G4 to E6 in this chord's scale
+    const S = ch.m ? MIN : MAJ, pool = []; for (let o = -1; o < 4; o++) for (const d of S) { const v = ch.r + d + 12 * o; if (v >= 19 && v <= 40) pool.push(v); }
+    pool.sort((a, b) => a - b);
+    const near = (pc, around) => { let best = null; for (const v of pool) if (((v % 12) + 12) % 12 === pc && (best === null || Math.abs(v - around) < Math.abs(best - around))) best = v; return best ?? pool[pool.length >> 1]; };
+    let ri = rhyOf(c, pos); if (ri === rhyOf(c, (pos + 23) % 24)) ri = (ri + 1) % RHY.length;
+    const rhy = RHY[ri], out = []; let cur = near(moved, 30), dir = rng() < 0.5 ? 1 : -1, leapt = 0;
+    for (let k = 0; k < rhy.length; k++) {
+      const [s0, len] = rhy[k];
+      if (k > 0) {
+        let i = pool.indexOf(cur); if (i < 0) i = pool.length >> 1;
+        if (leapt) { i -= Math.sign(leapt); leapt = 0; }
+        else if (rng() < 0.16) { const j = dir * (2 + Math.floor(rng() * 2)); i += j; leapt = j; }
+        else i += dir;
+        if (i <= 1 || i >= pool.length - 2) dir = -dir;
+        i = Math.max(0, Math.min(pool.length - 1, i));
+        let v = pool[i];
+        // strong beats keep to the chord
+        if (s0 % 8 === 0 && !now.includes(((v % 12) + 12) % 12)) { const up = pool[Math.min(pool.length - 1, i + 1)], dn = pool[Math.max(0, i - 1)]; v = now.includes(((up % 12) + 12) % 12) ? up : dn; }
+        if (v === cur) v = pool[Math.max(0, Math.min(pool.length - 1, i + dir))];
+        if (rng() < 0.25) dir = -dir;
+        cur = v;
+      }
+      out.push({ s: s0, len, v: cur });
+    }
+    // the end of a phrase rests on the root or the fifth, held to the bar line
+    if (pos % 4 === 3) { const last = out[out.length - 1]; last.v = near(rng() < 0.6 ? ch.r : (ch.r + 7) % 12, last.v); last.len = 32 - last.s; }
+    M = { notes: out }; mels.set(key, M); if (mels.size > 48) mels.delete(mels.keys().next().value);
+    return M;
+  }
   function startDrone() {
     if (drone) return;
-    const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.018; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
-    const os = [[0, 1], [0, 1.0045], [3, 1]].map(([deg, det]) => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(0, deg, -1) * det; o.connect(lp); o.start(); return { o, deg, det }; });
+    const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.012; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
+    // an octave above the bass, so the two never fight for the same room
+    const os = [[0, 1], [0, 1.0045], [3, 1]].map(([deg, det]) => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(0, deg, 0) * det; o.connect(lp); o.start(); return { o, deg, det }; });
     lp.connect(g); g.connect(out); drone = { g, lp, os, id: -1 };
   }
-  function droneTo(ch, t) { if (!drone || drone.id === tid(ch)) return; drone.id = tid(ch); for (const d of drone.os) d.o.frequency.setTargetAtTime(hz(0, d.deg, -1, ch) * d.det, t, 0.6); }
+  function droneTo(ch, t) { if (!drone || drone.id === tid(ch)) return; drone.id = tid(ch); for (const d of drone.os) d.o.frequency.setTargetAtTime(hz(0, d.deg, 0, ch) * d.det, t, 0.6); }
   function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(x => { try { x.o.stop(); } catch (e) {} }), 1200); }
   function enable(v) {
     if (v && !ac) { try { init(); } catch (e) { return false; } }
@@ -4161,7 +4237,7 @@ registerProcessor("hx-rec",R);`;
     const to = G.pend; G.pend = ""; G.build = 0; if (!to) return;
     G.sec = to; G.secAt = n; G.sections.push(to); if (G.sections.length > 20) G.sections.shift();
     const f = to === "break" ? 1100 : 18000; G.flt.frequency.cancelScheduledValues(t); G.flt.frequency.setTargetAtTime(f, t, to === "break" ? 0.6 : 0.05);
-    if (to === "drop" && mode === "beat") { crash(t, 0.09); tone(t, BASE / 4 * Math.pow(2, fold(chordAt(n).r) / 12), { type: "sine", glide: 0.6, a: 0.005, d: 1.6, g: 0.2, bus: dry }); }
+    if (to === "drop" && mode === "beat") { crash(t, 0.09); tone(t, BASE / 2 * Math.pow(2, fold(chordAt(n).r) / 12), { type: "sine", glide: 0.6, a: 0.005, d: 1.2, g: 0.09, bus: dry }); }
   }
   function play(n, t) {
     const act = G.act; G.act = 0;
@@ -4190,12 +4266,12 @@ registerProcessor("hx-rec",R);`;
     if (G.build < 0 && beat && s64 >= 60) tone(t, 180 - (s64 - 60) * 30, { type: "sine", glide: 0.5, d: 0.18, g: 0.12, bus: dry });
     if (beat && sec !== "break") {
       const drop = sec === "drop", rolling = G.build > 0 && s64 >= 56;
-      if (!rolling && (s16 === 0 || s16 === 8 || (drop && strong) || (s16 === G.kx && bar % 2))) kick(t, s16 === 0 ? 0.34 : drop ? 0.28 : 0.24);
+      if (!rolling && (s16 === 0 || s16 === 8 || (drop && strong) || (s16 === G.kx && bar % 2))) kick(t, s16 === 0 ? 0.3 : drop ? 0.25 : 0.21);
       if (s16 === 4 || s16 === 12) { hit(t, { ft: "bandpass", f: 1800, q: 1.2, g: drop ? 0.07 : 0.05, d: drop ? 0.14 : 0.09, pan: 0.15 }); tone(t, 330, { type: "triangle", d: 0.05, g: 0.02, bus: dry }); }
       const hg = Math.min(0.045, 0.004 * Math.pow(act, 0.7) + (drop ? 0.012 : 0)) * (s16 % 2 ? 0.55 : 1);
       if (hg > 0.002) { hit(t, { f: 7500, g: hg, d: (drop && s16 % 4 === 2) || (s16 === 14 && act > 6) ? 0.22 : 0.035, pan: s16 % 2 ? 0.35 : -0.25 }); G.hats++; }
       const bf = BASE / 2 * Math.pow(2, fold(root.r) / 12);
-      if (G.bx.includes(s16)) reese(t, root, G.slot * (s16 === 0 ? (drop ? 7 : 6) : drop ? 3.5 : 3) * 0.92, drop ? 0.13 : 0.1, ivi, (drop ? 750 : 380) + 400 * G.energy);
+      if (G.bx.includes(s16)) reese(t, root, G.slot * (s16 === 0 ? (drop ? 7 : 6) : drop ? 3.5 : 3) * 0.92, drop ? 0.085 : 0.07, ivi, (drop ? 650 : 360) + 300 * G.energy);
       else if (drop && s16 % 4 === 2) tone(t, bf * 2, { type: "triangle", a: 0.004, d: G.slot * 1.5, g: 0.06, lp: 600 });
     } else if (beat) {
       // a break keeps only a hush of hats
@@ -4203,8 +4279,15 @@ registerProcessor("hx-rec",R);`;
       if (hg > 0.002 && s16 % 2 === 0) { hit(t, { f: 8000, g: hg, d: 0.03, pan: 0.2 }); G.hats++; }
     }
     // without drums, or in a break, the Reese holds each chord as a low swell
-    if ((!beat || sec === "break") && n % 32 === 0) reese(t, root, G.slot * 30, sec === "break" ? 0.07 : 0.05, ivi, 260);
+    if ((!beat || sec === "break") && n % 32 === 0) reese(t, root, G.slot * 30, sec === "break" ? 0.05 : 0.04, ivi, 260);
     playMe(n, t);
+    // the woodwind melody: in a break only its long notes, softer; louder in a drop
+    { const M = melodyFor(w.L.c, w.pos), r = n % 32;
+      for (const nt of M.notes) if (nt.s === r && (sec !== "break" || nt.len >= 6)) {
+        const f = BASE * Math.pow(2, nt.v / 12), g = (sec === "drop" ? 0.075 : sec === "break" ? 0.045 : 0.06) * (0.92 + Math.random() * 0.12);
+        wind(t + (strong ? 0 : (Math.random() - 0.5) * 0.01), f, nt.len * G.slot * 0.94, g, 0.18);
+        G.mel++; setTimeout(() => { G.lit[((nt.v % 12) + 12) % 12] = performance.now(); }, Math.max(0, (t - ac.currentTime) * 1000));
+      } }
     view.layers.forEach((Ly, i) => {
       const ln = lane(i); if (!ln.q.length) return;
       const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(L), p = per * G.slot * (strong ? 1.6 : s16 % 2 ? 0.7 : 1.1);
@@ -4389,7 +4472,7 @@ registerProcessor("hx-rec",R);`;
     // where the song is on the torus at a wall-clock moment: works with the sound off too
     harmony: ms => { if (!G.field) return null; const n = Math.floor(ms / 1000 / G.slot), w = where(n), ch = w.L.path[w.pos];
       return { ch, name: chordName(ch), pos: w.pos, cycle: w.L.c, ops: w.L.ops, path: w.L.path, iv: IVS[w.L.iv[w.pos]][1], frac: (n % 32) / 32, lit: G.lit, home: G.home, opened: G.opened }; },
-    push: e => { G.boost = e; }, state: () => ({ on, mode, rec: !!G.rec, bpm: G.bpm, chord: G.field ? chordName(chordAt(Math.floor(Date.now() / 1000 / G.slot))) : "", reese: G.reese ? G.reese.iv : "", sec: G.sec, pend: G.pend, energy: +G.energy.toFixed(3), sections: G.sections.slice(), variant: G.variant, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
+    push: e => { G.boost = e; }, state: () => ({ on, mode, rec: !!G.rec, bpm: G.bpm, chord: G.field ? chordName(chordAt(Math.floor(Date.now() / 1000 / G.slot))) : "", reese: G.reese ? G.reese.iv : "", mel: G.mel, sec: G.sec, pend: G.pend, energy: +G.energy.toFixed(3), sections: G.sections.slice(), variant: G.variant, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
