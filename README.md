@@ -232,7 +232,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Events:** a new structure rings a bell whose chord depends on its kind. A ban thuds, a rule change climbs a scale, and an emergent structure plays a chord from the layers that made it.
 - **Drone:** a low drone opens up as the layers grow more different.
 - **Recording:** with sound on, recordings include it.
-- **Off by default.** Once you turn it on, it comes back on with your first click or key on later visits.
+- **Off by default, every visit.** It only plays when you press Sound (or `A`); nothing turns it on by itself.
 
 ## Frame rate
 

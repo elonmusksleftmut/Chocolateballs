@@ -4111,11 +4111,8 @@ const SFX = (() => {
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
   $("bSound").setAttribute("aria-pressed", String(v));
-  try { localStorage.setItem("hexfield-sound", v ? "1" : "0"); } catch (e) {}
 }
 $("bSound").addEventListener("click", () => setSound(!SFX.on()));
-// browsers only start sound after a click or key, so a remembered "on" waits for the first one
-try { if (localStorage.getItem("hexfield-sound") === "1") { const arm = () => { removeEventListener("pointerdown", arm, true); removeEventListener("keydown", arm, true); if (!SFX.on()) setSound(true); }; addEventListener("pointerdown", arm, true); addEventListener("keydown", arm, true); } } catch (e) {}
 // ----- evolving rules: stalled layers move to rules they have never used (your locked choices stay)
 function sendEvolve() { simSend({ t: "evolve", v: set.evolve, lock: { pal: set.lockPal || "", blend: set.lockBlend || "", rule: set.lockRule || "" } }); }
 function setEvolve(v) { set.evolve = v; $("cEvo").checked = v; sendEvolve(); if (view) log(view.id, v ? "evolving rules on" : "evolving rules off", v ? "ok" : "echo"); }
