@@ -3982,14 +3982,17 @@ const SFX = (() => {
   const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619) >>> 0; return h; };
   function lockFor(c) {
     const key = G.field + "|" + c; let L = locks.get(key); if (L) return L;
+    // across the seam the rule holds too: home's three neighbours take turns, lock c arriving home from neighbour
+    // c mod 3 and leaving toward neighbour c+1 mod 3, so no lock ever opens by stepping back to where the last one came from
+    const nb = "PLR".split("").map(o => tid(OPS[o](G.home))), first = nb[(c % 3 + 4) % 3], lastC = nb[(c % 3 + 3) % 3];
     const rng = NL.mulberry32(hash(key)), path = [tid(G.home)], ops = [], seen = new Uint8Array(24); seen[path[0]] = 1;
     let steps = 0;
     const go = () => {
       if (++steps > 60000) return false;
       const cur = tri(path[path.length - 1]);
-      if (path.length === 24) { for (const o of "PLR") if (tid(OPS[o](cur)) === path[0]) { ops.push(o); return true; } return false; }
+      if (path.length === 24) { if (path[23] !== lastC) return false; for (const o of "PLR") if (tid(OPS[o](cur)) === path[0]) { ops.push(o); return true; } return false; }
       const order = ["P", "L", "R"]; for (let i = 2; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-      for (const o of order) { const nx = tid(OPS[o](cur)); if (seen[nx]) continue; seen[nx] = 1; path.push(nx); ops.push(o); if (go()) return true; path.pop(); ops.pop(); seen[nx] = 0; }
+      for (const o of order) { const nx = tid(OPS[o](cur)); if (seen[nx] || (path.length === 1 && nx !== first) || (path.length < 23 && nx === lastC)) continue; seen[nx] = 1; path.push(nx); ops.push(o); if (go()) return true; path.pop(); ops.pop(); seen[nx] = 0; }
       return false;
     };
     if (!go()) {
@@ -3999,7 +4002,7 @@ const SFX = (() => {
       ops.push("·");
     }
     const iv = []; for (let k = 0; k < 3; k++) { const a = IVS.map((_, i) => i); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } iv.push(...a); }
-    L = { c, path: path.map(tri), ops: ops.join(""), iv }; locks.set(key, L); if (locks.size > 8) locks.delete(locks.keys().next().value);
+    L = { c, path: path.map(tri), ops: ops.join(""), iv, tour: !ops.includes("·") }; locks.set(key, L); if (locks.size > 8) locks.delete(locks.keys().next().value);
     return L;
   }
   const where = n => { const ci = Math.floor(n / 32), c = Math.floor(ci / 24); return { L: lockFor(c), pos: ci - c * 24 }; };
@@ -4472,7 +4475,7 @@ registerProcessor("hx-rec",R);`;
   return { enable, segs, stats, setMode, player, loop, remote, onNote: fn => { G.onNote = fn; }, me: () => ({ played: me.played, turned: me.turned, refused: me.refused }), mode: () => mode, on: () => on, stream: () => on && dest ? dest.stream : null,
     // where the song is on the torus at a wall-clock moment: works with the sound off too
     harmony: ms => { if (!G.field) return null; const n = Math.floor(ms / 1000 / G.slot), w = where(n), ch = w.L.path[w.pos];
-      return { ch, name: chordName(ch), pos: w.pos, cycle: w.L.c, ops: w.L.ops, path: w.L.path, iv: IVS[w.L.iv[w.pos]][1], frac: (n % 32) / 32, lit: G.lit, home: G.home, opened: G.opened }; },
+      return { ch, name: chordName(ch), pos: w.pos, cycle: w.L.c, tour: w.L.tour, ops: w.L.ops, path: w.L.path, iv: IVS[w.L.iv[w.pos]][1], frac: (n % 32) / 32, lit: G.lit, home: G.home, opened: G.opened }; },
     push: e => { G.boost = e; }, state: () => ({ on, mode, rec: !!G.rec, bpm: G.bpm, chord: G.field ? chordName(chordAt(Math.floor(Date.now() / 1000 / G.slot))) : "", reese: G.reese ? G.reese.iv : "", mel: G.mel, sec: G.sec, pend: G.pend, energy: +G.energy.toFixed(3), sections: G.sections.slice(), variant: G.variant, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
 })();
 function setSound(v) {
@@ -5326,7 +5329,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), note: (d, u) => playNote(d, u == null ? 1 : u, (d + 0.5) / 12, 0.5), me: () => SFX.me(), rings: () => rings.map(r => [r.kind, +r.x.toFixed(2), +r.y.toFixed(2)]), jam: () => ({ n: JAM.n, state: JAM.ws ? JAM.ws.readyState : -1, rx: JAM.rx, tx: JAM.tx, rings: rings.filter(r => r.hue != null).length }), jamTick, harmony: ms => { const H = SFX.harmony(ms || Date.now()); return H && { name: H.name, iv: H.iv, pos: H.pos, ops: H.ops, path: H.path.map(c => c.r * 2 + c.m), cycle: H.cycle, home: H.home.r * 2 + H.home.m }; }, loop: mark => new Promise(res => { const ok = SFX.loop((st, a, info) => { if (st === "done") { window.__loopBlob = a; res(info); } }, mark); if (!ok) res(null); }), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), note: (d, u) => playNote(d, u == null ? 1 : u, (d + 0.5) / 12, 0.5), me: () => SFX.me(), rings: () => rings.map(r => [r.kind, +r.x.toFixed(2), +r.y.toFixed(2)]), jam: () => ({ n: JAM.n, state: JAM.ws ? JAM.ws.readyState : -1, rx: JAM.rx, tx: JAM.tx, rings: rings.filter(r => r.hue != null).length }), jamTick, harmony: ms => { const H = SFX.harmony(ms || Date.now()); return H && { name: H.name, iv: H.iv, pos: H.pos, ops: H.ops, path: H.path.map(c => c.r * 2 + c.m), cycle: H.cycle, tour: H.tour, home: H.home.r * 2 + H.home.m }; }, loop: mark => new Promise(res => { const ok = SFX.loop((st, a, info) => { if (st === "done") { window.__loopBlob = a; res(info); } }, mark); if (!ok) res(null); }), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

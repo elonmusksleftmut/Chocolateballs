@@ -235,6 +235,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - The song walks the torus under the field's own rule: no chord twice until all 24 have sounded, then home. Every walk is a full tour of the torus, and a chord lasts two bars, so a tour is 48 bars.
   - **The lock:** the order of moves (a 24-letter string of P, L and R) is the field's lock for that tour. It's drawn from the field's id and the tour's number, so every field has its own and every listener hears the same one.
   - When a tour closes, the lock opens: a crash, and the home chord rings up through three octaves.
+  - The rule holds across the seam too. The home chord's three neighbours take turns: lock *c* arrives home from neighbour *c* mod 3 and leaves toward neighbour *c*+1 mod 3. So a new lock never opens by stepping back to the chord the last one came from, and every browser works out the same walk without needing the one before.
   - Every voice plays in the current chord's scale: major pentatonic on a major chord, and a minor pentatonic with the ninth on a minor one. Each layer starts on its own degree of it.
 - **The Reese bass:**
   - Two saws detuned against each other, so they beat and phase.
