@@ -223,11 +223,27 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Events:** a new structure rings a bell whose chord depends on its kind. A ban thuds, a rule change climbs a scale, and an emergent structure plays a chord from the layers that made it.
 - **Drone:** a low drone opens up as the layers grow more different. It follows the chord.
 - **Rhythm** (in Controls):
-  - **Beat** (the default): notes wait for their slot on a sixteenth-note grid with a little swing. There's also a kick that the rest of the mix breathes around, a rim on beats 2 and 4, hats as loud as the light being drawn, and a bass line on the chord.
+  - **Beat** (the default): notes wait for their slot on a sixteenth-note grid with a little swing. There's also a kick that the rest of the mix breathes around, a rim on beats 2 and 4, hats as loud as the light being drawn, and a Reese bass on the chord.
   - **Grid:** the same clock and chords without drums.
   - **Free:** the original loose timing.
-- **A shared clock:** each field sets its own tempo (84–114 BPM), a four-chord loop that changes every two bars, and where its extra kick and bass notes fall. The clock runs on wall time, so everyone listening to the Comp hears the same bar and chord at the same moment.
-- **Key changes:** each rule change moves the key up a fifth.
+- **A shared clock:** each field sets its own tempo (84–114 BPM), its home chord, and where its extra kick and bass notes fall. The clock runs on wall time, so everyone listening to the Comp hears the same bar and chord at the same moment.
+- **The harmony torus (Tonnetz):** lay the 12 notes out with fifths one way and major thirds the other, and the grid wraps into a torus. It has 12 notes, 36 edges and 24 triangles, and every triangle is one of the 24 major and minor chords.
+  - Each chord touches three others, one note apart:
+    - **P** turns major into minor on the same root.
+    - **R** moves to the relative chord.
+    - **L** is the leading-tone move.
+  - The song walks the torus under the field's own rule: no chord twice until all 24 have sounded, then home. Every walk is a full tour of the torus, and a chord lasts two bars, so a tour is 48 bars.
+  - **The lock:** the order of moves (a 24-letter string of P, L and R) is the field's lock for that tour. It's drawn from the field's id and the tour's number, so every field has its own and every listener hears the same one.
+  - When a tour closes, the lock opens: a crash, and the home chord rings up through three octaves.
+  - Every voice plays in the current chord's scale: major pentatonic on a major chord, and a minor pentatonic with the ninth on a minor one. Each layer starts on its own degree of it.
+- **The Reese bass:**
+  - Two saws detuned against each other, so they beat and phase.
+  - A second detuned pair harmonises above them. It moves through the 2nd, minor 3rd, 4th, sharp 4th, 5th, minor 6th, 6th and 11th, each interval once in every eight chords.
+  - A sine underneath for weight.
+  - All of it goes through a soft clipper and a resonant low-pass that drifts slowly.
+  - The detune widens as the layers grow more different, and widens again in a drop.
+  - It plays the bass pattern in a groove and a drop, and holds each chord as a low swell in a break and in Grid mode. The kick ducks it.
+- **Harmony panel:** the torus, turning. The notes are labelled and flare as they sound. The tour so far is lit, the chord now is bright and the next is dashed, and the walk is drawn through the chord centres. Under it is the lock, with the moves already made, the next move, and how far through the 24 it is. It runs with the sound off too.
 - **No-repeat rhythm:** within an eight-bar phrase, a slot never plays the same colour twice. A repeat turns to a neighbouring note. If every neighbour is used, it's refused and plays as a muted ghost note. Each new phrase starts with a fresh memory. Strong beats keep to the chord's own tones.
 - **Delay:** plucks echo in a ping-pong delay three sixteenths long.
 - **Song form:** the field's own events steer the song. Energy compares how busy the field is right now (new structures, bans, rule changes, over about 15 seconds) with how busy it usually is (about 2½ minutes). Emergent structures lift it further. Sections change only on four-bar lines:
@@ -235,7 +251,6 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - **Drop:** when the field bursts. Four-on-the-floor, open hats, bass octaves, a held pad, and a crash and sub boom on the first beat. It lasts 8 to 16 bars.
   - **Break:** when the field goes quiet, and anyway after 32 bars of groove. The drums fall away to a hush of hats, the mix dips under a low-pass filter, and a pad holds the chords.
   - **Transitions:** before a rise, the last bar builds with a gathering roll, a noise sweep and the filter opening. Before a fall, a short fill steps down.
-  - **New sections:** when a memory layer opens anywhere in the field, the chord loop turns on the next eight-bar line.
   - In Grid mode the sections still shape the filter and pads, without drums.
 - **Play along:**
   - **Keys:** `1`–`0`, `-` and `=` play the twelve notes; hold Shift for the octave up.

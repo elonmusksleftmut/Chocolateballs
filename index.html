@@ -88,6 +88,10 @@ h3{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;col
 .stats dd small{font-size:11px;color:var(--dim);font-weight:400}
 .stats dd.hot{color:var(--echo)}
 
+#tz{width:100%;aspect-ratio:640/400;display:block;border:1px solid var(--rule);background:var(--void)}
+.lockcode{margin:10px 0 0;font:12px/1.5 var(--mono);color:var(--dim);letter-spacing:.18em;overflow-wrap:anywhere}
+.lockcode b{color:var(--glow);font-weight:600}
+.lockcode i{font-style:normal;color:var(--ink)}
 .mem canvas{width:100%;max-width:300px;aspect-ratio:1;image-rendering:pixelated;display:block;border:1px solid var(--rule);background:var(--void)}
 .cap{color:var(--dim);font-size:12.5px;margin:10px 0 0;max-width:62ch}
 
@@ -323,6 +327,12 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="matrix" id="cbMatrix"></div>
       <h3>Emergent structures</h3>
       <ol class="log" id="cbList"></ol>
+    </section>
+
+    <section id="harmony">
+      <h2>Harmony <span id="hzChord">–</span></h2>
+      <canvas id="tz" width="640" height="400"></canvas>
+      <p class="lockcode" id="hzLock"></p>
     </section>
 
     <section>
@@ -3938,19 +3948,63 @@ $("bBakeSave").addEventListener("click", () => {
 // same moment. The beat obeys the field's own rule: within a phrase a slot never plays the same colour twice, so a
 // repeat turns to a neighbouring note or is refused as a muted ghost note; each new phrase opens a fresh memory.
 const SFX = (() => {
-  const SCALE = [0, 2, 3, 7, 9], ROOTS = [0, 7, 3, 10], BASE = 110;
+  // every voice plays in the current chord's own scale: major pentatonic on a major chord, a minor pentatonic with
+  // the ninth on a minor one; each layer starts on its own degree of it
+  const MAJ = [0, 2, 4, 7, 9], MIN = [0, 2, 3, 7, 10], DOFF = [0, 3, 1, 4], BASE = 130.8128;
+  const NOTE = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
   const TIMBRE = [{ type: "sine", fm: 2, d: 1.5, g: 0.05 }, { type: "triangle", d: 1.1, lp: 2600, g: 0.05 }, { type: "sine", fm: 3.5, d: 1.9, g: 0.045 }, { type: "square", lp: 1100, d: 0.9, g: 0.022 }];
   const CHORD = [[0], [0, 5], [0, 2], [0, 3], [0, 1, 4], [0, 2, 4], [0, 3, 5], [-5, 0], [-5, -3]];
-  const PROGS = [[0, -4, 3, -2], [0, 5, -2, 3], [0, -5, -3, -2], [0, 3, -4, 5]], KX = [6, 10, 14, 3], BX = [[0, 10], [0, 6, 10], [0, 7, 14], [0, 3, 8, 11]];
+  const KX = [6, 10, 14, 3], BX = [[0, 10], [0, 6, 10], [0, 7, 14], [0, 3, 8, 11]];
   const PHRASE = 128;
   let ac = null, out = null, pl = null, dry = null, dest = null, drone = null, on = false, prev = null, voices = 0, mode = "beat", noise = null;
   const lanes = [];
-  const G = { bpm: 100, slot: 0.15, next: -1, off: 0, offAt: 0, prog: PROGS[0], kx: 6, bx: BX[0], key: 0, field: "", act: 0, timer: 0, notes: 0, turned: 0, refused: 0, kicks: 0, hats: 0,
+  const G = { bpm: 100, slot: 0.15, next: -1, off: 0, offAt: 0, kx: 6, bx: BX[0], field: "", act: 0, timer: 0, notes: 0, turned: 0, refused: 0, kicks: 0, hats: 0,
+    home: { r: 9, m: 1 }, div: 0.5, lit: new Float64Array(12), opened: 0, reese: null,
     // song form: the field's own events set the energy; sections change on four-bar lines, with a fill or a build first
     sec: "groove", secAt: 0, pend: "", build: 0, energy: 0.5, fast: 0, slow: 0, boost: 0, evAt: 0, variant: 0, applied: 0, maxLayer: -1, sections: [] };
   const RANK = { break: 0, groove: 1, drop: 2 };
-  const hz = (layer, deg, up, root) => BASE * Math.pow(2, (ROOTS[layer % 4] + (root || 0) + SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5) + 12 * (up || 0)) / 12);
-  const rootAt = n => G.key + G.prog[Math.floor(n / 32) % 4];
+  // semitones from C3; a chord's root folds to within a tritone of C so the register stays put while the walk moves
+  const fold = r => ((r + 6) % 12) - 6;
+  const semis = (layer, deg, up, ch) => { const S = ch.m ? MIN : MAJ, d = deg + DOFF[layer % 4]; return fold(ch.r) + S[((d % 5) + 5) % 5] + 12 * Math.floor(d / 5) + 12 * (up || 0); };
+  const hz = (layer, deg, up, ch) => BASE * Math.pow(2, semis(layer, deg, up, ch || G.home) / 12);
+  const lit = (layer, deg, up, ch) => { G.lit[((semis(layer, deg, up, ch) % 12) + 12) % 12] = performance.now(); };
+  // ----- the harmony torus. Notes laid out by fifths one way and major thirds the other wrap into a torus of 12
+  // notes and 24 triangles, and every triangle is a chord (12 major, 12 minor). Each chord touches three others,
+  // one note apart: P (major to minor on the same root), R (to the relative), L (the leading-tone move).
+  // The song walks it under the field's rule: no chord twice until all 24 have sounded, then home again. The
+  // order of moves is this field's lock: drawn from the field itself, so every field has its own, and every
+  // listener hears the same one at the same moment. A chord lasts two bars, a lock 48.
+  const tid = c => c.r * 2 + c.m, tri = i => ({ r: i >> 1, m: i & 1 });
+  const OPS = { P: c => ({ r: c.r, m: 1 - c.m }), R: c => c.m ? { r: (c.r + 3) % 12, m: 0 } : { r: (c.r + 9) % 12, m: 1 }, L: c => c.m ? { r: (c.r + 8) % 12, m: 0 } : { r: (c.r + 4) % 12, m: 1 } };
+  // the Reese's second voice: each of these once in every eight chords
+  const IVS = [[2, "2nd"], [3, "minor 3rd"], [5, "4th"], [6, "sharp 4th"], [7, "5th"], [8, "minor 6th"], [9, "6th"], [17, "11th"]];
+  const locks = new Map();
+  const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619) >>> 0; return h; };
+  function lockFor(c) {
+    const key = G.field + "|" + c; let L = locks.get(key); if (L) return L;
+    const rng = NL.mulberry32(hash(key)), path = [tid(G.home)], ops = [], seen = new Uint8Array(24); seen[path[0]] = 1;
+    let steps = 0;
+    const go = () => {
+      if (++steps > 60000) return false;
+      const cur = tri(path[path.length - 1]);
+      if (path.length === 24) { for (const o of "PLR") if (tid(OPS[o](cur)) === path[0]) { ops.push(o); return true; } return false; }
+      const order = ["P", "L", "R"]; for (let i = 2; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      for (const o of order) { const nx = tid(OPS[o](cur)); if (seen[nx]) continue; seen[nx] = 1; path.push(nx); ops.push(o); if (go()) return true; path.pop(); ops.pop(); seen[nx] = 0; }
+      return false;
+    };
+    if (!go()) {
+      // never expected (the torus has many such tours); if it happens, walk to the least recently heard neighbour
+      path.length = 1; ops.length = 0; const last = new Int32Array(24).fill(-1); last[path[0]] = 0;
+      while (path.length < 24) { const cur = tri(path[path.length - 1]); let best = null; for (const o of "PLR") { const nx = tid(OPS[o](cur)); if (!best || last[nx] < last[best[1]]) best = [o, nx]; } ops.push(best[0]); path.push(best[1]); last[best[1]] = path.length; }
+      ops.push("·");
+    }
+    const iv = []; for (let k = 0; k < 3; k++) { const a = IVS.map((_, i) => i); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } iv.push(...a); }
+    L = { c, path: path.map(tri), ops: ops.join(""), iv }; locks.set(key, L); if (locks.size > 8) locks.delete(locks.keys().next().value);
+    return L;
+  }
+  const where = n => { const ci = Math.floor(n / 32), c = Math.floor(ci / 24); return { L: lockFor(c), pos: ci - c * 24 }; };
+  const chordAt = n => { const w = where(n); return w.L.path[w.pos]; };
+  const chordName = c => `${NOTE[c.r]} ${c.m ? "minor" : "major"}`;
   const grid = () => mode !== "free";
   function impulse(sec) {
     const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, n, ac.sampleRate);
@@ -4020,32 +4074,57 @@ registerProcessor("hx-rec",R);`;
     o.connect(v); v.connect(dry); o.start(t); o.stop(t + 0.45); G.kicks++;
     // everything else breathes around the kick
     out.gain.setTargetAtTime(0.55, t, 0.01); out.gain.setTargetAtTime(1, t + 0.05, 0.12);
+    if (G.reese) { const b = G.reese.bus.gain; b.setTargetAtTime(0.3, t, 0.006); b.setTargetAtTime(1, t + 0.06, 0.09); }
+  }
+  // ----- the Reese: two saws detuned against each other so they beat and phase, a second detuned pair a chosen
+  // interval above, a sine underneath, all through a soft clipper and a resonant low-pass that drifts slowly
+  function startReese() {
+    if (G.reese) return;
+    const bus = ac.createGain(); bus.connect(G.master);
+    const sh = ac.createWaveShaper(), cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(2.4 * x) / Math.tanh(2.4); } sh.curve = cv;
+    const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 400; lp.Q.value = 3.2;
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 220; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+    const gate = ac.createGain(); gate.gain.value = 0; sh.connect(lp); lp.connect(gate); gate.connect(bus);
+    const mk = (pan, g) => { const o = ac.createOscillator(), v = ac.createGain(); o.type = "sawtooth"; o.frequency.value = 65; v.gain.value = g; o.connect(v); if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; v.connect(p); p.connect(sh); } else v.connect(sh); o.start(); return o; };
+    const sub = ac.createOscillator(), sg = ac.createGain(); sub.type = "sine"; sub.frequency.value = 65; sg.gain.value = 0.55; sub.connect(sg); sg.connect(gate); sub.start();
+    G.reese = { bus, lp, lfo, gate, sub, a: mk(-0.5, 0.3), b: mk(0.5, 0.3), h1: mk(-0.25, 0.15), h2: mk(0.25, 0.15), iv: "" };
+  }
+  function stopReese() { const R = G.reese; if (!R) return; G.reese = null; R.gate.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { for (const o of [R.a, R.b, R.h1, R.h2, R.sub, R.lfo]) try { o.stop(); } catch (e) {} }, 500); }
+  function reese(t, ch, len, vel, ivi, cut) {
+    const R = G.reese; if (!R) return;
+    const f0 = BASE / 2 * Math.pow(2, fold(ch.r) / 12), iv = IVS[ivi][0], fh = f0 * Math.pow(2, (iv < 12 ? iv + 12 : iv) / 12);
+    const dc = 9 + 16 * G.div + (G.sec === "drop" ? 8 : 0), up = c => Math.pow(2, c / 1200);
+    R.a.frequency.setTargetAtTime(f0 * up(dc), t, 0.01); R.b.frequency.setTargetAtTime(f0 * up(-dc), t, 0.01);
+    R.h1.frequency.setTargetAtTime(fh * up(dc * 0.6), t, 0.01); R.h2.frequency.setTargetAtTime(fh * up(-dc * 0.7), t, 0.01); R.sub.frequency.setTargetAtTime(f0, t, 0.01);
+    R.lp.frequency.setTargetAtTime(cut, t, 0.04);
+    R.gate.gain.setTargetAtTime(vel, t, 0.006); R.gate.gain.setTargetAtTime(0, t + len, 0.035);
+    R.iv = IVS[ivi][1]; G.lit[((fold(ch.r) % 12) + 12) % 12] = performance.now();
   }
   function startDrone() {
     if (drone) return;
     const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.018; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
     const os = [[0, 1], [0, 1.0045], [3, 1]].map(([deg, det]) => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(0, deg, -1) * det; o.connect(lp); o.start(); return { o, deg, det }; });
-    lp.connect(g); g.connect(out); drone = { g, lp, os, root: 0 };
+    lp.connect(g); g.connect(out); drone = { g, lp, os, id: -1 };
   }
-  function droneTo(root, t) { if (!drone || drone.root === root) return; drone.root = root; for (const d of drone.os) d.o.frequency.setTargetAtTime(hz(0, d.deg, -1, root) * d.det, t, 0.6); }
+  function droneTo(ch, t) { if (!drone || drone.id === tid(ch)) return; drone.id = tid(ch); for (const d of drone.os) d.o.frequency.setTargetAtTime(hz(0, d.deg, -1, ch) * d.det, t, 0.6); }
   function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(x => { try { x.o.stop(); } catch (e) {} }), 1200); }
   function enable(v) {
     if (v && !ac) { try { init(); } catch (e) { return false; } }
     if (!ac) return false;
     on = v; const t = ac.currentTime;
     if (v) {
-      ac.resume(); G.master.gain.cancelScheduledValues(t); G.master.gain.setTargetAtTime(0.9, t, 0.15); startDrone();
+      ac.resume(); G.master.gain.cancelScheduledValues(t); G.master.gain.setTargetAtTime(0.9, t, 0.15); startDrone(); startReese();
       G.off = Date.now() / 1000 - ac.currentTime; G.offAt = 0; G.next = -1; clearInterval(G.timer); G.timer = setInterval(clock, 25);
-    } else { G.master.gain.cancelScheduledValues(t); G.master.gain.setTargetAtTime(0, t, 0.1); stopDrone(); clearInterval(G.timer); }
+    } else { G.master.gain.cancelScheduledValues(t); G.master.gain.setTargetAtTime(0, t, 0.1); stopDrone(); stopReese(); clearInterval(G.timer); }
     return true;
   }
   // the field sets the tempo, the chord loop and the drum accents, so everyone listening to it hears the same song
   function setField(key) {
     if (key === G.field) return; G.field = key;
-    let h = 2166136261; for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0;
-    G.sec = "groove"; G.secAt = 0; G.pend = ""; G.build = 0; G.maxLayer = -1; G.variant = G.applied = 0; if (G.flt) G.flt.frequency.setTargetAtTime(18000, ac.currentTime, 0.05);
-    G.bpm = 84 + (h % 7) * 5; G.slot = 60 / G.bpm / 4; G.prog = PROGS[(h >>> 3) % 4]; G.kx = KX[(h >>> 5) % 4]; G.bx = BX[(h >>> 7) % 4]; G.next = -1;
-    if (G.delay) { const dt = G.slot * 3; for (const d of G.delay) d.delayTime.setTargetAtTime(dt, ac.currentTime, 0.05); }
+    const h = hash(key);
+    G.sec = "groove"; G.secAt = 0; G.pend = ""; G.build = 0; G.maxLayer = -1; G.variant = 0; if (G.flt && ac) G.flt.frequency.setTargetAtTime(18000, ac.currentTime, 0.05);
+    G.bpm = 84 + (h % 7) * 5; G.slot = 60 / G.bpm / 4; G.home = tri((h >>> 11) % 24); G.kx = KX[(h >>> 5) % 4]; G.bx = BX[(h >>> 7) % 4]; G.next = -1;
+    if (G.delay && ac) { const dt = G.slot * 3; for (const d of G.delay) d.delayTime.setTargetAtTime(dt, ac.currentTime, 0.05); }
     for (const ln of lanes) if (ln) { ln.mem.fill(0); ln.phrase = -1; }
   }
   function clock() {
@@ -4058,7 +4137,7 @@ registerProcessor("hx-rec",R);`;
     while (G.next * G.slot - G.off < now + 0.35) { const n = G.next, sw = n % 2 ? G.slot * 0.14 : 0; play(n, Math.max(now + 0.005, n * G.slot - G.off + sw)); G.next++; }
   }
   const lane = i => lanes[i] || (lanes[i] = { next: 0, flow: 0, q: [], mem: new Uint8Array(16 * 12), phrase: -1 });
-  // a held chord: root, minor third, fifth and octave, slow in and slow out
+  // a held chord: root, third, fifth and octave, slow in and slow out
   function pad(t, root, len, g) {
     for (const [deg, det] of [[0, 1], [2, 1.004], [3, 0.997], [5, 1.002]]) {
       if (voices > 56) return;
@@ -4082,18 +4161,22 @@ registerProcessor("hx-rec",R);`;
     const to = G.pend; G.pend = ""; G.build = 0; if (!to) return;
     G.sec = to; G.secAt = n; G.sections.push(to); if (G.sections.length > 20) G.sections.shift();
     const f = to === "break" ? 1100 : 18000; G.flt.frequency.cancelScheduledValues(t); G.flt.frequency.setTargetAtTime(f, t, to === "break" ? 0.6 : 0.05);
-    if (to === "drop" && mode === "beat") { crash(t, 0.09); tone(t, 55 * Math.pow(2, rootAt(n) / 12), { type: "sine", glide: 0.6, a: 0.005, d: 1.6, g: 0.2, bus: dry }); }
+    if (to === "drop" && mode === "beat") { crash(t, 0.09); tone(t, BASE / 4 * Math.pow(2, fold(chordAt(n).r) / 12), { type: "sine", glide: 0.6, a: 0.005, d: 1.6, g: 0.2, bus: dry }); }
   }
   function play(n, t) {
     const act = G.act; G.act = 0;
     if (!view || document.hidden || !grid()) return;
-    const s16 = n % 16, bar = Math.floor(n / 16), root = rootAt(n), strong = s16 % 4 === 0, L = view.layers.length, s64 = n % 64;
+    const s16 = n % 16, bar = Math.floor(n / 16), w = where(n), root = w.L.path[w.pos], ivi = w.L.iv[w.pos], strong = s16 % 4 === 0, L = view.layers.length, s64 = n % 64;
     if (!G.secAt) G.secAt = n - s64;
     if (s64 === 48) decide(n);
     if (s64 === 0) enter(n, t);
-    // a memory layer opened somewhere in the field: on the next eight-bar line the chord loop turns
-    if (n % 128 === 0 && G.variant !== G.applied) { G.applied = G.variant; G.prog = G.prog.slice(1).concat(G.prog[0]); if (mode === "beat") crash(t, 0.05); }
     const sec = G.sec, beat = mode === "beat";
+    // the lock opens: all 24 chords have sounded and the walk is home; the home chord rings up through three octaves
+    if (n % 768 === 0) {
+      G.opened++; if (beat) crash(t, 0.07);
+      for (let q = 0; q < 9; q++) tone(t + q * G.slot, hz(0, [0, 2, 3][q % 3] + 5 * Math.floor(q / 3), 0, root), { type: "sine", fm: 3, fmi: 0.6, a: 0.003, d: 2.6, g: 0.05, pan: (q - 4) * 0.15, bus: pl });
+      if (view) log(view.id, `lock opened: ${where(n - 1).L.ops}`, "ok");
+    }
     if (s16 === 0) droneTo(root, t);
     if (n % 32 === 0 && sec !== "groove") pad(t, root, G.slot * 32, sec === "drop" ? 0.011 : 0.016);
     // the bar before a rise builds: a roll that gathers, a noise sweep, the filter opening
@@ -4111,14 +4194,16 @@ registerProcessor("hx-rec",R);`;
       if (s16 === 4 || s16 === 12) { hit(t, { ft: "bandpass", f: 1800, q: 1.2, g: drop ? 0.07 : 0.05, d: drop ? 0.14 : 0.09, pan: 0.15 }); tone(t, 330, { type: "triangle", d: 0.05, g: 0.02, bus: dry }); }
       const hg = Math.min(0.045, 0.004 * Math.pow(act, 0.7) + (drop ? 0.012 : 0)) * (s16 % 2 ? 0.55 : 1);
       if (hg > 0.002) { hit(t, { f: 7500, g: hg, d: (drop && s16 % 4 === 2) || (s16 === 14 && act > 6) ? 0.22 : 0.035, pan: s16 % 2 ? 0.35 : -0.25 }); G.hats++; }
-      const bf = BASE / 2 * Math.pow(2, root / 12);
-      if (G.bx.includes(s16)) tone(t, bf, { type: "triangle", a: 0.006, d: G.slot * (s16 === 0 ? 6 : 3), g: 0.09, lp: 320 });
+      const bf = BASE / 2 * Math.pow(2, fold(root.r) / 12);
+      if (G.bx.includes(s16)) reese(t, root, G.slot * (s16 === 0 ? (drop ? 7 : 6) : drop ? 3.5 : 3) * 0.92, drop ? 0.13 : 0.1, ivi, (drop ? 750 : 380) + 400 * G.energy);
       else if (drop && s16 % 4 === 2) tone(t, bf * 2, { type: "triangle", a: 0.004, d: G.slot * 1.5, g: 0.06, lp: 600 });
     } else if (beat) {
       // a break keeps only a hush of hats
       const hg = Math.min(0.02, 0.002 * Math.pow(act, 0.7)) * (s16 % 2 ? 0.5 : 1);
       if (hg > 0.002 && s16 % 2 === 0) { hit(t, { f: 8000, g: hg, d: 0.03, pan: 0.2 }); G.hats++; }
     }
+    // without drums, or in a break, the Reese holds each chord as a low swell
+    if ((!beat || sec === "break") && n % 32 === 0) reese(t, root, G.slot * 30, sec === "break" ? 0.07 : 0.05, ivi, 260);
     playMe(n, t);
     view.layers.forEach((Ly, i) => {
       const ln = lane(i); if (!ln.q.length) return;
@@ -4137,6 +4222,7 @@ registerProcessor("hx-rec",R);`;
         }
       }
       if (pick < 0) { const e = ln.q[ln.q.length - 1]; G.refused++; tone(t, hz(i, e.deg, 1, root), { type: "triangle", d: 0.05, g: tb.g * 0.35, lp: 900, pan: e.pan, bus: pl }); return; }
+      lit(i, pick, 1, root);
       ln.mem[s16 * 12 + pick] = 1; ln.q.splice(ln.q.indexOf(ev), 1); G.notes++;
       // played by hand, not by a machine: off-beats drift a few milliseconds and no two notes hit equally hard
       const th = strong ? t : t + (Math.random() - 0.5) * 0.008, vel = (strong ? 1.15 : 0.9) * (0.88 + Math.random() * 0.24), g = tb.g * (1 - 0.6 * ev.far) * vel;
@@ -4148,14 +4234,14 @@ registerProcessor("hx-rec",R);`;
   const me = { q: [], mem: new Uint8Array(16 * 36), phrase: -1, played: 0, turned: 0, refused: 0 };
   const ME = { type: "sine", fm: 4.01, fmi: 1.6, a: 0.002, d: 1.1, g: 0.085, lp: 6000 };
   function meNote(t, d, up, pan, root, kind, cb) {
-    const f = hz(0, d, up, root);
+    const f = hz(0, d, up, root); if (kind !== "refuse") lit(0, d, up, root);
     if (kind === "refuse") tone(t, f, { type: "triangle", d: 0.06, g: 0.04, lp: 900, pan, bus: pl });
     else { tone(t, f, { ...ME, pan, bus: pl }); tone(t, f * 2, { type: "triangle", a: 0.002, d: 0.35, g: 0.018, pan, bus: pl }); hit(t, { f: 3800, g: 0.02, d: 0.01, pan }); G.boost = Math.min(0.6, G.boost + 0.025); }
     if (cb) setTimeout(() => cb(kind, d), Math.max(0, (t - ac.currentTime) * 1000));
   }
   function playMe(n, t) {
     if (!me.q.length) return;
-    const s16 = n % 16, strong = s16 % 4 === 0, root = rootAt(n);
+    const s16 = n % 16, strong = s16 % 4 === 0, root = chordAt(n);
     if (me.phrase !== Math.floor(n / PHRASE)) { me.phrase = Math.floor(n / PHRASE); me.mem.fill(0); }
     for (const e of me.q.splice(0, 3)) {
       let pick = -1;
@@ -4168,7 +4254,7 @@ registerProcessor("hx-rec",R);`;
   function player(deg, up, pan, cb) {
     if (!on || !ac) return false;
     deg = Math.max(0, Math.min(11, deg | 0)); up = Math.max(0, Math.min(2, up | 0));
-    if (!grid()) { meNote(ac.currentTime + 0.005, deg, up, pan, 0, "play", cb); me.played++; return true; }
+    if (!grid()) { meNote(ac.currentTime + 0.005, deg, up, pan, chordAt(Math.floor(Date.now() / 1000 / G.slot)), "play", cb); me.played++; return true; }
     me.q.push({ deg, up, pan, cb }); if (me.q.length > 6) me.q.shift();
     return true;
   }
@@ -4241,7 +4327,8 @@ registerProcessor("hx-rec",R);`;
     const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(view.layers.length);
     ln.next = now + 1000 / per * (0.5 + Math.random());
     const tb = TIMBRE[L.i % 4];
-    tone(ac.currentTime + 0.01, hz(L.i, deg, 1), { ...tb, pan, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far), bus: pl });
+    const ch = chordAt(Math.floor(Date.now() / 1000 / G.slot)); lit(L.i, deg, 1, ch);
+    tone(ac.currentTime + 0.01, hz(L.i, deg, 1, ch), { ...tb, pan, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far), bus: pl });
   }
   // the next eighth on the shared clock, so events ring in time
   function onBeat() { const now = ac.currentTime; if (!grid()) return now + 0.02; let n = Math.ceil((now + 0.03 + G.off) / G.slot); if (n % 2) n++; return n * G.slot - G.off; }
@@ -4249,8 +4336,6 @@ registerProcessor("hx-rec",R);`;
     if (!s || !s.members) return;
     setField(view && view.shared ? view.shared.fieldId : id);
     const cur = { id, cdisc: s.cdisc || 0, m: s.members.map(m => ({ d: m.discoveries, b: m.bans + m.crossBans, e: m.evo || 0, k: m.found && m.found[0] ? m.found[0].kind : 0 })) };
-    // each rule change moves the key a fifth, so a field that keeps changing its rules keeps modulating
-    const evo = cur.m.reduce((a, m) => a + m.e, 0), k = (evo * 7) % 12; G.key = k > 6 ? k - 12 : k;
     // energy: how busy the field is now against how busy it usually is, lifted by emergent structures
     const nowS = performance.now() / 1000, dt = G.evAt ? Math.min(10, nowS - G.evAt) : 0; G.evAt = nowS;
     if (prev && prev.id === id && dt > 0) {
@@ -4264,9 +4349,10 @@ registerProcessor("hx-rec",R);`;
       G.energy = Math.max(0, Math.min(1, 0.5 + Math.max(-0.45, Math.min(0.45, 0.35 * Math.log2((G.fast + 0.5) / (G.slow + 0.5)))) + G.boost));
     } else { G.fast = G.slow = 0; G.seeded = 0; G.boost = 0; G.energy = 0.5; }
     if (s.maxLayer != null) { if (G.maxLayer >= 0 && s.maxLayer > G.maxLayer) G.variant++; G.maxLayer = s.maxLayer; }
+    if (s.diversity != null) G.div = s.diversity;
     if (drone && s.diversity != null) drone.lp.frequency.setTargetAtTime(260 + 900 * s.diversity, ac.currentTime, 1.5);
     if (on && prev && prev.id === id && !document.hidden) {
-      const t = onBeat(), n = cur.m.length, root = rootAt(Math.round((t + G.off) / G.slot));
+      const t = onBeat(), n = cur.m.length, root = chordAt(Math.round((t + G.off) / G.slot));
       cur.m.forEach((m, i) => {
         const p = prev.m[i]; if (!p) return;
         const pan = n > 1 ? (i / (n - 1)) * 1.2 - 0.6 : 0;
@@ -4283,7 +4369,10 @@ registerProcessor("hx-rec",R);`;
   }
   function setMode(m) { mode = m; for (const ln of lanes) if (ln) ln.q.length = 0; }
   return { enable, segs, stats, setMode, player, loop, me: () => ({ played: me.played, turned: me.turned, refused: me.refused }), mode: () => mode, on: () => on, stream: () => on && dest ? dest.stream : null,
-    push: e => { G.boost = e; }, state: () => ({ on, mode, rec: !!G.rec, bpm: G.bpm, key: G.key, prog: G.prog, sec: G.sec, pend: G.pend, energy: +G.energy.toFixed(3), sections: G.sections.slice(), variant: G.variant, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
+    // where the song is on the torus at a wall-clock moment: works with the sound off too
+    harmony: ms => { if (!G.field) return null; const n = Math.floor(ms / 1000 / G.slot), w = where(n), ch = w.L.path[w.pos];
+      return { ch, name: chordName(ch), pos: w.pos, cycle: w.L.c, ops: w.L.ops, path: w.L.path, iv: IVS[w.L.iv[w.pos]][1], frac: (n % 32) / 32, lit: G.lit, home: G.home, opened: G.opened }; },
+    push: e => { G.boost = e; }, state: () => ({ on, mode, rec: !!G.rec, bpm: G.bpm, chord: G.field ? chordName(chordAt(Math.floor(Date.now() / 1000 / G.slot))) : "", reese: G.reese ? G.reese.iv : "", sec: G.sec, pend: G.pend, energy: +G.energy.toFixed(3), sections: G.sections.slice(), variant: G.variant, notes: G.notes, turned: G.turned, refused: G.refused, kicks: G.kicks, hats: G.hats, voices }) };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
@@ -4296,6 +4385,64 @@ $("sRhythm").addEventListener("change", e => setRhythm(e.target.value));
 try { setRhythm(localStorage.getItem("hexfield-rhythm") || "beat"); } catch (e) { setRhythm("beat"); }
 // browsers only start sound after a click or key, so a remembered "on" waits for the first one
 try { if (localStorage.getItem("hexfield-sound") === "1") { const arm = () => { removeEventListener("pointerdown", arm, true); removeEventListener("keydown", arm, true); if (!SFX.on()) setSound(true); }; addEventListener("pointerdown", arm, true); addEventListener("keydown", arm, true); } } catch (e) {}
+// ----- the harmony torus, drawn: the 12 notes on a turning torus, every chord a triangle; this lock's walk so far
+// is lit, the chord now is bright and the next is outlined; notes flare as they sound
+const TZ = { yaw: 0, tilt: 1.0, last: 0, cv: $("tz"), name: "" };
+const TZL = []; for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) TZL[(7 * a + 4 * b) % 12] = [a, b];
+const V1 = [0, 3], V2 = [4, -1];
+function tzProj(a, b, k, cx, cy) {
+  const s = (b + a / 4) / 3, t = a / 4, ph = 2 * Math.PI * s, th = 2 * Math.PI * t + TZ.yaw, R = 1, r = 0.44;
+  const x = (R + r * Math.cos(ph)) * Math.cos(th), y = (R + r * Math.cos(ph)) * Math.sin(th), z = r * Math.sin(ph);
+  const ct = Math.cos(TZ.tilt), st = Math.sin(TZ.tilt);
+  return [cx + x * k, cy + (y * ct - z * st) * k, y * st + z * ct];
+}
+const triVerts = c => { if (!c.m) { const [a, b] = TZL[c.r]; return [[a, b], [a + 1, b], [a, b + 1]]; } const [a, b] = TZL[(c.r + 8) % 12]; return [[a + 1, b], [a, b + 1], [a + 1, b + 1]]; };
+const triCentre = c => { const v = triVerts(c); return [(v[0][0] + v[1][0] + v[2][0]) / 3, (v[0][1] + v[1][1] + v[2][1]) / 3]; };
+function drawTonnetz() {
+  const H = SFX.harmony(Date.now()), cv = TZ.cv; if (!H || !cv || cv.offsetParent === null) return;
+  const x = cv.getContext("2d"), W2 = cv.width, H2 = cv.height, k = Math.min(W2 / 2 / 1.5, H2 / 2 / 1.08), cx = W2 / 2, cy = H2 / 2;
+  TZ.yaw += 0.0035;
+  x.fillStyle = "#05060a"; x.fillRect(0, 0, W2, H2);
+  const P = (a, b) => tzProj(a, b, k, cx, cy), seg = (a0, b0, a1, b1, n) => { const o = []; for (let i = 0; i <= n; i++) { const u = i / n; o.push(P(a0 + (a1 - a0) * u, b0 + (b1 - b0) * u)); } return o; };
+  const depthA = z => 0.25 + 0.75 * (z + 1.44) / 2.88;
+  // the torus itself, faint
+  x.lineWidth = 1;
+  for (let i = 0; i < 24; i++) { const pts = []; for (let j = 0; j <= 48; j++) { const t = i / 24, s = j / 48; pts.push(P(4 * t, 3 * s - t)); } x.strokeStyle = "rgba(125,131,153,.10)"; x.beginPath(); pts.forEach((p, q) => q ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.stroke(); }
+  // triangles: the walk so far, the chord now, the next one
+  const fill = (c, col, a, stroke) => {
+    const v = triVerts(c), pts = [...seg(...v[0], ...v[1], 6), ...seg(...v[1], ...v[2], 6), ...seg(...v[2], ...v[0], 6)], z = pts.reduce((s2, p) => s2 + p[2], 0) / pts.length, da = depthA(z);
+    x.beginPath(); pts.forEach((p, q) => q ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath();
+    if (stroke) { x.strokeStyle = `rgba(${col},${a * da})`; x.setLineDash([5, 4]); x.lineWidth = 1.6; x.stroke(); x.setLineDash([]); } else { x.fillStyle = `rgba(${col},${a * da})`; x.fill(); }
+  };
+  const warm = "255,196,120", cool = "140,190,255";
+  for (let i = 0; i < H.pos; i++) fill(H.path[i], H.path[i].m ? cool : warm, 0.10 + 0.22 * (i + 1) / H.pos);
+  fill(H.ch, H.ch.m ? cool : warm, 0.55 + 0.35 * (1 - H.frac));
+  fill(H.path[(H.pos + 1) % 24], "245,241,230", 0.8, true);
+  // the edges: fifths, major thirds, minor thirds
+  for (let pc = 0; pc < 12; pc++) { const [a, b] = TZL[pc]; for (const [da, db, al] of [[1, 0, 0.32], [0, 1, 0.22], [1, -1, 0.14]]) { const pts = seg(a, b, a + da, b + db, 10); x.strokeStyle = `rgba(227,229,239,${al})`; x.lineWidth = 1; x.beginPath(); pts.forEach((p, q) => q ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.stroke(); } }
+  // the path through the chord centres, unwrapped so each step is one edge across
+  let prev = triCentre(H.path[0]); x.strokeStyle = "rgba(245,241,230,.55)"; x.lineWidth = 1.4;
+  for (let i = 1; i <= H.pos; i++) {
+    const c0 = triCentre(H.path[i]); let best = null;
+    for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) { const c = [c0[0] + p * V1[0] + q * V2[0], c0[1] + p * V1[1] + q * V2[1]], d = Math.hypot(c[0] - prev[0], c[1] - prev[1]); if (!best || d < best[0]) best = [d, c]; }
+    const pts = seg(prev[0], prev[1], best[1][0], best[1][1], 8); x.beginPath(); pts.forEach((p, q) => q ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.stroke(); prev = best[1];
+  }
+  // the notes
+  const now = performance.now(), tones = new Set([0, 1, 2].map(j => (H.ch.r + [0, H.ch.m ? 3 : 4, 7][j]) % 12));
+  x.font = `600 ${Math.round(k * 0.085)}px "JetBrains Mono", monospace`; x.textAlign = "center"; x.textBaseline = "middle";
+  const notes = TZL.map(([a, b], pc) => { const p = P(a, b); return { pc, p }; }).sort((u, v) => u.p[2] - v.p[2]);
+  for (const { pc, p } of notes) {
+    const glow = Math.max(0, 1 - (now - H.lit[pc]) / 700), da = depthA(p[2]), inC = tones.has(pc), r = (inC ? 7 : 4.5) + 9 * glow;
+    if (glow > 0) { const g = x.createRadialGradient(p[0], p[1], 0, p[0], p[1], r * 2.6); g.addColorStop(0, `rgba(255,255,255,${0.7 * glow * da})`); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.beginPath(); x.arc(p[0], p[1], r * 2.6, 0, Math.PI * 2); x.fill(); }
+    x.fillStyle = inC ? `rgba(245,241,230,${da})` : `rgba(125,131,153,${da})`; x.beginPath(); x.arc(p[0], p[1], r * 0.6, 0, Math.PI * 2); x.fill();
+    x.fillStyle = `rgba(227,229,239,${0.35 + 0.65 * da})`; x.fillText(SFX_NOTE[pc], p[0], p[1] - r - k * 0.06);
+  }
+  const name = `${H.name} · ${H.iv}`;
+  if (name !== TZ.name) { TZ.name = name; setText($("hzChord"), name); }
+  const code = H.ops.split("").map((o, i) => i === H.pos ? `<b>${o}</b>` : i < H.pos ? `<i>${o}</i>` : o).join("");
+  if (code !== TZ.code) { TZ.code = code; setHTML($("hzLock"), `${code} · ${H.pos + 1}/24`); }
+}
+const SFX_NOTE = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 // ----- play along: keys 1–0, - and = play the twelve notes (Shift for the octave up); a tap on the table plays
 // the note under it (left low, right high; higher up the table, higher octave). Notes land on the shared clock.
 const rings = [];
@@ -4922,6 +5069,7 @@ function frame(t) {
     if (view.gl && GLR.ok && !GLR.lost && $("bake").hidden) renderGL();
     dripTick();
     drawHeads();
+    if (frameNo % 3 === 0) drawTonnetz();
     recordFrame();
     momentFrame();
     lookFrame(t);
@@ -5059,7 +5207,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), note: (d, u) => playNote(d, u == null ? 1 : u, (d + 0.5) / 12, 0.5), me: () => SFX.me(), rings: () => rings.map(r => [r.kind, +r.x.toFixed(2), +r.y.toFixed(2)]), loop: mark => new Promise(res => { const ok = SFX.loop((st, a, info) => { if (st === "done") { window.__loopBlob = a; res(info); } }, mark); if (!ok) res(null); }), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxState: () => SFX.state(), sfxStream: () => SFX.stream(), sfxPush: e => SFX.push(e), note: (d, u) => playNote(d, u == null ? 1 : u, (d + 0.5) / 12, 0.5), me: () => SFX.me(), rings: () => rings.map(r => [r.kind, +r.x.toFixed(2), +r.y.toFixed(2)]), harmony: ms => { const H = SFX.harmony(ms || Date.now()); return H && { name: H.name, iv: H.iv, pos: H.pos, ops: H.ops, path: H.path.map(c => c.r * 2 + c.m), cycle: H.cycle, home: H.home.r * 2 + H.home.m }; }, loop: mark => new Promise(res => { const ok = SFX.loop((st, a, info) => { if (st === "done") { window.__loopBlob = a; res(info); } }, mark); if (!ok) res(null); }), rhythm: setRhythm, bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
