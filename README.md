@@ -94,6 +94,16 @@ Under the live bake, the newest 36 kept bakes stand in a row, oldest on the left
   - The live bake's planes are 512 px; a kept bake's are its stored 96 px.
   - It passes the Khronos glTF validator with no errors or warnings.
 
+### History chain
+
+The server links every checkpoint of a shared field into a chain, so the field's latest link stands for its whole history. Each link is `sha256(previous link || sha256(state as saved) || step || layer || steps added)`, starting from `sha256("hexfield/" + field id)`.
+
+- **Where links are made:** inside the checkpoint functions (`nl_create_field`, `nl_checkpoint`, `nl_layer_checkpoint`), with the field locked, so no browser can write one and two layers checkpointing at once still make one unbroken chain.
+- **Stamps:** kept bakes and moments are stamped with the chain's head at the moment they're saved.
+- **Exports:** a saved picture (in a PNG `tEXt` chunk named `hexfield`) and a saved model (in the glTF asset's `extras`) carry the field, its step and the chain's head.
+
+The chain has no on-screen part. Fields shared before it existed start their chain at their next checkpoint. Solo fields have none.
+
 ## Hexfield 1 (hexfield.org/1)
 
 A portrait wipeout race on a course the Hexfield sim carves fresh every round, with real multiplayer. 

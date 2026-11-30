@@ -2952,10 +2952,10 @@ async function loadMoments(fieldId, force) {
 }
 async function openMoment(id) {
   try {
-    const rows = await api(`nl_moments?id=eq.${encodeURIComponent(id)}&select=id,step,score,kind,caption,who,image,meta,created_at`) || [];
+    const rows = await api(`nl_moments?id=eq.${encodeURIComponent(id)}&select=id,step,score,kind,caption,who,image,meta,created_at,chain_hash,chain_len`) || [];
     const r = rows[0]; if (!r) return false;
     if (r.kind === "look") { const meta = r.meta || {}; await openProps({ img: r.image, thumb: r.image, look: meta.look || r.who, score: r.score, field: "the Comp", step: r.step, recipe: meta.recipe || null }); setViewLink(`m=${r.id}`); return true; }
-    openViewer(r.image, `step ${commas(r.step)} · ${r.kind === "emergent" ? `emergent ${r.caption}${r.who ? " (layers " + r.who + ")" : ""}` : r.caption} · ${ago(r.created_at)}`, `hexfield-moment-${r.id}.${r.image.startsWith("data:image/webp") ? "webp" : "jpg"}`, false, `m=${r.id}`);
+    openViewer(r.image, `step ${commas(r.step)} · ${r.kind === "emergent" ? `emergent ${r.caption}${r.who ? " (layers " + r.who + ")" : ""}` : r.caption} · ${ago(r.created_at)}${r.chain_hash ? ` · sealed at link ${commas(r.chain_len)} ${r.chain_hash.slice(0, 12)}` : ""}`, `hexfield-moment-${r.id}.${r.image.startsWith("data:image/webp") ? "webp" : "jpg"}`, false, `m=${r.id}`);
     return true;
   } catch (e) { return false; }
 }
@@ -3857,7 +3857,7 @@ async function loadBakeRow() {
   BK.rowField = field; BK.rowAt = Date.now();
   let recs = [];
   try {
-    if (sh) recs = (await api(`nl_bakes?field_id=eq.${encodeURIComponent(sh.fieldId)}&select=id,step,latest,faces,created_at&order=id.desc&limit=36`) || []).reverse();
+    if (sh) recs = (await api(`nl_bakes?field_id=eq.${encodeURIComponent(sh.fieldId)}&select=id,step,latest,faces,created_at,chain_hash,chain_len&order=id.desc&limit=36`) || []).reverse();
     else recs = ((await idb.get(field)) || []).slice(-36);
   } catch (e) { recs = []; }
   if (field !== (view && (view.shared ? view.shared.fieldId : bakeKey()))) return;
@@ -3891,6 +3891,37 @@ $("bakeRow").addEventListener("click", e => {
   let hit = -1; BK.hits.forEach(([a, b, c, d], i) => { if (px >= a && px <= c && py >= b && py <= d) hit = i; });
   stopHistory(); showKept(hit === BK.pick ? -1 : hit);
 });
+// ----- the history chain. Every checkpoint of a shared field is a link the server makes:
+//   link = sha256(previous link || sha256(state as saved) || step (int8) || layer (int4, -1 for none) || steps added (int8))
+// starting from sha256("hexfield/" + field id). The head stands for the whole history; this re-checks every link.
+const CH = { field: "", head: "", len: 0, at: 0, verified: null };
+const hex = u => Array.from(new Uint8Array(u), b => b.toString(16).padStart(2, "0")).join(""), unhex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+const sha = async bytes => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+async function chainHead(force) {
+  const sh = view && view.shared; if (!sh || !net.online) return null;
+  if (!force && CH.field === sh.fieldId && Date.now() - CH.at < 20000) return CH;
+  try { const r = (await api(`nl_fields?id=eq.${encodeURIComponent(sh.fieldId)}&select=chain_head,chain_len`) || [])[0]; if (!r) return null;
+    if (CH.field !== sh.fieldId || CH.head !== r.chain_head) CH.verified = null;
+    Object.assign(CH, { field: sh.fieldId, head: r.chain_head || "", len: Number(r.chain_len) || 0, at: Date.now() }); return CH; } catch (e) { return null; }
+}
+async function verifyChain(fieldId, onProgress) {
+  const g = await sha(new TextEncoder().encode("hexfield/" + fieldId));
+  let prev = g, n = 0, after = 0, first = null, last = null, steps = 0;
+  for (;;) {
+    const rows = await api(`nl_checkpoints?field_id=eq.${encodeURIComponent(fieldId)}&hash=not.is.null&id=gt.${after}&select=id,step,steps_added,layer,state_hash,prev_hash,hash&order=id.asc&limit=1000`) || [];
+    for (const r of rows) {
+      if (r.prev_hash !== hex(prev)) return { ok: false, at: n + 1, links: n, why: "a link does not follow the one before it" };
+      const buf = new Uint8Array(32 + 32 + 8 + 4 + 8), dv = new DataView(buf.buffer);
+      buf.set(prev, 0); buf.set(unhex(r.state_hash), 32); dv.setBigInt64(64, BigInt(r.step)); dv.setInt32(72, r.layer == null ? -1 : r.layer); dv.setBigInt64(76, BigInt(r.steps_added));
+      const h = await sha(buf);
+      if (hex(h) !== r.hash) return { ok: false, at: n + 1, links: n, why: "a link's fingerprint does not match what it records" };
+      prev = h; n++; after = r.id; steps += Number(r.steps_added) || 0; if (!first) first = r; last = r;
+    }
+    if (onProgress) onProgress(n);
+    if (rows.length < 1000) break;
+  }
+  return { ok: true, links: n, head: n ? hex(prev) : "", first, last, steps };
+}
 // a kept bake, full size in the main view (or, with -1, back to the live bake)
 function showKept(i) {
   BK.pick = i; drawBakeRow();
@@ -3972,14 +4003,15 @@ function bakeModel(B) {
     ...idxArrs.map((a, i) => ({ buffer: 0, byteOffset: idxOff[i], byteLength: a.byteLength, target: 34963 }))];
   const accessors = [{ bufferView: 0, componentType: 5126, count: nV, type: "VEC3", min: mn, max: mx }, { bufferView: 1, componentType: 5126, count: nV, type: "VEC3" }, { bufferView: 2, componentType: 5126, count: nV, type: "VEC2" },
     ...idxArrs.map((a, i) => ({ bufferView: 3 + i, componentType: 5123, count: a.length, type: "SCALAR" }))];
-  return { asset: { version: "2.0", generator: "hexfield bake" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "bake" }],
+  return { asset: { version: "2.0", generator: "hexfield bake", extras: B.seal || {} }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "bake" }],
     meshes: [{ name: "bake", primitives: prims.map(([m], i) => ({ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3 + i, material: m })) }],
     materials, textures, images, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }],
     buffers: [{ byteLength: len, uri: "data:application/octet-stream;base64," + btoa(bin) }], bufferViews, accessors };
 }
 $("bBakeModel").addEventListener("click", () => {
-  const k = BK.pick >= 0 && BK.row[BK.pick] ? { blocks: BK.row[BK.pick].layers, step: BK.row[BK.pick].step } : BK.last && { blocks: BK.last.blocks, step: BK.last.r.step };
+  const kp = BK.pick >= 0 && BK.row[BK.pick], k = kp ? { blocks: kp.layers, step: kp.step } : BK.last && { blocks: BK.last.blocks, step: BK.last.r.step };
   if (!k || !view) return;
+  k.seal = bakeSeal(k.step, kp ? kp.rec : null);
   const url = URL.createObjectURL(new Blob([JSON.stringify(bakeModel(k))], { type: "model/gltf+json" })), a = document.createElement("a");
   a.href = url; a.download = `hexfield-bake-${view.id}-${k.step}.gltf`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   log(view.id, `bake saved as a 3D model (step ${commas(k.step)})`, "ok");
@@ -4011,15 +4043,34 @@ function drawBake(cv2, B) {
   x.fillStyle = "rgba(227,229,239,.85)"; x.font = `600 ${Math.round(sz / 15)}px "JetBrains Mono", monospace`; x.textAlign = "center";
   for (const [t, lx, ly] of labels) x.fillText(t, lx, ly);
 }
-function openBake() { if (!view) return; $("bake").hidden = false; BK.pick = -1; bakeNow(); loadBakeRow(); clearInterval(BK.timer); BK.timer = setInterval(() => { if (!$("bake").hidden && !document.hidden) bakeNow(); }, 12000); }
+function openBake() { if (!view) return; $("bake").hidden = false; BK.pick = -1; chainHead(); bakeNow(); loadBakeRow(); clearInterval(BK.timer); BK.timer = setInterval(() => { if (!$("bake").hidden && !document.hidden) bakeNow(); }, 12000); }
 function closeBake() { $("bake").hidden = true; clearInterval(BK.timer); stopHistory(); }
 $("bBake").addEventListener("click", openBake);
 $("bBakeClose").addEventListener("click", closeBake);
 $("bake").addEventListener("click", e => { if (e.target === $("bake")) closeBake(); });
-$("bBakeSave").addEventListener("click", () => {
-  if (!BK.last) return;
-  const c = document.createElement("canvas"); c.width = c.height = 2400; drawBake(c, BK.last);
-  closeBake(); openViewer(c.toDataURL("image/png"), `${view.id} · baked at step ${commas(BK.last.r.step)} · ${BK.last.r.latest.text}`, `hexfield-bake-${view.id}-${BK.last.r.step}.png`);
+// what an export carries: where it came from, at what step, and the history chain's head at that moment
+function bakeSeal(step, rec) {
+  const sh = view && view.shared, s = { hexfield: { field: sh ? sh.fieldId : view.id, name: sh ? (sh.main ? "The Comp" : sh.name) : view.id, step } };
+  if (rec && rec.chain_hash) Object.assign(s.hexfield, { chain: rec.chain_hash, links: Number(rec.chain_len) });
+  else if (sh && CH.field === sh.fieldId && CH.head) Object.assign(s.hexfield, { chain: CH.head, links: CH.len });
+  return s;
+}
+// a PNG carries the seal as a text chunk (tEXt "hexfield"), so the picture keeps its provenance wherever it goes
+async function sealPng(canvas, seal) {
+  const png = new Uint8Array(await (await new Promise(r => canvas.toBlob(r, "image/png"))).arrayBuffer());
+  const body = new TextEncoder().encode("hexfield\0" + JSON.stringify(seal.hexfield)), chunk = new Uint8Array(12 + body.length), dv = new DataView(chunk.buffer);
+  dv.setUint32(0, body.length); chunk.set([116, 69, 88, 116], 4); chunk.set(body, 8);
+  dv.setUint32(8 + body.length, CRC(chunk.subarray(4, 8 + body.length)));
+  // after the IHDR chunk (8-byte signature + 25-byte IHDR)
+  const out = new Uint8Array(png.length + chunk.length); out.set(png.subarray(0, 33), 0); out.set(chunk, 33); out.set(png.subarray(33), 33 + chunk.length);
+  return new Blob([out], { type: "image/png" });
+}
+$("bBakeSave").addEventListener("click", async () => {
+  const kp = BK.pick >= 0 && BK.row[BK.pick], B = kp ? { blocks: kp.layers } : BK.last; if (!B || !view) return;
+  const step = kp ? kp.step : BK.last.r.step, seal = bakeSeal(step, kp ? kp.rec : null);
+  const c = document.createElement("canvas"); c.width = c.height = 2400; drawBake(c, B);
+  const blob = await sealPng(c, seal), id = view.id;
+  closeBake(); openViewer(URL.createObjectURL(blob), `${id} · baked at step ${commas(step)}${seal.hexfield.chain ? ` · sealed at link ${commas(seal.hexfield.links)} ${seal.hexfield.chain.slice(0, 12)}` : ""}`, `hexfield-bake-${id}-${step}.png`);
 });
 // ================= sound =================
 // each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
@@ -4831,7 +4882,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks }); return JSON.stringify(g); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
