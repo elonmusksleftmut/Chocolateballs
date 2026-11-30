@@ -4,7 +4,13 @@ const HX = (() => {
   const W = 1600, CS = 10, G = W / CS, C0 = W / 2;
   const P_R = 11, SPEED = 200, ACC = 1700, FRIC = 14, JUMP_V = 340, GRAV = 1050, STUN_CTRL = 0.25;
   const SHOVE_CD = 0.65, SHOVE_REACH = 52, SHOVE_IMP = 300, BOLT_CD = 1.7, BOLT_V = 660, BOLT_LIFE = 0.7, BOLT_IMP = 240, BOLT_R = 15;
-  const FALL_T = 0.75, WARN = 1.6, WARMUP = 10, END_T = 7, ZONE_START = 25, ZONE_END = 170, MIN_ZONE = 70, MIN_PLAYERS = 8, MAX_PLAYERS = 24;
+  const FALL_T = 0.75, WARN = 1.6, WARMUP = 10, END_T = 7, ROOM_START = 25, ROOM_END = 170, ROOM_MIN = 75, MIN_PLAYERS = 8, MAX_PLAYERS = 24;
+  // characters: pixel elements, each with one ability (cooldowns in seconds)
+  const CHARS = [
+    { key: "ember", name: "Ember", ab: "Flare", cd: 18 }, { key: "tide", name: "Tide", ab: "Surge", cd: 8 }, { key: "gale", name: "Gale", ab: "Dash", cd: 5 },
+    { key: "stone", name: "Stone", ab: "Anchor", cd: 12 }, { key: "volt", name: "Volt", ab: "Blink", cd: 9 }, { key: "frost", name: "Frost", ab: "Bridge", cd: 14 },
+    { key: "shade", name: "Shade", ab: "Cloak", cd: 16 },
+  ];
   const LIVE_PAINTERS = 5, PAINTER_V = 150, TABLE_R = 740;
   // escape: one real exit among identical doors, diodes that tell only you which way it is, and sight limited to VIS
   const VIS = 290, HINT_T = 7, N_DOORS = 4, N_DIODES = 10, DOOR_R = 11, DIODE_R = 10;
@@ -14,6 +20,7 @@ const HX = (() => {
   function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const cellAt = (x, y) => { const cx = Math.floor(x / CS), cy = Math.floor(y / CS); return cx < 0 || cy < 0 || cx >= G || cy >= G ? -1 : cy * G + cx; };
   const solidAt = (w, x, y) => { const i = cellAt(x, y); return i >= 0 && ST(w.cells[i]) !== 0; };
+  const inRoom = (w, x, y, m) => !w.room || (x >= w.room.x0 + m && x <= w.room.x1 - m && y >= w.room.y0 + m && y <= w.room.y1 - m);
   // ----- floor and walls. Each trail is one floor material for the round; walls sit on solid cells.
   // wall byte: bits 0-1 height class (0 none, 1 railing, 2 cover, 3 pillar), bit 2 jump pad
   const MATS = ["stone", "ice", "moss", "ember"];
@@ -47,7 +54,7 @@ const HX = (() => {
       if ((i * i + j * j) * CS * CS > rad * rad) continue;
       const k = Y * G + X, d = Math.hypot((X + 0.5) * CS - C0, (Y + 0.5) * CS - C0);
       if (d > TABLE_R + 20) continue;
-      if (w.zone && w.phase === "play" && d > 0 && Math.hypot((X + 0.5) * CS - w.zone.x, (Y + 0.5) * CS - w.zone.y) > w.zone.r) continue;
+      if (w.room && w.phase === "play" && !inRoom(w, (X + 0.5) * CS, (Y + 0.5) * CS, 0)) continue;
       const was = w.cells[k];
       w.expire[k] = w.t + life * (0.85 + 0.3 * w.rnd());
       if (ST(was) !== 1) { w.cells[k] = 1 | (col << 2); w.diffs.push(k, w.cells[k]); }
@@ -72,7 +79,7 @@ const HX = (() => {
     }
   }
   function newWorld(seed) {
-    const w = { seed, rnd: rng(seed), t: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Uint8Array(16), cross: new Uint16Array(40 * 40), expire: new Float32Array(G * G).fill(1e9), heads: new Uint16Array(40 * 40), diffs: [], players: new Map(), bolts: [], feed: [], phase: "warmup", phaseT: 0, zone: null, scan: 0, crumbles: [], round: 0, winner: null };
+    const w = { seed, rnd: rng(seed), t: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Uint8Array(16), cross: new Uint16Array(40 * 40), expire: new Float32Array(G * G).fill(1e9), heads: new Uint16Array(40 * 40), diffs: [], players: new Map(), bolts: [], feed: [], phase: "warmup", phaseT: 0, room: null, scan: 0, crumbles: [], round: 0, winner: null };
     const r = w.rnd;
     // a hub in the middle, then a dozen painters run 1,400 steps each
     paintDisk(w, C0, C0, 55, 0, 200 + r() * 40);
@@ -85,7 +92,9 @@ const HX = (() => {
     w.diffs.length = 0;
     buildFloorAndWalls(w);
     w.cross = null;
-    w.painters = Array.from({ length: LIVE_PAINTERS }, (_, i) => { const a = r() * Math.PI * 2; return { x: C0 + Math.cos(a) * 300, y: C0 + Math.sin(a) * 300, vx: Math.cos(a + 2), vy: Math.sin(a + 2), spin: i % 2 ? 1 : -1, cell: -1, col: 12 + (i % 4), w: 12, life: 60 }; });
+    w.painters = Array.from({ length: LIVE_PAINTERS }, (_, i) => { const a = r() * Math.PI * 2; return { x: C0 + Math.cos(a) * 300, y: C0 + Math.sin(a) * 300, vx: Math.cos(a + 2), vy: Math.sin(a + 2), spin: i % 2 ? 1 : -1, cell: -1, col: 12 + (i % 3), w: 12, life: 60 }; });
+    // colour 15 is Frost's bridges: always ice
+    w.mats[15] = 1;
     return w;
   }
   // floor: each trail gets a material (the hub stays stone); walls grow out of the field's own structure
@@ -131,8 +140,8 @@ const HX = (() => {
     }
   }
   // ----- players
-  function addPlayer(w, id, name, bot) {
-    const p = { id, name, bot, hue: Math.floor(w.rnd() * 360), x: C0, y: C0, z: 0, vz: 0, vx: 0, vy: 0, aim: 0, alive: w.phase !== "play", falling: 0, escaped: 0, used: new Set(), hint: null, diodeFx: -9, stun: 0, shoveCd: 0, boltCd: 0, shoveFx: -9, kills: 0, lastHit: null, inp: { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 }, seen: { j: 0, s: 0, b: 0 }, spect: w.phase === "play" };
+  function addPlayer(w, id, name, bot, ch) {
+    const p = { id, name, bot, ch: ch >= 0 && ch < CHARS.length ? ch | 0 : Math.floor(w.rnd() * CHARS.length), abCd: 0, flare: 0, anchor: 0, cloak: 0, dash: 0, abFx: -9, hue: Math.floor(w.rnd() * 360), x: C0, y: C0, z: 0, vz: 0, vx: 0, vy: 0, aim: 0, alive: w.phase !== "play", falling: 0, escaped: 0, used: new Set(), hint: null, diodeFx: -9, stun: 0, shoveCd: 0, boltCd: 0, shoveFx: -9, kills: 0, lastHit: null, inp: { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 }, seen: { j: 0, s: 0, b: 0 }, spect: w.phase === "play" };
     if (p.alive) spawnAt(w, p, id % 12, 12);
     w.players.set(id, p); return p;
   }
@@ -153,11 +162,16 @@ const HX = (() => {
   // w needs cells, walls and mats (the page passes its own copies)
   function movePlayer(w, p, dt) {
     const ctrl = p.stun > 0 ? STUN_CTRL : 1, m = Math.hypot(p.inp.mx, p.inp.my), mx = m > 1 ? p.inp.mx / m : p.inp.mx, my = m > 1 ? p.inp.my / m : p.inp.my;
-    const F = p.z > 0 ? MATF[0] : MATF[matAt(w, p.x, p.y)], air = p.z > 0 ? 0.45 : 1, spd = SPEED * F.spd;
-    const k = Math.min(1, ACC * F.acc / spd * dt) * ctrl * air;
-    p.vx += (mx * spd - p.vx) * k; p.vy += (my * spd - p.vy) * k;
-    if (p.stun > 0) { const f = Math.exp(-(F.fric < 5 ? 1.5 : 6) * dt); p.vx *= f; p.vy *= f; }
-    else if (!m && p.z === 0) { const f = Math.exp(-F.fric * dt); p.vx *= f; p.vy *= f; }
+    const F = p.z > 0 ? MATF[0] : MATF[matAt(w, p.x, p.y)], air = p.z > 0 ? 0.45 : 1, spd = SPEED * F.spd * (p.anchor > 0 ? 0.6 : 1);
+    p.anchor = Math.max(0, (p.anchor || 0) - dt);
+    // a dash carries you at its own speed for a moment; nothing steers or slows it
+    if (p.dash > 0) p.dash = Math.max(0, p.dash - dt);
+    else {
+      const k = Math.min(1, ACC * F.acc / spd * dt) * ctrl * air;
+      p.vx += (mx * spd - p.vx) * k; p.vy += (my * spd - p.vy) * k;
+      if (p.stun > 0) { const f = Math.exp(-(F.fric < 5 ? 1.5 : 6) * dt); p.vx *= f; p.vy *= f; }
+      else if (!m && p.z === 0) { const f = Math.exp(-F.fric * dt); p.vx *= f; p.vy *= f; }
+    }
     // walls: move one axis at a time and stop at whatever is taller than you; a body already inside one can always leave
     const inside = w && blocked(w, p.x, p.y, p.z);
     const nx = p.x + p.vx * dt; if (!w || inside || !blocked(w, nx, p.y, p.z)) p.x = nx; else if (p.z === 0) p.vx *= -0.15;
@@ -169,7 +183,7 @@ const HX = (() => {
     p.x = Math.max(0, Math.min(W, p.x)); p.y = Math.max(0, Math.min(W, p.y));
   }
   function hit(w, p, by, dx, dy, imp, stun) {
-    if (p.safe && w.t < p.safe) return;
+    if ((p.safe && w.t < p.safe) || p.anchor > 0) return;
     imp *= p.z > 0 ? 1 : MATF[matAt(w, p.x, p.y)].knock;
     const d = Math.hypot(dx, dy) || 1; p.vx += dx / d * imp; p.vy += dy / d * imp; p.stun = Math.max(p.stun, stun); p.lastHit = { by: by.id, t: w.t };
   }
@@ -181,11 +195,10 @@ const HX = (() => {
     if (w.phase === "warmup") {
       if (humans && w.phaseT > WARMUP) startRound(w);
     } else if (w.phase === "play") {
-      const z = w.zone, k = Math.max(0, Math.min(1, (w.phaseT - ZONE_START) / (ZONE_END - ZONE_START)));
-      z.r = z.r0 + (MIN_ZONE - z.r0) * k;
+      moveRoom(w);
       const alive = ps.filter(p => p.alive);
       // the round ends when nobody is left on the field, or the field has fully collapsed
-      if ((!alive.length && w.phaseT > 2) || w.phaseT > ZONE_END + 12) {
+      if ((!alive.length && w.phaseT > 2) || w.phaseT > ROOM_END + 12) {
         for (const p of alive) eliminate(w, p);
         w.phase = "end"; w.phaseT = 0; w.winner = w.firstOut || null; w.feed.push({ k: "win", a: w.winner });
       }
@@ -193,14 +206,17 @@ const HX = (() => {
     for (const p of ps) {
       if (p.bot) p.inp = botInput(w, p);
       if (!p.alive) continue;
-      p.stun = Math.max(0, p.stun - dt); p.shoveCd = Math.max(0, p.shoveCd - dt); p.boltCd = Math.max(0, p.boltCd - dt);
+      p.stun = Math.max(0, p.stun - dt); p.shoveCd = Math.max(0, p.shoveCd - dt); p.abCd = Math.max(0, p.abCd - dt); p.flare = Math.max(0, p.flare - dt); p.cloak = Math.max(0, p.cloak - dt);
       p.aim = p.inp.aim;
       if (p.falling) { p.falling += dt; p.vx *= 0.9; p.vy *= 0.9; p.x += p.vx * dt; p.y += p.vy * dt; if (p.falling > FALL_T) eliminate(w, p); continue; }
       if (p.inp.j !== p.seen.j) { p.seen.j = p.inp.j; if (p.z === 0) p.vz = JUMP_V; }
       if (p.inp.s !== p.seen.s) { p.seen.s = p.inp.s; if (p.shoveCd <= 0) shove(w, p, ps); }
+      if (p.inp.b !== p.seen.b) { p.seen.b = p.inp.b; if (w.phase !== "end") useAbility(w, p, ps); }
       movePlayer(w, p, dt);
       if (w.phase === "play" && p.z === 0 && !p.falling) touchObjectives(w, p);
       if (!p.alive) continue;
+      // caught by a moving wall: squished
+      if (w.room && w.phase === "play" && !inRoom(w, p.x, p.y, P_R * 0.4)) { eliminate(w, p, "squish"); continue; }
       if (p.z === 0 && !solidAt(w, p.x, p.y) && w.phase !== "warmup") p.falling = 1e-6;
       if (p.z === 0 && !solidAt(w, p.x, p.y) && w.phase === "warmup") spawnAt(w, p, p.id % 12, 12);
     }
@@ -216,19 +232,18 @@ const HX = (() => {
       for (const p of ps) { if (!p.alive || p.falling || p.id === b.by || p.z > 30) continue; if (Math.hypot(p.x - b.x, p.y - b.y) < BOLT_R) { hit(w, p, { id: b.by }, b.vx, b.vy, BOLT_IMP, 0.35); b.life = 0; break; } }
     }
     w.bolts = w.bolts.filter(b => b.life > 0);
-    // the field stays live: painters lay new walkways, old ones expire, the zone eats the rest
+    // the field stays live: painters lay new walkways, old ones expire, the room's walls crush the rest
     if (w.phase === "play") for (const p of w.painters) stepPainter(w, p, PAINTER_V * dt);
     const per = Math.ceil(G * G / 30);
     for (let n = 0; n < per; n++) {
       const k = w.scan; w.scan = (w.scan + 1) % (G * G);
       if (ST(w.cells[k]) !== 1 || w.phase === "warmup") continue;
-      const out = w.zone && Math.hypot((k % G + 0.5) * CS - w.zone.x, (Math.floor(k / G) + 0.5) * CS - w.zone.y) > w.zone.r;
-      if (out || w.t > w.expire[k]) { w.cells[k] = (w.cells[k] & ~3) | 2; w.diffs.push(k, w.cells[k]); w.crumbles.push([k, w.t + WARN]); }
+      if (w.t > w.expire[k]) { w.cells[k] = (w.cells[k] & ~3) | 2; w.diffs.push(k, w.cells[k]); w.crumbles.push([k, w.t + WARN]); }
     }
     while (w.crumbles.length && w.crumbles[0][1] <= w.t) { const [k] = w.crumbles.shift(); if (ST(w.cells[k]) === 2) { w.cells[k] = 0; w.walls[k] = 0; w.diffs.push(k, 0); } }
     return null;
   }
-  // doors and diodes are placed on open, wall-free ground and their floor never expires (the zone can still take it)
+  // doors and diodes are placed on open, wall-free ground and their floor never expires (the walls can still crush it)
   function placeObjectives(w) {
     const r = w.rnd, clear = (x, y, rad) => { for (let j = -rad; j <= rad; j += CS) for (let i = -rad; i <= rad; i += CS) { const k = cellAt(x + i, y + j); if (k < 0 || ST(w.cells[k]) === 0 || w.walls[k]) return false; } return true; };
     const protect = (x, y) => { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const k = cellAt(x + i * CS, y + j * CS); if (k >= 0) w.expire[k] = 1e9; } };
@@ -255,7 +270,7 @@ const HX = (() => {
         w.feed.push({ k: "esc", a: p.id, n: p.escaped }); return;
       }
       // a false door is one-way: it drops you somewhere far off, and only you are told
-      for (let t = 0; t < 300; t++) { const a = w.rnd() * Math.PI * 2, rr = w.rnd() * TABLE_R, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr; if (Math.hypot(x - d.x, y - d.y) > 380 && solidAt(w, x, y) && !blocked(w, x, y, 0) && (!w.zone || Math.hypot(x - w.zone.x, y - w.zone.y) < w.zone.r - 40)) { p.x = x; p.y = y; break; } }
+      for (let t = 0; t < 300; t++) { const a = w.rnd() * Math.PI * 2, rr = w.rnd() * TABLE_R, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr; if (Math.hypot(x - d.x, y - d.y) > 380 && solidAt(w, x, y) && !blocked(w, x, y, 0) && inRoom(w, x, y, 60)) { p.x = x; p.y = y; break; } }
       p.vx = 0; p.vy = 0; p.safe = w.t + 1; w.feed.push({ k: "false", to: p.id });
       if (p.botS) p.botS.fake.add(d.id);
       return;
@@ -278,24 +293,74 @@ const HX = (() => {
       hit(w, q, p, dx + ax * d * 0.6, dy + ay * d * 0.6, SHOVE_IMP, 0.4);
     }
   }
-  function eliminate(w, p) {
+  function eliminate(w, p, how) {
     p.alive = false; p.falling = 0;
+    if (how === "squish") { w.feed.push({ k: "squish", a: p.id }); return; }
     const by = p.lastHit && w.t - p.lastHit.t < 5 ? w.players.get(p.lastHit.by) : null;
     if (by && by !== p) by.kills++;
     w.feed.push({ k: "out", a: p.id, by: by && by !== p ? by.id : null });
   }
+  // ----- the room: a rectangle whose walls close in. The front is the crusher at the end of the belt, then the side pistons,
+  // then the back. Everything outside is crushed; it ends as a small room near the exit.
+  function makeRoom(w, ex) {
+    const r = w.rnd, lo = C0 - TABLE_R - 30, hi = C0 + TABLE_R + 30, cx = (ex ? ex.x : C0) + (r() - 0.5) * 90, cy = (ex ? ex.y : C0) + (r() - 0.5) * 90;
+    const front = Math.floor(r() * 4);
+    w.room = { x0: lo, y0: lo, x1: hi, y1: hi, front, start: [lo, lo, hi, hi], end: [cx - ROOM_MIN, cy - ROOM_MIN, cx + ROOM_MIN, cy + ROOM_MIN] };
+    w.rb = [0, 0, G - 1, G - 1];
+  }
+  function moveRoom(w) {
+    const R = w.room; if (!R) return;
+    const k = (t0, t1) => Math.max(0, Math.min(1, (w.phaseT - t0) / (t1 - t0)));
+    // edges: 0 left (x0), 1 right (x1), 2 top (y0), 3 bottom (y1); the front moves first, its opposite last
+    const opp = [1, 0, 3, 2][R.front];
+    const sched = e => e === R.front ? k(ROOM_START, ROOM_END) : e === opp ? k(ROOM_START + 65, ROOM_END) : k(ROOM_START + 20, ROOM_END);
+    const v = [0, 1, 2, 3].map(e => { const i = [0, 2, 1, 3][e]; return R.start[i] + (R.end[i] - R.start[i]) * sched(e); });
+    R.x0 = v[0]; R.x1 = v[1]; R.y0 = v[2]; R.y1 = v[3];
+    // crush the cells the walls have just passed
+    const nb = [Math.ceil(R.x0 / CS - 0.5), Math.ceil(R.y0 / CS - 0.5), Math.floor(R.x1 / CS - 0.5), Math.floor(R.y1 / CS - 0.5)].map(v => Math.max(0, Math.min(G - 1, v)));
+    const ob = w.rb, crush = (cx, cy) => { const q = cy * G + cx; if (w.cells[q]) { w.cells[q] = 0; w.walls[q] = 0; w.diffs.push(q, 0); } };
+    for (let cx = ob[0]; cx < nb[0]; cx++) for (let cy = ob[1]; cy <= ob[3]; cy++) crush(cx, cy);
+    for (let cx = ob[2]; cx > nb[2]; cx--) for (let cy = ob[1]; cy <= ob[3]; cy++) crush(cx, cy);
+    for (let cy = ob[1]; cy < nb[1]; cy++) for (let cx = ob[0]; cx <= ob[2]; cx++) crush(cx, cy);
+    for (let cy = ob[3]; cy > nb[3]; cy--) for (let cx = ob[0]; cx <= ob[2]; cx++) crush(cx, cy);
+    w.rb = nb;
+  }
+  // ----- abilities
+  function useAbility(w, p, ps) {
+    if (p.abCd > 0 || p.falling || !p.alive) return;
+    const C = CHARS[p.ch]; p.abCd = C.cd; p.abFx = w.t;
+    const ax = Math.cos(p.aim), ay = Math.sin(p.aim), m = Math.hypot(p.inp.mx, p.inp.my), dx = m > 0.2 ? p.inp.mx / m : ax, dy = m > 0.2 ? p.inp.my / m : ay;
+    if (C.key === "ember") p.flare = 5;
+    else if (C.key === "tide") {
+      // a wide wave: everyone in a broad cone ahead is pushed
+      for (const q of ps) { if (q === p || !q.alive || q.falling || Math.abs(q.z - p.z) > 30) continue; const qx = q.x - p.x, qy = q.y - p.y, d = Math.hypot(qx, qy); if (d === 0 || d > 95 + P_R || (qx * ax + qy * ay) / d < -0.1) continue; hit(w, q, p, qx + ax * d, qy + ay * d, SHOVE_IMP * 1.25, 0.45); }
+    }
+    else if (C.key === "gale") { p.vx = dx * 560; p.vy = dy * 560; p.dash = 0.22; }
+    else if (C.key === "stone") p.anchor = 3;
+    else if (C.key === "volt") {
+      let ok = false;
+      for (const dist of [105, 85, 65]) { const x = p.x + dx * dist, y = p.y + dy * dist; if (solidAt(w, x, y) && !blocked(w, x, y, 0) && inRoom(w, x, y, P_R)) { p.x = x; p.y = y; p.z = 0; p.vz = 0; ok = true; break; } }
+      if (!ok) p.abCd = 1;
+    }
+    else if (C.key === "frost") {
+      // an ice bridge across whatever is ahead, three cells wide, for eight seconds
+      for (let i = 1; i <= 10; i++) for (let l = -1; l <= 1; l++) {
+        const x = p.x + dx * i * CS - dy * l * CS * 0.9, y = p.y + dy * i * CS + dx * l * CS * 0.9, k = cellAt(x, y);
+        if (k < 0 || !inRoom(w, x, y, 0) || ST(w.cells[k]) !== 0) continue;
+        w.cells[k] = 1 | (15 << 2); w.walls[k] = 0; w.expire[k] = w.t + 8; w.diffs.push(k, w.cells[k]);
+      }
+    }
+    else if (C.key === "shade") p.cloak = 4;
+  }
   function startRound(w) {
     const ps = [...w.players.values()];
     w.phase = "play"; w.phaseT = 0; w.round++; w.winner = null;
-    // the zone closes on a solid cell near the middle
-    let zx = C0, zy = C0; for (let t = 0; t < 60; t++) { const a = w.rnd() * Math.PI * 2, r = w.rnd() * 260, x = C0 + Math.cos(a) * r, y = C0 + Math.sin(a) * r; if (solidAt(w, x, y)) { zx = x; zy = y; break; } }
-    // the field collapses toward the exit: early on that tells nobody anything, late in the round it gives the area away
+
+    // the room closes toward the exit: early on that tells nobody anything, late in the round it gives the area away
     placeObjectives(w);
-    const ex = w.doors.find(d => d.real);
-    if (ex) { for (let t = 0; t < 60; t++) { const a = w.rnd() * Math.PI * 2, r = w.rnd() * 55; if (solidAt(w, ex.x + Math.cos(a) * r, ex.y + Math.sin(a) * r)) { zx = ex.x + Math.cos(a) * r; zy = ex.y + Math.sin(a) * r; break; } } }
-    w.zone = { x: zx, y: zy, r0: TABLE_R + 260, r: TABLE_R + 260 };
+    makeRoom(w, w.doors.find(d => d.real));
     w.escapes = 0; w.firstOut = null;
-    ps.forEach((p, k) => { p.alive = true; p.spect = false; p.falling = 0; p.stun = 0; p.z = 0; p.vz = 0; p.vx = 0; p.vy = 0; p.kills = 0; p.lastHit = null; p.safe = w.t + 3; p.escaped = 0; p.used = new Set(); p.hint = null; p.diodeFx = -9; if (p.botS) p.botS.fake = new Set(); spawnAt(w, p, k, ps.length); });
+    ps.forEach((p, k) => { p.alive = true; p.spect = false; p.falling = 0; p.stun = 0; p.z = 0; p.vz = 0; p.vx = 0; p.vy = 0; p.kills = 0; p.lastHit = null; p.safe = w.t + 3; p.escaped = 0; p.used = new Set(); p.hint = null; p.diodeFx = -9; p.abCd = 3; p.flare = p.anchor = p.cloak = p.dash = 0; if (p.botS) p.botS.fake = new Set(); spawnAt(w, p, k, ps.length); });
     w.feed.push({ k: "start" });
   }
   function fillBots(w, nextId) {
@@ -308,18 +373,19 @@ const HX = (() => {
     return ids;
   }
   const BOT_NAMES = ["vector", "refusal", "echo", "layer", "knot", "spiral", "lattice", "ray", "arc", "pocket", "bundle", "cave", "void", "chord", "weave", "braid"];
-  // ----- bots: chase the nearest rival on solid ground, jump gaps they can clear, shove when close, keep inside the zone
+  // ----- bots: chase the nearest rival on solid ground, jump gaps they can clear, shove when close, keep clear of the walls
   function botInput(w, p) {
     const s = p.botS || (p.botS = { t: 0, dir: w.rnd() * Math.PI * 2, j: 0, sh: 0, b: 0, think: 0, aggr: 0.25 + w.rnd() * 0.75, goal: null, goalT: 0, fake: new Set() });
     const inp = { mx: 0, my: 0, aim: p.aim, j: p.inp.j, s: p.inp.s, b: p.inp.b };
     if (!p.alive || p.falling) return inp;
     s.think -= 1 / 20;
     let tgt = null, best = 1e9;
-    for (const q of w.players.values()) { if (q === p || !q.alive || q.falling) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < best) { best = d; tgt = q; } }
+    for (const q of w.players.values()) { if (q === p || !q.alive || q.falling || q.cloak > 0) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < best) { best = d; tgt = q; } }
     // temperament: hunters chase from further away; the rest roam between solid points and fight what comes close
     if (!s.goal || w.t > s.goalT || Math.hypot(s.goal[0] - p.x, s.goal[1] - p.y) < 30) {
-      const zx = w.zone ? w.zone.x : C0, zy = w.zone ? w.zone.y : C0, zr = w.zone ? Math.min(w.zone.r * 0.7, TABLE_R) : TABLE_R * 0.8;
-      for (let k = 0; k < 30; k++) { const an = w.rnd() * Math.PI * 2, rr = Math.sqrt(w.rnd()) * zr, x = zx + Math.cos(an) * rr, y = zy + Math.sin(an) * rr; if (solidAt(w, x, y)) { s.goal = [x, y]; break; } }
+      // late in the round the room itself says where the exit must be: roam its middle
+      const R = w.room, late = R && w.phaseT > 70, mx0 = late ? (R.x0 + R.x1) / 2 : C0, my0 = late ? (R.y0 + R.y1) / 2 : C0, span = late ? Math.max(60, Math.min(R.x1 - R.x0, R.y1 - R.y0) * 0.4) : TABLE_R * 0.85;
+      for (let k = 0; k < 40; k++) { const an = w.rnd() * Math.PI * 2, rr = Math.sqrt(w.rnd()) * span, x = mx0 + Math.cos(an) * rr, y = my0 + Math.sin(an) * rr; if (solidAt(w, x, y) && inRoom(w, x, y, 50)) { s.goal = [x, y]; break; } }
       s.goalT = w.t + 5 + w.rnd() * 5;
     }
     // what a bot can see, like a player: a door in sight is worth trying, a fresh signal points the way, a diode is worth stepping on
@@ -332,7 +398,8 @@ const HX = (() => {
     }
     const chase = tgt && best < 50 + 110 * s.aggr;
     let gx = chase ? tgt.x : s.goal ? s.goal[0] : C0, gy = chase ? tgt.y : s.goal ? s.goal[1] : C0;
-    if (w.zone && Math.hypot(p.x - w.zone.x, p.y - w.zone.y) > w.zone.r * 0.8) { gx = w.zone.x; gy = w.zone.y; }
+    // keep clear of the walls
+    if (w.room && !inRoom(w, p.x, p.y, 70)) { gx = (w.room.x0 + w.room.x1) / 2; gy = (w.room.y0 + w.room.y1) / 2; }
     let a = Math.atan2(gy - p.y, gx - p.x);
     if (w.phase === "warmup") a = s.dir + Math.sin(w.t * 0.7 + p.id) * 1.2;
     // footing: a corridor as wide as the body must be solid; take the safe heading closest to where we want to go
@@ -366,6 +433,15 @@ const HX = (() => {
     if (p.z > 0) { pick = vd; sp = 1; }
     a = pick;
     inp.mx = Math.cos(a) * sp; inp.my = Math.sin(a) * sp;
+    // abilities, when they fit the moment
+    if (p.abCd <= 0 && w.phase === "play") {
+      const k = CHARS[p.ch].key, r = w.rnd();
+      if ((k === "tide" || k === "stone") && tgt && best < 75 && r < 0.2) inp.b = p.inp.b + 1;
+      else if (k === "ember" && r < 0.01) inp.b = p.inp.b + 1;
+      else if (k === "shade" && tgt && best < 150 && r < 0.03) inp.b = p.inp.b + 1;
+      else if ((k === "gale" || k === "volt") && sp >= 0.7 && safe(a, 120) && r < 0.02) inp.b = p.inp.b + 1;
+      else if (k === "frost" && sp === 0 && r < 0.2) inp.b = p.inp.b + 1;
+    }
     if (tgt) {
       inp.aim = Math.atan2(tgt.y - p.y, tgt.x - p.x);
       if (best < SHOVE_REACH && p.shoveCd <= 0 && w.t > (p.safe || 0) && w.rnd() < 0.05 * s.aggr) inp.s = p.inp.s + 1;
@@ -373,25 +449,26 @@ const HX = (() => {
     return inp;
   }
   // ----- what goes over the wire
-  // what everyone gets this tick: the map changes, public events, the phase and the zone
+  // what everyone gets this tick: the map changes, public events, the phase and the room
   function common(w) {
     const pub = [], priv = []; for (const e of w.feed) (e.to != null ? priv : pub).push(e);
     let left = 0; for (const p of w.players.values()) if (p.alive) left++;
-    const c = { tm: Math.round(w.t * 1000) / 1000, ph: w.phase, pt: Math.round(w.phaseT * 10) / 10, z: w.zone ? [Math.round(w.zone.x), Math.round(w.zone.y), Math.round(w.zone.r)] : null, d: w.diffs, pub, priv, win: w.winner, left, esc: w.escapes || 0 };
+    const c = { tm: Math.round(w.t * 1000) / 1000, ph: w.phase, pt: Math.round(w.phaseT * 10) / 10, z: null, rm: w.room ? [Math.round(w.room.x0), Math.round(w.room.y0), Math.round(w.room.x1), Math.round(w.room.y1), w.room.front] : null, d: w.diffs, pub, priv, win: w.winner, left, esc: w.escapes || 0 };
     w.diffs = []; w.feed = [];
     return c;
   }
   // what one player may know: players, doors and diodes within sight (everything once they're off the field), their own signal
   function view(w, vid, c) {
-    const me = w.players.get(vid), all = !me || !me.alive || w.phase !== "play", ox = me ? me.x : C0, oy = me ? me.y : C0;
-    const sees = (x, y) => all || Math.hypot(x - ox, y - oy) < VIS;
+    const me = w.players.get(vid), all = !me || !me.alive || w.phase !== "play", ox = me ? me.x : C0, oy = me ? me.y : C0, R = me && me.flare > 0 ? VIS * 1.8 : VIS;
+    const sees = (x, y) => all || Math.hypot(x - ox, y - oy) < R;
     const ps = [];
-    for (const p of w.players.values()) if (p.id === vid || (p.alive && sees(p.x, p.y))) ps.push([p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z), Math.round(p.aim * 100) / 100, (p.alive ? 1 : 0) | (p.falling ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (w.t - p.shoveFx < 0.18 ? 8 : 0) | (w.t - p.diodeFx < 0.8 ? 16 : 0), p.kills, Math.round(p.vx), Math.round(p.vy), p.escaped || 0]);
+    // cloaked players are left out of everyone else's view
+    for (const p of w.players.values()) if (p.id === vid || (p.alive && sees(p.x, p.y) && (!(p.cloak > 0) || all))) ps.push([p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z), Math.round(p.aim * 100) / 100, (p.alive ? 1 : 0) | (p.falling ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (w.t - p.shoveFx < 0.18 ? 8 : 0) | (w.t - p.diodeFx < 0.8 ? 16 : 0) | (p.anchor > 0 ? 32 : 0) | (p.dash > 0 ? 64 : 0) | (p.cloak > 0 ? 128 : 0) | (p.flare > 0 ? 256 : 0) | (w.t - p.abFx < 0.35 ? 512 : 0), p.kills, Math.round(p.vx), Math.round(p.vy), p.escaped || 0]);
     const doors = (w.doors || []).filter(d => !gone(w, d) && sees(d.x, d.y)).map(d => [d.id, Math.round(d.x), Math.round(d.y)]);
     const diodes = (w.diodes || []).filter(d => !gone(w, d) && sees(d.x, d.y)).map(d => [d.id, Math.round(d.x), Math.round(d.y), me && me.used && me.used.has(d.id) ? 1 : 0]);
     const hint = me && me.hint && w.t - me.hint.t < HINT_T ? [Math.round(me.hint.a * 100) / 100, Math.round((w.t - me.hint.t) * 10) / 10] : null;
     const ex = w.phase === "end" && w.doors ? w.doors.find(d => d.real) : null;
-    return { t: "s", tm: c.tm, ph: c.ph, pt: c.pt, z: c.z, ps, b: [], d: c.d, f: c.pub.concat(c.priv.filter(e => e.to === vid)), win: c.win, left: c.left, esc: c.esc, doors, diodes, hint, reveal: ex ? [Math.round(ex.x), Math.round(ex.y)] : null, vis: VIS };
+    return { t: "s", tm: c.tm, ph: c.ph, pt: c.pt, z: c.z, rm: c.rm, ab: me ? Math.round(me.abCd * 10) / 10 : 0, ps, b: [], d: c.d, f: c.pub.concat(c.priv.filter(e => e.to === vid)), win: c.win, left: c.left, esc: c.esc, doors, diodes, hint, reveal: ex ? [Math.round(ex.x), Math.round(ex.y)] : null, vis: R };
   }
   function snapshot(w) {
     const ps = [];
@@ -400,11 +477,11 @@ const HX = (() => {
     w.diffs = []; w.feed = [];
     return out;
   }
-  function roster(w) { return { t: "r", list: [...w.players.values()].map(p => [p.id, p.name, p.hue, p.bot ? 1 : 0]) }; }
+  function roster(w) { return { t: "r", list: [...w.players.values()].map(p => [p.id, p.name, p.hue, p.bot ? 1 : 0, p.ch]) }; }
   function mapMsg(w) {
     let s = ""; const c = w.cells; for (let i = 0; i < c.length; i += 8192) s += String.fromCharCode.apply(null, c.subarray(i, i + 8192));
     const wl = []; for (let k = 0; k < G * G; k++) if (w.walls[k]) wl.push(k, w.walls[k]);
     return { t: "m", seed: w.seed, round: w.round, cells: btoa(s), wl, mats: Array.from(w.mats) };
   }
-  return { VIS, common, view, MATS, MATF, WALL_H, matAt, wallAt, padAt, blocked, W, CS, G, C0, P_R, MAX_PLAYERS, ST, COL, rng, newWorld, addPlayer, step, fillBots, botInput, snapshot, roster, mapMsg, movePlayer, solidAt, cellAt, spawnAt, JUMP_V, SHOVE_REACH, SHOVE_CD, BOLT_CD, TABLE_R };
+  return { CHARS, ROOM_END, inRoom, useAbility, VIS, common, view, MATS, MATF, WALL_H, matAt, wallAt, padAt, blocked, W, CS, G, C0, P_R, MAX_PLAYERS, ST, COL, rng, newWorld, addPlayer, step, fillBots, botInput, snapshot, roster, mapMsg, movePlayer, solidAt, cellAt, spawnAt, JUMP_V, SHOVE_REACH, SHOVE_CD, BOLT_CD, TABLE_R };
 })();

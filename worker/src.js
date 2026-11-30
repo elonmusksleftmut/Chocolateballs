@@ -80,12 +80,12 @@ export class Arena {
   async fetch(req) {
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket.", { status: 426 });
     if (this.clients.size >= MAX_HUMANS) return new Response("full", { status: 409 });
-    const name = cleanName(new URL(req.url).searchParams.get("name"));
+    const qs = new URL(req.url).searchParams, name = cleanName(qs.get("name")), ch = Math.max(0, Math.min(HX.CHARS.length - 1, parseInt(qs.get("c") || "0", 10) || 0));
     const pair = new WebSocketPair(), [client, server] = Object.values(pair);
     server.accept();
     const id = this.nextId++, c = { id, ws: server, seen: Date.now(), msgs: 0, win: Date.now() };
     this.clients.set(id, c);
-    HX.addPlayer(this.w, id, name, false);
+    HX.addPlayer(this.w, id, name, false, ch);
     HX.fillBots(this.w, () => this.nextId++);
     server.addEventListener("message", e => this.onMessage(c, e.data));
     const bye = () => this.leave(c);
@@ -122,7 +122,7 @@ export class Arena {
     if (HX.step(this.w, 0.05) === "next") {
       // a fresh field for the next round; everyone carries over
       const old = this.w; this.w = HX.newWorld((Math.random() * 4294967296) >>> 0);
-      for (const p of old.players.values()) { const q = HX.addPlayer(this.w, p.id, p.name, p.bot); q.hue = p.hue; }
+      for (const p of old.players.values()) { const q = HX.addPlayer(this.w, p.id, p.name, p.bot, p.ch); q.hue = p.hue; }
       HX.fillBots(this.w, () => this.nextId++);
       this.broadcast(HX.mapMsg(this.w)); this.broadcast(HX.roster(this.w));
     }

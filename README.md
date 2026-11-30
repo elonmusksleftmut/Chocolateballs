@@ -79,8 +79,21 @@ A top-down isometric escape game on a live Hexfield field, with real multiplayer
 - **The goal: get out.** Each round has 4 doors that look the same. One is the real exit; go through it and you're out, placed in the order people escaped. The other three are one-way false doors that drop you somewhere far across the field, and only you are told. No shooting: you can jump, and you can shove (click) whoever is in front of you, so there's still a fight over a door.
 - **Hidden information:** you see 290 units around you, and the server only sends you the players, doors and diodes inside that, so it can't be read off the network. Doors and diodes you've seen stay on your map and minimap.
 - **Diodes** are glyph tiles on the floor that pass a signal one way. Step on one and you, and only you, get a pulse pointing toward the real exit for 7 seconds. Anyone nearby sees you light up, but not what you learned. Each diode works once per player.
-- **Time:** the field collapses toward a point near the exit, so the zone tells nobody anything early on and gives the area away late. A door the zone swallows is gone. Escapes are announced to everyone, but not where. The round ends when the field is empty, or when it has fully collapsed (182 s); the exit is then revealed. Falling in takes you out.
-- **Controls:** WASD or the arrows to move, Space to jump, click (or F) to shove. On phones: a thumb stick on the left and jump and shove buttons on the right.
+- **The room shrinks.** The field rides a conveyor belt into a crusher: from 25 s the crusher (red, toothed) advances from one side, the side pistons (hazard stripes) close in from 45 s, and the back wall from 90 s. By 170 s it's a small room around a point near the exit. Everything the walls pass is crushed, and anyone caught by a wall is squished. Warning lights blink on a moving wall; the minimap shows the room, with the crusher side in red. Early on the room says nothing about the exit; late in the round it gives the area away. A door the walls crush is gone. Between rounds the belt carries the old field out and the next one in.
+- **Controls:** WASD or the arrows to move, Space to jump, click (or F) to shove, E or right-click for your skill. On phones: a thumb stick on the left and skill, shove and jump buttons on the right.
+- **Characters:** pick one of seven pixel elements, each 16×16 with a two-frame idle and walk, mirrored to face where you aim. Each has one skill:
+
+  | element | skill | cooldown | what it does |
+  |---|---|---|---|
+  | Ember | Flare | 18 s | your sight reaches 1.8× as far for 5 s (the server sends you more) |
+  | Tide | Surge | 8 s | a wide wave that shoves everyone in a broad cone ahead |
+  | Gale | Dash | 5 s | a burst of speed for a moment; with a jump it clears big gaps |
+  | Stone | Anchor | 12 s | nothing can knock you back for 3 s, but you move slower |
+  | Volt | Blink | 9 s | teleport about 100 units ahead onto solid ground, over gaps and walls |
+  | Frost | Bridge | 14 s | an ice bridge three cells wide across the void ahead, for 8 s |
+  | Shade | Cloak | 16 s | invisible for 4 s: you're left out of everyone else's view, bots included |
+
+  Dash and Anchor are predicted in your browser, so they feel instant; the server checks everything.
 - **Rounds:** a 10 s warm-up, the round, then 7 s of results and a new field. You get 3 s of spawn protection, and nobody spawns in sight of a door or within 520 units of the exit. Bots fill every arena up to 8 players. They play by the same sight rules: they step on diodes, follow their own signals, try the doors they see, and remember which ones were false.
 - **Multiplayer:** each arena is a Cloudflare Durable Object that runs the match at 20 ticks a second and is the authority on movement, shoves, doors and eliminations. Each player gets their own view each tick (what's in their sight, plus their own signals). Browsers send inputs (at most 40 messages a second, and checked on arrival) and receive snapshots of about 400 bytes per tick, plus the map (34 KB) at the start of each round. Your own player is predicted locally with the same movement code and eased toward the server; everyone else is drawn 100 ms behind. Arenas take 16 people each, and the next arena opens when one is full.
 - **Floor:** each trail is one material for the round (the hub is always stone), and the floor plays differently on each:
@@ -89,10 +102,11 @@ A top-down isometric escape game on a live Hexfield field, with real multiplayer
   |---|---|---|
   | stone | normal | normal |
   | ice | slippery: you slide about 180 units after letting go | 1.15× |
+  | (Frost's bridges are always ice) | | |
   | moss | 0.72× speed, stops dead | 0.55× |
   | ember | 1.3× speed | 1.35× |
 
-  Textures are mapped continuously across the tiles on the ground plane. If you've saved looks in the sim on this site, they become the textures: water for ice, flame for ember, wood or fur for moss, marble or skin for stone (your browser only; other players see their own).
+  Textures are rendered by the sim itself: for each material, billiard particles on a torus follow the no-repeat heading rule and draw their trails (grey crosshatch for stone, white cracks for ice, curling growth for moss, glowing veins for ember). The torus wraps, so they tile without seams, and every round renders new ones from its seed. They're mapped continuously across the tiles on the ground plane. If you've saved looks in the sim on this site, they become the textures: water for ice, flame for ember, wood or fur for moss, marble or skin for stone (your browser only; other players see their own).
 - **Walls** grow out of the field's structure. **Pillars** (80 units) stand at its knots, the coarse cells where painter paths crossed most. **Railings** (18 units) run along stretches of walkways at least four cells wide, so narrow ones are never sealed. They stop shoves, and you can jump them. **Cover blocks** (42 units) and **jump pads** (which launch you 1.5× as high as a jump) sit in open ground. Walls stop players, crumble with the ground under them, and bots treat them as obstacles. Everything is in the shared simulation, so the server, your own prediction and offline play agree.
 - **Isometric:** the field is drawn in 2:1 isometric. Every walkway cell is a stone tile tinted by the trail that laid it and lit from the upper left. Exposed edges glow in the trail's colour, and open sides drop into the void as cliff faces that fade out. The map is drawn once, back to front. When a cell appears or crumbles, only the patch it touches is cleared, and every cell whose drawing reaches into that patch is redrawn in the same order. Players, shadows, jumps, shoves, doors, diodes and the zone are projected the same way, and falling players drop behind the field. Controls are turned 45° so W is up the screen, and the minimap is turned to match.
 - **Offline:** the same simulation runs in the page against bots, used automatically when the server can't be reached (and in previews).
