@@ -63,7 +63,7 @@ const $ = id => document.getElementById(id);
 const cv = $("c"), ctx = cv.getContext("2d"), mini = $("mini"), mctx = mini.getContext("2d");
 const { W, CS, G, P_R, ST, COL } = HX;
 const PAL = ["#f2f4ff", "#ff4d6d", "#ff9f1c", "#ffd23f", "#b7f04a", "#3ddc97", "#2ee6d6", "#3ab0ff", "#5b6cff", "#9b5cff", "#e14cff", "#ff5cb4", "#8ff7ff", "#ffe08a", "#a6ff8f", "#c9b6ff"];
-const S = { ws: null, mode: "", myId: 0, cells: new Uint8Array(G * G), roster: new Map(), snaps: [], last: null, me: null, phase: "warmup", pt: 0, zone: null, bolts: [], feed: [], ping: 0, win: null, spect: 0, local: null, dirty: true, crumble: new Set(), lastRecv: 0, round: 0 };
+const S = { ws: null, mode: "", myId: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Array(16).fill(0), wallList: [], roster: new Map(), snaps: [], last: null, me: null, phase: "warmup", pt: 0, zone: null, bolts: [], feed: [], ping: 0, win: null, spect: 0, local: null, dirty: true, crumble: new Set(), lastRecv: 0, round: 0 };
 let dpr = 1, vw = 0, vh = 0;
 function resize() { dpr = Math.min(2, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight; cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); }
 addEventListener("resize", resize); resize();
@@ -82,15 +82,56 @@ const solidK = k => k >= 0 && ST(S.cells[k]) !== 0;
 const hash = k => { let h = Math.imul(k ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const shade = (c, f) => `rgb(${Math.min(255, c[0] * f) | 0},${Math.min(255, c[1] * f) | 0},${Math.min(255, c[2] * f) | 0})`;
 function poly(pts, fill) { mapX.beginPath(); mapX.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) mapX.lineTo(pts[i], pts[i + 1]); mapX.closePath(); mapX.fillStyle = fill; mapX.fill(); }
+// ----- floor materials: a texture per material, mapped continuously across the tiles on the ground plane
+const MAT_BASE = [[92, 98, 116], [150, 208, 228], [64, 98, 56], [52, 26, 22]];
+const MAT_SIDE = [[70, 74, 90], [96, 150, 176], [74, 58, 40], [70, 28, 18]];
+function noiseTex(n, fn) { const c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d"), id = x.createImageData(n, n); for (let y = 0; y < n; y++) for (let i = 0; i < n; i++) { const [r, g, b] = fn(i / n, y / n); const o = (y * n + i) * 4; id.data[o] = r; id.data[o + 1] = g; id.data[o + 2] = b; id.data[o + 3] = 255; } x.putImageData(id, 0, 0); return c; }
+// tileable value noise and cell edges, so the textures repeat without seams
+const tn = (u, v, f, s) => { const h = (a, b) => { let q = Math.imul((a % f + f) % f * 73856093 ^ (b % f + f) % f * 19349663 ^ s * 83492791, 0x9e3779b1); q ^= q >>> 15; return ((q >>> 0) % 1000) / 1000; }; const x = u * f, y = v * f, xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, sm = t => t * t * (3 - 2 * t); const a = h(xi, yi), b = h(xi + 1, yi), c = h(xi, yi + 1), d = h(xi + 1, yi + 1); return a + (b - a) * sm(xf) + (c - a) * sm(yf) + (a - b - c + d) * sm(xf) * sm(yf); };
+const fbmT = (u, v, s) => tn(u, v, 4, s) * 0.5 + tn(u, v, 8, s + 1) * 0.3 + tn(u, v, 16, s + 2) * 0.2;
+const vorT = (u, v, f, s) => { let d1 = 9, d2 = 9; const x = u * f, y = v * f, xi = Math.floor(x), yi = Math.floor(y); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const cx = xi + i, cy = yi + j, w = (a) => ((a % f) + f) % f; let q = Math.imul(w(cx) * 92837111 ^ w(cy) * 689287499 ^ s, 0x85ebca6b); q ^= q >>> 13; const px = cx + ((q >>> 0) % 1000) / 1000, py = cy + ((q >>> 10) % 1000) / 1000, dd = Math.hypot(px - x, py - y); if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd; } return d2 - d1; };
+const TEX = [
+  noiseTex(128, (u, v) => { const n = fbmT(u, v, 3), c = vorT(u, v, 5, 7); const k = 0.82 + n * 0.3 - (c < 0.04 ? 0.25 : 0); return MAT_BASE[0].map(x => x * k); }),
+  noiseTex(128, (u, v) => { const n = fbmT(u, v, 11), st = Math.pow(Math.max(0, Math.sin((u + v * 0.6) * Math.PI * 6 + n * 3)), 18); return MAT_BASE[1].map((x, i) => Math.min(255, x * (0.85 + n * 0.25) + st * 70)); }),
+  noiseTex(128, (u, v) => { const n = fbmT(u, v, 21), sp = tn(u, v, 32, 23) > 0.78 ? 1 : 0, dk = tn(u, v, 16, 25) < 0.2 ? 1 : 0; return [MAT_BASE[2][0] * (0.8 + n * 0.4) + sp * 40 - dk * 18, MAT_BASE[2][1] * (0.8 + n * 0.4) + sp * 50 - dk * 22, MAT_BASE[2][2] * (0.8 + n * 0.3) + sp * 14 - dk * 10]; }),
+  noiseTex(128, (u, v) => { const c = vorT(u, v, 6, 31), n = fbmT(u, v, 33), g = Math.max(0, 1 - c / 0.07) * (0.6 + n * 0.6); return [MAT_BASE[3][0] + g * 220, MAT_BASE[3][1] + g * 100, MAT_BASE[3][2] + g * 20]; }),
+];
+let PAT = null;
+function patterns() { if (PAT) return PAT; PAT = TEX.map(t => { const p = mapX.createPattern(t, "repeat"); p.setTransform(new DOMMatrix().scale(64 / t.width)); return p; }); return PAT; }
+// your saved looks (from the sim on this site) become the floor: water ice, flame ember, wood or fur moss, marble or skin stone
+async function looksToFloor() {
+  try {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open("nullLight", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const lib = await new Promise(res => { const q = db.transaction("kv").objectStore("kv").get("looks"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+    if (!Array.isArray(lib) || !lib.length) return;
+    const want = { water: 1, flame: 3, wood: 2, fur: 2, marble: 0, skin: 0 }, best = [];
+    for (const sw of lib) { const m = want[sw.look]; if (m === undefined) continue; if (!best[m] || sw.score > best[m].score) best[m] = sw; }
+    await Promise.all(best.map((sw, m) => sw && new Promise(res => { const im = new Image(); im.onload = () => {
+      const t = document.createElement("canvas"); t.width = t.height = 256; const x = t.getContext("2d");
+      // mirrored 2×2 so it tiles, then tinted toward the material so it still reads as ice, moss, ember or stone
+      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.save(); x.translate(sx < 0 ? 256 : 0, sy < 0 ? 256 : 0); x.scale(sx, sy); x.drawImage(im, 0, 0, 128, 128); x.restore(); }
+      x.globalCompositeOperation = "color"; x.globalAlpha = 0.55; x.fillStyle = `rgb(${MAT_BASE[m].join(",")})`; x.fillRect(0, 0, 256, 256);
+      x.globalCompositeOperation = "multiply"; x.globalAlpha = 0.35; x.fillRect(0, 0, 256, 256);
+      TEX[m] = t; res(); }; im.onerror = res; im.src = sw.img; })));
+    PAT = null; rebuildMap();
+  } catch (e) {}
+}
+const ISO_GROUND = () => [MS / R2, MS / (2 * R2), -MS / R2, MS / (2 * R2), U0 * MS, V0 * MS];
 function drawIsoCell(k) {
   const v = S.cells[k]; if (ST(v) === 0) return;
-  const cx = k % G, cy = Math.floor(k / G), x = cx * CS, y = cy * CS, c = PALRGB[COL(v)], n = hash(k);
-  // a muted stone tinted by the trail that laid it, lit from the upper left
-  const base = [c[0] * 0.42 + 38, c[1] * 0.42 + 40, c[2] * 0.42 + 52], top = 0.92 + n * 0.16;
+  const cx = k % G, cy = Math.floor(k / G), x = cx * CS, y = cy * CS, c = PALRGB[COL(v)], n = hash(k), mat = S.mats[COL(v)] || 0;
+  // the cliff takes the material's colour with a hint of the trail's
+  const sd = MAT_SIDE[mat], base = [sd[0] * 0.8 + c[0] * 0.2, sd[1] * 0.8 + c[1] * 0.2, sd[2] * 0.8 + c[2] * 0.2];
   const front = cy + 1 < G ? solidK(k + G) : false, right = cx + 1 < G ? solidK(k + 1) : false;
   if (!front) { const g = mapX.createLinearGradient(0, my_(x, y + CS, 0), 0, my_(x, y + CS, -THICK)); g.addColorStop(0, shade(base, 0.62)); g.addColorStop(1, "rgba(5,6,10,0)"); poly([mx_(x, y + CS), my_(x, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, -THICK), mx_(x, y + CS), my_(x, y + CS, -THICK)], g); }
   if (!right) { const g = mapX.createLinearGradient(0, my_(x + CS, y, 0), 0, my_(x + CS, y, -THICK)); g.addColorStop(0, shade(base, 0.42)); g.addColorStop(1, "rgba(5,6,10,0)"); poly([mx_(x + CS, y), my_(x + CS, y, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, -THICK), mx_(x + CS, y), my_(x + CS, y, -THICK)], g); }
-  poly([mx_(x, y), my_(x, y, 0), mx_(x + CS, y), my_(x + CS, y, 0), mx_(x + CS, y + CS), my_(x + CS, y + CS, 0), mx_(x, y + CS), my_(x, y + CS, 0)], shade(base, top));
+  // the top: the material's texture on the ground plane, a touch of the trail's colour, a little per-tile variation
+  mapX.save(); mapX.setTransform(...ISO_GROUND());
+  mapX.fillStyle = patterns()[mat]; mapX.fillRect(x - 0.05, y - 0.05, CS + 0.1, CS + 0.1);
+  mapX.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.13)`; mapX.fillRect(x, y, CS, CS);
+  mapX.fillStyle = n > 0.5 ? `rgba(255,255,255,${(n - 0.5) * 0.1})` : `rgba(0,0,0,${(0.5 - n) * 0.16})`; mapX.fillRect(x, y, CS, CS);
+  if (S.walls[k] & 4) { mapX.strokeStyle = "rgba(160,255,240,.9)"; mapX.lineWidth = 1.4; mapX.beginPath(); mapX.arc(x + CS / 2, y + CS / 2, 3.2, 0, Math.PI * 2); mapX.stroke(); mapX.fillStyle = "rgba(120,255,230,.35)"; mapX.fill(); }
+  mapX.restore();
   // the trail's colour glows along exposed edges
   mapX.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},.85)`; mapX.lineWidth = 1.2 * MS; mapX.beginPath();
   if (!front) { mapX.moveTo(mx_(x, y + CS), my_(x, y + CS, 0)); mapX.lineTo(mx_(x + CS, y + CS), my_(x + CS, y + CS, 0)); }
@@ -122,7 +163,7 @@ function patchCell(k) {
   for (const q of list) drawIsoCell(q);
   mapX.restore();
 }
-function applyCell(k, v) { S.cells[k] = v; setMini(k); if (ST(v) === 2) S.crumble.add(k); else S.crumble.delete(k); (S.pending = S.pending || []).push(k); }
+function applyCell(k, v) { S.cells[k] = v; if (!v) S.walls[k] = 0; setMini(k); if (ST(v) === 2) S.crumble.add(k); else S.crumble.delete(k); (S.pending = S.pending || []).push(k); }
 function flushPatches() {
   const p = S.pending; if (!p || !p.length) return;
   if (p.length > 600) { S.pending = []; rebuildMap(); return; }
@@ -134,7 +175,13 @@ function refreshMini(now) { if (!S.dirty || now - miniAt < 400) return; S.dirty 
 // ----- messages: the same handler serves the server and offline play
 function onMsg(m) {
   if (m.t === "w") { S.myId = m.id; S.me = null; }
-  else if (m.t === "m") { const s = atob(m.cells); for (let i = 0; i < s.length; i++) S.cells[i] = s.charCodeAt(i); S.round = m.round; rebuildMap(); S.snaps = []; S.me = null; }
+  else if (m.t === "m") {
+    const s = atob(m.cells); for (let i = 0; i < s.length; i++) S.cells[i] = s.charCodeAt(i);
+    S.walls.fill(0); const wl = m.wl || []; for (let i = 0; i < wl.length; i += 2) S.walls[wl[i]] = wl[i + 1];
+    S.mats = m.mats || S.mats; S.W = { cells: S.cells, walls: S.walls, mats: S.mats };
+    S.wallList = []; for (let i = 0; i < wl.length; i += 2) if (wl[i + 1] & 3) S.wallList.push(wl[i]);
+    S.round = m.round; rebuildMap(); S.snaps = []; S.me = null;
+  }
   else if (m.t === "r") { S.roster = new Map(m.list.map(([id, name, hue, bot]) => [id, { name, hue, bot }])); }
   else if (m.t === "s") {
     S.lastRecv = performance.now();
@@ -179,6 +226,29 @@ cv.addEventListener("mousemove", e => { mouseX = e.clientX; mouseY = e.clientY; 
 cv.addEventListener("mousedown", e => { mouseX = e.clientX; mouseY = e.clientY; if (e.button === 2) bolt(); else shove(); });
 cv.addEventListener("contextmenu", e => e.preventDefault());
 function jump() { S.inp.j++; if (S.me && S.me.z === 0 && S.me.alive && !S.me.falling) S.me.vz = HX.JUMP_V; sendInput(true); }
+// ----- walls: drawn every frame as blocks, sorted by depth with the players so pillars hide whoever is behind them
+const WALL_TOP = [null, [150, 156, 176], [118, 124, 142], [96, 100, 120]];
+function wallBlock(k, c, t) {
+  const cls = S.walls[k] & 3, h = HX.WALL_H[cls]; if (!h || ST(S.cells[k]) === 0) return;
+  const cx = k % G, cy = Math.floor(k / G), x = cx * CS, y = cy * CS, col = PALRGB[COL(S.cells[k])], base = WALL_TOP[cls];
+  const P = (X, Y, Z) => [isoU(X, Y), isoV(X, Y, Z)];
+  const quad = (a, b, cc, d, fill) => { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...cc); ctx.lineTo(...d); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+  const hAt = q => q < 0 || ST(S.cells[q]) === 0 ? 0 : HX.WALL_H[S.walls[q] & 3];
+  const hf = cy + 1 < G ? hAt(k + G) : 0, hr = cx + 1 < G ? hAt(k + 1) : 0;
+  if (hf < h) quad(P(x, y + CS, hf), P(x + CS, y + CS, hf), P(x + CS, y + CS, h), P(x, y + CS, h), shade(base, 0.62));
+  if (hr < h) quad(P(x + CS, y, hr), P(x + CS, y + CS, hr), P(x + CS, y + CS, h), P(x + CS, y, h), shade(base, 0.45));
+  quad(P(x, y, h), P(x + CS, y, h), P(x + CS, y + CS, h), P(x, y + CS, h), shade(base, 1));
+  // the trail's colour runs round the top of each block
+  ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${cls === 3 ? 0.9 : 0.7})`; ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (hf < h) { ctx.moveTo(...P(x, y + CS, h)); ctx.lineTo(...P(x + CS, y + CS, h)); }
+  if (hr < h) { ctx.moveTo(...P(x + CS, y, h)); ctx.lineTo(...P(x + CS, y + CS, h)); }
+  if (hAt(cy > 0 ? k - G : -1) < h) { ctx.moveTo(...P(x, y, h)); ctx.lineTo(...P(x + CS, y, h)); }
+  if (hAt(cx > 0 ? k - 1 : -1) < h) { ctx.moveTo(...P(x, y, h)); ctx.lineTo(...P(x, y + CS, h)); }
+  ctx.stroke();
+  // pillars carry a glowing band at mid height
+  if (cls === 3 && hf < h) { ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.55 + 0.25 * Math.sin(t / 400 + k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...P(x, y + CS, h * 0.55)); ctx.lineTo(...P(x + CS, y + CS, h * 0.55)); ctx.stroke(); }
+}
 function shove() { S.inp.s++; sendInput(true); }
 function bolt() { S.inp.b++; sendInput(true); }
 // touch: a floating stick on the left half, buttons on the right; actions aim at the nearest rival
@@ -274,7 +344,7 @@ function frame(t) {
   const dt = Math.min(0.05, (t - (lastT || t)) / 1000); lastT = t;
   if (S.mode) {
     readInput(); sendInput(false);
-    if (S.me && S.me.alive && !S.me.falling) { S.me.inp = S.inp; HX.movePlayer(null, S.me, dt); S.me.stun = Math.max(0, (S.me.stun || 0) - dt); }
+    if (S.me && S.me.alive && !S.me.falling) { S.me.inp = S.inp; HX.movePlayer(S.W || null, S.me, dt); S.me.stun = Math.max(0, (S.me.stun || 0) - dt); }
   }
   flushPatches(); refreshMini(t);
   const view = S.view = interp(t);
@@ -333,9 +403,13 @@ function draw(t, view) {
     if (o.fl & 8) { ctx.strokeStyle = `hsla(${r.hue},100%,75%,.85)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(o.x, o.y, HX.SHOVE_REACH, o.aim - 0.9, o.aim + 0.9); ctx.stroke(); }
   }
   for (const [x, y] of S.bolts) { const g = ctx.createRadialGradient(x, y, 0, x, y, 16); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(140,220,255,.9)"); g.addColorStop(1, "rgba(80,160,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill(); }
-  // players, back to front
+  // walls and players together, back to front
   screen(c);
-  for (const o of order) if (!o.falling) ball(o, t, c);
+  const halfW = cv.width / 2 / c.s + 60, halfH = cv.height / 2 / c.s + 120, items = [];
+  for (const k of S.wallList) { if (!(S.walls[k] & 3) || ST(S.cells[k]) === 0) continue; const x = (k % G + 0.5) * CS, y = (Math.floor(k / G) + 0.5) * CS; if (Math.abs(isoU(x, y) - c.u) > halfW || Math.abs(isoV(x, y, 0) - c.v) > halfH) continue; items.push([x + y + CS * 0.5, k, null]); }
+  for (const o of order) if (!o.falling) items.push([o.x + o.y, -1, o]);
+  items.sort((a, b) => a[0] - b[0]);
+  for (const [, k, o] of items) if (o) ball(o, t, c); else wallBlock(k, c, t);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   // minimap, turned so up matches the screen
   mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, 300, 300);
@@ -367,6 +441,7 @@ $("play").addEventListener("click", async () => {
   else { $("msg").textContent = "Couldn't reach the arena, so you're playing offline against bots."; offline(name()); setTimeout(() => { $("start").hidden = true; }, 1200); }
 });
 $("solo").addEventListener("click", () => { offline(name()); $("start").hidden = true; });
+looksToFloor();
 window.__hx1 = { S, onMsg, mapC, rebuildMap, applyCell, G, mx_, my_, CS, flush: () => { while ((S.pending || []).length) flushPatches(); }, mapCheck: () => {
   const queued = (S.pending || []).length; while ((S.pending || []).length) flushPatches();
   // compare the patched map with a full redraw; returns how many pixels differ and where

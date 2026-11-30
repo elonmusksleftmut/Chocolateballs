@@ -12,6 +12,30 @@ const HX = (() => {
   function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const cellAt = (x, y) => { const cx = Math.floor(x / CS), cy = Math.floor(y / CS); return cx < 0 || cy < 0 || cx >= G || cy >= G ? -1 : cy * G + cx; };
   const solidAt = (w, x, y) => { const i = cellAt(x, y); return i >= 0 && ST(w.cells[i]) !== 0; };
+  // ----- floor and walls. Each trail is one floor material for the round; walls sit on solid cells.
+  // wall byte: bits 0-1 height class (0 none, 1 railing, 2 cover, 3 pillar), bit 2 jump pad
+  const MATS = ["stone", "ice", "moss", "ember"];
+  const MATF = [
+    { spd: 1, acc: 1, fric: 14, knock: 1 },
+    { spd: 1.06, acc: 0.2, fric: 1.1, knock: 1.15 },
+    { spd: 0.72, acc: 1, fric: 20, knock: 0.55 },
+    { spd: 1.3, acc: 1.15, fric: 12, knock: 1.35 },
+  ];
+  const WALL_H = [0, 18, 42, 80], PAD_V = 1.5;
+  const matAt = (w, x, y) => { const k = cellAt(x, y); return k < 0 || !w || !w.mats ? 0 : w.mats[COL(w.cells[k])] || 0; };
+  const wallAt = (w, k) => k < 0 || !w || !w.walls || ST(w.cells[k]) === 0 ? 0 : WALL_H[w.walls[k] & 3];
+  const padAt = (w, k) => k >= 0 && w && w.walls && ST(w.cells[k]) !== 0 && (w.walls[k] & 4) !== 0;
+  // does a body at (x, y), at height z, overlap a wall taller than it?
+  function blocked(w, x, y, z) {
+    const r = P_R * 0.8, x0 = Math.floor((x - r) / CS), x1 = Math.floor((x + r) / CS), y0 = Math.floor((y - r) / CS), y1 = Math.floor((y + r) / CS);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      if (cx < 0 || cy < 0 || cx >= G || cy >= G) continue;
+      const h = wallAt(w, cy * G + cx); if (!h || z >= h - 2) continue;
+      const nx = Math.max(cx * CS, Math.min(x, cx * CS + CS)), ny = Math.max(cy * CS, Math.min(y, cy * CS + CS));
+      if ((nx - x) ** 2 + (ny - y) ** 2 < r * r) return true;
+    }
+    return false;
+  }
 
   // ----- the map: billiard particles in a round table that never take the same heading twice in a cell paint walkways
   function paintDisk(w, x, y, rad, col, life) {
@@ -40,12 +64,13 @@ const HX = (() => {
         const m = w.heads[ci] || 0;
         if ((m >> b) & 1) { for (let k = 1; k <= 6; k++) { const nb = (b + k * p.spin + 12) % 12; if (!((m >> nb) & 1)) { a += k * p.spin * Math.PI / 6; b = nb; break; } } p.vx = Math.cos(a); p.vy = Math.sin(a); }
         w.heads[ci] = ((w.heads[ci] || 0) | (1 << b)) === 0xfff ? 0 : (w.heads[ci] || 0) | (1 << b);
+        if (w.cross) w.cross[ci]++;
       }
       paintDisk(w, p.x, p.y, p.w, p.col, p.life);
     }
   }
   function newWorld(seed) {
-    const w = { seed, rnd: rng(seed), t: 0, cells: new Uint8Array(G * G), expire: new Float32Array(G * G).fill(1e9), heads: new Uint16Array(40 * 40), diffs: [], players: new Map(), bolts: [], feed: [], phase: "warmup", phaseT: 0, zone: null, scan: 0, crumbles: [], round: 0, winner: null };
+    const w = { seed, rnd: rng(seed), t: 0, cells: new Uint8Array(G * G), walls: new Uint8Array(G * G), mats: new Uint8Array(16), cross: new Uint16Array(40 * 40), expire: new Float32Array(G * G).fill(1e9), heads: new Uint16Array(40 * 40), diffs: [], players: new Map(), bolts: [], feed: [], phase: "warmup", phaseT: 0, zone: null, scan: 0, crumbles: [], round: 0, winner: null };
     const r = w.rnd;
     // a hub in the middle, then a dozen painters run 1,400 steps each
     paintDisk(w, C0, C0, 55, 0, 200 + r() * 40);
@@ -56,13 +81,57 @@ const HX = (() => {
       stepPainter(w, p, 950 * 4);
     }
     w.diffs.length = 0;
+    buildFloorAndWalls(w);
+    w.cross = null;
     w.painters = Array.from({ length: LIVE_PAINTERS }, (_, i) => { const a = r() * Math.PI * 2; return { x: C0 + Math.cos(a) * 300, y: C0 + Math.sin(a) * 300, vx: Math.cos(a + 2), vy: Math.sin(a + 2), spin: i % 2 ? 1 : -1, cell: -1, col: 12 + (i % 4), w: 12, life: 60 }; });
     return w;
+  }
+  // floor: each trail gets a material (the hub stays stone); walls grow out of the field's own structure
+  function buildFloorAndWalls(w) {
+    const r = w.rnd, S1 = k => ST(w.cells[k]) !== 0, at = (cx, cy) => cx >= 0 && cy >= 0 && cx < G && cy < G ? cy * G + cx : -1;
+    const solidC = (cx, cy) => { const k = at(cx, cy); return k >= 0 && S1(k); };
+    for (let c = 1; c < 16; c++) { const v = r(); w.mats[c] = v < 0.45 ? 0 : v < 0.63 ? 1 : v < 0.81 ? 2 : 3; }
+    w.mats[0] = 0;
+    const open = (cx, cy, rad) => { for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) if (!solidC(cx + i, cy + j)) return false; return true; };
+    const free = (cx, cy, rad) => { for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) { const k = at(cx + i, cy + j); if (k >= 0 && w.walls[k]) return false; } return true; };
+    // pillars where many paths crossed: the field's knots
+    const knots = [];
+    for (let ci = 0; ci < 40 * 40; ci++) if (w.cross[ci] >= 3) knots.push([w.cross[ci] + r() * 0.5, ci]);
+    knots.sort((a, b) => b[0] - a[0]);
+    let pillars = 0;
+    for (const [, ci] of knots) {
+      if (pillars >= 18) break;
+      // the most solid 2×2 spot inside the knot's 4×4 cell area
+      let cx = -1, cy = -1;
+      for (let j = 0; j < 3 && cx < 0; j++) for (let i = 0; i < 3 && cx < 0; i++) { const X = (ci % 40) * 4 + i, Y = Math.floor(ci / 40) * 4 + j; if (open(X, Y, 1) && open(X + 1, Y + 1, 1)) { cx = X; cy = Y; } }
+      if (cx < 0) continue;
+      if (Math.hypot((cx + 1) * CS - C0, (cy + 1) * CS - C0) < 70) continue;
+      if (!free(cx, cy, 6)) continue;
+      for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) w.walls[at(cx + i, cy + j)] = 3;
+      pillars++;
+    }
+    // railings along stretches of wide walkways' edges; narrow ones stay open so nothing gets sealed off
+    const band = (cx, cy) => Math.sin(cx * 0.21 + w.seed % 7) + Math.sin(cy * 0.17 + w.seed % 5) + Math.sin((cx + cy) * 0.11);
+    for (let cy = 1; cy < G - 1; cy++) for (let cx = 1; cx < G - 1; cx++) {
+      const k = cy * G + cx; if (!S1(k) || w.walls[k]) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (solidC(cx + dx, cy + dy)) continue;
+        if (solidC(cx - dx, cy - dy) && solidC(cx - 2 * dx, cy - 2 * dy) && solidC(cx - 3 * dx, cy - 3 * dy) && solidC(cx - 4 * dx, cy - 4 * dy) && band(cx, cy) > 1.1) { w.walls[k] = 1; break; }
+      }
+    }
+    // cover blocks and jump pads out in the open
+    let covers = 0, pads = 0;
+    for (let t = 0; t < 4000 && (covers < 20 || pads < 12); t++) {
+      const cx = 3 + Math.floor(r() * (G - 6)), cy = 3 + Math.floor(r() * (G - 6));
+      if (!open(cx, cy, 2) || !free(cx, cy, 4)) continue;
+      if (covers < 20 && r() < 0.6) { const horiz = r() < 0.5; for (let q = -1; q <= 1; q++) w.walls[at(cx + (horiz ? q : 0), cy + (horiz ? 0 : q))] = 2; covers++; }
+      else if (pads < 12) { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) w.walls[at(cx + i, cy + j)] = 4; pads++; }
+    }
   }
   // ----- players
   function addPlayer(w, id, name, bot) {
     const p = { id, name, bot, hue: Math.floor(w.rnd() * 360), x: C0, y: C0, z: 0, vz: 0, vx: 0, vy: 0, aim: 0, alive: w.phase !== "play", falling: 0, stun: 0, shoveCd: 0, boltCd: 0, shoveFx: -9, kills: 0, lastHit: null, inp: { mx: 0, my: 0, aim: 0, j: 0, s: 0, b: 0 }, seen: { j: 0, s: 0, b: 0 }, spect: w.phase === "play" };
-    if (p.alive) spawnAt(w, p, w.players.size, 12);
+    if (p.alive) spawnAt(w, p, id % 12, 12);
     w.players.set(id, p); return p;
   }
   function spawnAt(w, p, k, n) {
@@ -70,24 +139,32 @@ const HX = (() => {
     n = n || 12;
     for (let tries = 0; tries < 600; tries++) {
       const a = (k / n) * Math.PI * 2 + (tries % 7 - 3) * 0.05, rr = 420 - Math.floor(tries / 7) * 6 + (k % 2) * 60, x = C0 + Math.cos(a) * rr, y = C0 + Math.sin(a) * rr;
-      if (solidAt(w, x, y) && solidAt(w, x + 8, y) && solidAt(w, x - 8, y) && solidAt(w, x, y + 8) && solidAt(w, x, y - 8)) { p.x = x; p.y = y; return; }
+      if (solidAt(w, x, y) && solidAt(w, x + 8, y) && solidAt(w, x - 8, y) && solidAt(w, x, y + 8) && solidAt(w, x, y - 8) && !blocked(w, x, y, 0) && !padAt(w, cellAt(x, y))) { p.x = x; p.y = y; return; }
     }
     p.x = C0; p.y = C0;
   }
   // one player's movement, shared by the server and the page's prediction
+  // w needs cells, walls and mats (the page passes its own copies)
   function movePlayer(w, p, dt) {
     const ctrl = p.stun > 0 ? STUN_CTRL : 1, m = Math.hypot(p.inp.mx, p.inp.my), mx = m > 1 ? p.inp.mx / m : p.inp.mx, my = m > 1 ? p.inp.my / m : p.inp.my;
-    const air = p.z > 0 ? 0.45 : 1;
-    p.vx += (mx * SPEED - p.vx) * Math.min(1, ACC / SPEED * dt) * ctrl * air;
-    p.vy += (my * SPEED - p.vy) * Math.min(1, ACC / SPEED * dt) * ctrl * air;
-    if (p.stun > 0) { const f = Math.exp(-6 * dt); p.vx *= f; p.vy *= f; }
-    else if (!m && p.z === 0) { const f = Math.exp(-FRIC * dt); p.vx *= f; p.vy *= f; }
-    p.x += p.vx * dt; p.y += p.vy * dt;
+    const F = p.z > 0 ? MATF[0] : MATF[matAt(w, p.x, p.y)], air = p.z > 0 ? 0.45 : 1, spd = SPEED * F.spd;
+    const k = Math.min(1, ACC * F.acc / spd * dt) * ctrl * air;
+    p.vx += (mx * spd - p.vx) * k; p.vy += (my * spd - p.vy) * k;
+    if (p.stun > 0) { const f = Math.exp(-(F.fric < 5 ? 1.5 : 6) * dt); p.vx *= f; p.vy *= f; }
+    else if (!m && p.z === 0) { const f = Math.exp(-F.fric * dt); p.vx *= f; p.vy *= f; }
+    // walls: move one axis at a time and stop at whatever is taller than you; a body already inside one can always leave
+    const inside = w && blocked(w, p.x, p.y, p.z);
+    const nx = p.x + p.vx * dt; if (!w || inside || !blocked(w, nx, p.y, p.z)) p.x = nx; else if (p.z === 0) p.vx *= -0.15;
+    const ny = p.y + p.vy * dt; if (!w || inside || !blocked(w, p.x, ny, p.z)) p.y = ny; else if (p.z === 0) p.vy *= -0.15;
     if (p.z > 0 || p.vz > 0) { p.z += p.vz * dt; p.vz -= GRAV * dt; if (p.z <= 0) { p.z = 0; p.vz = 0; } }
+    // jump pads throw you high
+    p.padCd = Math.max(0, (p.padCd || 0) - dt);
+    if (w && p.z === 0 && !p.padCd && padAt(w, cellAt(p.x, p.y))) { p.vz = JUMP_V * PAD_V; p.padCd = 0.5; }
     p.x = Math.max(0, Math.min(W, p.x)); p.y = Math.max(0, Math.min(W, p.y));
   }
   function hit(w, p, by, dx, dy, imp, stun) {
     if (p.safe && w.t < p.safe) return;
+    imp *= p.z > 0 ? 1 : MATF[matAt(w, p.x, p.y)].knock;
     const d = Math.hypot(dx, dy) || 1; p.vx += dx / d * imp; p.vy += dy / d * imp; p.stun = Math.max(p.stun, stun); p.lastHit = { by: by.id, t: w.t };
   }
   function step(w, dt) {
@@ -124,6 +201,7 @@ const HX = (() => {
     }
     for (const b of w.bolts) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      if (wallAt(w, cellAt(b.x, b.y))) { b.life = 0; continue; }
       for (const p of ps) { if (!p.alive || p.falling || p.id === b.by || p.z > 30) continue; if (Math.hypot(p.x - b.x, p.y - b.y) < BOLT_R) { hit(w, p, { id: b.by }, b.vx, b.vy, BOLT_IMP, 0.35); b.life = 0; break; } }
     }
     w.bolts = w.bolts.filter(b => b.life > 0);
@@ -136,7 +214,7 @@ const HX = (() => {
       const out = w.zone && Math.hypot((k % G + 0.5) * CS - w.zone.x, (Math.floor(k / G) + 0.5) * CS - w.zone.y) > w.zone.r;
       if (out || w.t > w.expire[k]) { w.cells[k] = (w.cells[k] & ~3) | 2; w.diffs.push(k, w.cells[k]); w.crumbles.push([k, w.t + WARN]); }
     }
-    while (w.crumbles.length && w.crumbles[0][1] <= w.t) { const [k] = w.crumbles.shift(); if (ST(w.cells[k]) === 2) { w.cells[k] = 0; w.diffs.push(k, 0); } }
+    while (w.crumbles.length && w.crumbles[0][1] <= w.t) { const [k] = w.crumbles.shift(); if (ST(w.cells[k]) === 2) { w.cells[k] = 0; w.walls[k] = 0; w.diffs.push(k, 0); } }
     return null;
   }
   function shove(w, p, ps) {
@@ -195,7 +273,8 @@ const HX = (() => {
     let a = Math.atan2(gy - p.y, gx - p.x);
     if (w.phase === "warmup") a = s.dir + Math.sin(w.t * 0.7 + p.id) * 1.2;
     // footing: a corridor as wide as the body must be solid; take the safe heading closest to where we want to go
-    const safe = (b, reach) => { const ca = Math.cos(b), sa = Math.sin(b); for (let r = 8; r <= reach; r += 9) { const x = p.x + ca * r, y = p.y + sa * r; if (!solidAt(w, x, y) || !solidAt(w, x - sa * 7, y + ca * 7) || !solidAt(w, x + sa * 7, y - ca * 7)) return false; } return true; };
+    const ok = (x, y) => { const k = cellAt(x, y); return k >= 0 && ST(w.cells[k]) !== 0 && !w.walls[k]; };
+    const safe = (b, reach) => { const ca = Math.cos(b), sa = Math.sin(b); for (let r = 8; r <= reach; r += 9) { const x = p.x + ca * r, y = p.y + sa * r; if (!ok(x, y) || !ok(x - sa * 7, y + ca * 7) || !ok(x + sa * 7, y - ca * 7)) return false; } return true; };
     let pick = null, pv = -2, narrow = false;
     for (const reach of [40, 22]) { for (let k = 0; k < 16; k++) { const b = k / 16 * Math.PI * 2, v = Math.cos(b - a); if (v > pv && safe(b, reach)) { pv = v; pick = b; } } if (pick !== null) { narrow = reach < 40; break; } }
     let sp = narrow ? 0.4 : 0.7;
@@ -206,7 +285,7 @@ const HX = (() => {
       if (p.z === 0) {
         const ca = Math.cos(a), sa = Math.sin(a);
         let edge = 0; for (let r = 4; r <= 80; r += 4) if (!solidAt(w, p.x + ca * r, p.y + sa * r)) { edge = r; break; }
-        const land = edge && [85, 97, 109, 121].every(r => solidAt(w, p.x + ca * (r + edge - 8), p.y + sa * (r + edge - 8)));
+        const land = edge && [85, 97, 109, 121].every(r => ok(p.x + ca * (r + edge - 8), p.y + sa * (r + edge - 8)));
         if (land) {
           const v = Math.hypot(p.vx, p.vy), lined = Math.cos(Math.atan2(p.vy, p.vx) - a) > 0.95;
           // jump at the lip with speed, take a run-up if there's room, otherwise back off to make room
@@ -240,6 +319,10 @@ const HX = (() => {
     return out;
   }
   function roster(w) { return { t: "r", list: [...w.players.values()].map(p => [p.id, p.name, p.hue, p.bot ? 1 : 0]) }; }
-  function mapMsg(w) { let s = ""; const c = w.cells; for (let i = 0; i < c.length; i += 8192) s += String.fromCharCode.apply(null, c.subarray(i, i + 8192)); return { t: "m", seed: w.seed, round: w.round, cells: btoa(s) }; }
-  return { W, CS, G, C0, P_R, MAX_PLAYERS, ST, COL, rng, newWorld, addPlayer, step, fillBots, botInput, snapshot, roster, mapMsg, movePlayer, solidAt, cellAt, spawnAt, JUMP_V, SHOVE_REACH, SHOVE_CD, BOLT_CD, TABLE_R };
+  function mapMsg(w) {
+    let s = ""; const c = w.cells; for (let i = 0; i < c.length; i += 8192) s += String.fromCharCode.apply(null, c.subarray(i, i + 8192));
+    const wl = []; for (let k = 0; k < G * G; k++) if (w.walls[k]) wl.push(k, w.walls[k]);
+    return { t: "m", seed: w.seed, round: w.round, cells: btoa(s), wl, mats: Array.from(w.mats) };
+  }
+  return { MATS, MATF, WALL_H, matAt, wallAt, padAt, blocked, W, CS, G, C0, P_R, MAX_PLAYERS, ST, COL, rng, newWorld, addPlayer, step, fillBots, botInput, snapshot, roster, mapMsg, movePlayer, solidAt, cellAt, spawnAt, JUMP_V, SHOVE_REACH, SHOVE_CD, BOLT_CD, TABLE_R };
 })();
