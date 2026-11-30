@@ -95,6 +95,12 @@ In the Comp, each person runs one layer, all at the same time.
 - **Pocket shapes:** a pocket is classed by the spread of its cells as a tube, a sheet (each running into depth or across it) or a blob, and the shape is part of its token, so a tube and a blob in the same place count as different structures.
 - **Emergent structures** need ink from at least two layers, each giving more than 15% of it, and empty space never counts as one.
 
+## Moments and links
+
+- **Moments:** the Comp saves a picture by itself when an emergent structure appears, or when the collaboration score passes its best by at least 15% (and at least 8 points). Whoever is running a layer captures it from the live view (up to 1280 px). The server accepts one a minute per field, keeps the newest 240, and accepts them only from someone holding a live lease.
+- **Gallery:** the newest 48 show under "Moments" in the Comp panel. Click one to open it full size.
+- **Links:** an open moment has a "Copy link" button for `hexfield.org/#m=<id>`. A timeline frame's link is `#t=<step>`, which opens the timeline at the frame nearest that step.
+
 ## Timeline, recording, phones
 
 - **Timeline** (in the Comp panel): plays the Comp's saved pictures in order, with who ran which layer and the last move at each save. New saves keep 320 px pictures.
@@ -148,7 +154,7 @@ Depth fields, and flat fields using GPU blends, get a glow made from the light b
 
 Pieces:
 
-- `supabase/migrations/…_null_light_shared_fields.sql`: tables `nl_fields` and `nl_checkpoints`, with RLS. Browsers can read but never write tables directly: all writes go through `nl_create_field`, `nl_claim`, `nl_checkpoint` and `nl_release`, and the lease token can't be read.
+- `supabase/migrations/…_null_light_shared_fields.sql`: tables `nl_fields` and `nl_checkpoints`, with RLS (later migrations add `nl_layers` and `nl_moments`). Browsers can read but never write tables directly: all writes go through `nl_create_field`, `nl_claim`, `nl_checkpoint` and `nl_release`, and the lease token can't be read.
 - `worker/`: a Cloudflare Worker that serves the page and passes `/api/*` through to Supabase, so the key stays server-side. Build with `node worker/build.mjs`, then deploy with `npx wrangler deploy -c worker/wrangler.toml`.
 - The Worker needs `SUPABASE_URL` (in `wrangler.toml`) and a `SUPABASE_KEY` secret (the project's publishable key): `npx wrangler secret put SUPABASE_KEY -c worker/wrangler.toml`.
 

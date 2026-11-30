@@ -125,6 +125,10 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .fields button{grid-row:1 / span 2;grid-column:2;padding:7px 10px}
 .comp{border:1px solid var(--rule);border-radius:2px;padding:12px;margin-bottom:16px}
 .comp h3{margin:0 0 8px;color:var(--glow)}
+.moments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
+.moments button{padding:0;border:1px solid var(--rule);background:var(--void);display:block;position:relative;min-width:0}
+.moments img{width:100%;aspect-ratio:1;display:block;object-fit:cover}
+.moments span{position:absolute;left:0;right:0;bottom:0;padding:2px 4px;font:10px/1.3 var(--mono);color:var(--ink);background:rgba(5,6,10,.72);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0;text-transform:none}
 .sessions{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
 .sessions li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;align-items:start}
 .sessions img,.sessions .noimg{width:56px;height:56px;border:1px solid var(--rule);display:block;background:var(--void);cursor:pointer;object-fit:cover}
@@ -204,7 +208,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <img id="viewImg" alt="Field picture">
         <video id="viewVid" controls loop playsinline hidden></video>
         <div class="tl" id="tl" hidden><button id="tlPlay" type="button">Play</button><input type="range" id="tlRange" min="0" max="0" value="0" aria-label="Timeline position"><output id="tlOut"></output></div>
-        <div class="vbar"><p id="viewCap"></p><div class="vbtns"><a id="viewDl" href="#" download hidden>Download</a><button id="viewClose" type="button">Back to live</button></div></div>
+        <div class="vbar"><p id="viewCap"></p><div class="vbtns"><button id="viewLink" type="button" hidden>Copy link</button><a id="viewDl" href="#" download hidden>Download</a><button id="viewClose" type="button">Back to live</button></div></div>
       </div>
     </div>
   </main>
@@ -293,6 +297,8 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
           <p class="cap" id="compStatus" style="margin:0"></p>
           <div class="btns" style="margin-top:10px"><button id="bComp" type="button" class="primary" hidden>Back to the Comp</button><button id="bTimeline" type="button">Timeline</button></div>
           <ol class="sessions" id="compSessions"></ol>
+          <h3 id="momH" hidden style="margin-top:16px">Moments</h3>
+          <div class="moments" id="moments"></div>
         </div>
         <div class="ctl">
           <label class="sel" for="handle">Your name <input type="text" id="handle" maxlength="32" placeholder="Name on the board" autocomplete="nickname"></label>
@@ -2389,7 +2395,7 @@ function onStats(m) {
   // flat trails thin out as the field gets deeper, so dense areas stay coloured instead of burning to white
   m.s.members.forEach((ms, i) => { const L = view.layers[i]; if (L) L.alphaMul = Math.max(0.35, 1 / Math.sqrt(1 + 0.25 * ms.marks / Math.max(1, ms.reachable))); });
   for (const [id, msg, cls] of m.logs) log(id, msg, cls);
-  SFX.stats(view.id, m.s);
+  SFX.stats(view.id, m.s); momentCheck(m.s);
   if (!isWatching()) updateHud();
   updateCollab(); updateStructPanel();
 }
@@ -2615,8 +2621,9 @@ function archiveCounts() {
 function renderArchive() { $("archive").innerHTML = ""; for (const e of archive) addThumb(e, true); archiveCounts(); }
 function sendArchive() { simSend({ t: "archive", list: archive.map(e => ({ id: e.id, fp: Array.from(e.fp) })) }); }
 let viewUrl = null;
-function openViewer(src, cap, dl, video) {
+function openViewer(src, cap, dl, video, link) {
   if (viewUrl && viewUrl !== src) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
+  setViewLink(link || "");
   stopTimeline(); $("tl").hidden = true;
   const vid = $("viewVid"), img = $("viewImg");
   vid.hidden = !video; img.hidden = !!video;
@@ -2627,22 +2634,35 @@ function openViewer(src, cap, dl, video) {
   if (dl && canDownload) { a.href = src; a.download = dl; } else a.removeAttribute("href");
   $("viewer").hidden = false; $("viewClose").focus();
 }
-function closeViewer() { $("viewer").hidden = true; stopTimeline(); $("viewVid").pause(); }
+function closeViewer() { $("viewer").hidden = true; stopTimeline(); $("viewVid").pause(); setViewLink(""); }
+// a moment or a timeline frame open in the viewer has its own link: hexfield.org/#m=<id> or #t=<step>
+let viewLink = "";
+function setViewLink(h) {
+  viewLink = h; $("viewLink").hidden = !h; setText($("viewLink"), "Copy link");
+  try { history.replaceState(null, "", h ? "#" + h : location.pathname + location.search); } catch (e) {}
+}
+$("viewLink").addEventListener("click", async () => {
+  const url = location.origin + location.pathname + "#" + viewLink;
+  try { await navigator.clipboard.writeText(url); setText($("viewLink"), "Copied"); } catch (e) { setText($("viewCap"), url); }
+});
 // ----- timeline: the Comp's saved pictures in order
 const tl = { frames: [], i: 0, timer: 0 };
 function stopTimeline() { if (tl.timer) { clearInterval(tl.timer); tl.timer = 0; } setText($("tlPlay"), "Play"); }
 function showFrame(i) {
   const f = tl.frames[i]; if (!f) return;
   tl.i = i; $("viewImg").src = f.thumb; $("tlRange").value = String(i); setText($("tlOut"), `${i + 1} / ${tl.frames.length}`);
+  if (net.comp) setViewLink(`t=${f.step}`);
   setText($("viewCap"), `step ${commas(f.step)} · ${f.handle}${f.layer != null ? " · layer " + NL.LAYER_NAMES[f.layer] : ""} · ${ago(f.created_at)}${f.latest_move ? " · " + f.latest_move.replace(/^step [\d,]+ · /, "") : ""}`);
 }
-async function openTimeline() {
+async function openTimeline(atStep) {
   const id = net.comp ? net.comp.id : view && view.shared && view.shared.fieldId; if (!id) return;
   try {
     const rows = await api(`nl_checkpoints?field_id=eq.${encodeURIComponent(id)}&thumb=not.is.null&select=step,handle,layer,thumb,latest_move,created_at&order=created_at.asc&limit=300`) || [];
     if (!rows.length) return;
-    openViewer(rows[rows.length - 1].thumb, "", null);
-    tl.frames = rows; $("tlRange").max = String(rows.length - 1); $("tl").hidden = false; showFrame(rows.length - 1);
+    let at = rows.length - 1;
+    if (atStep != null) { let best = Infinity; rows.forEach((r, i) => { const d = Math.abs(r.step - atStep); if (d < best) { best = d; at = i; } }); }
+    openViewer(rows[at].thumb, "", null);
+    tl.frames = rows; $("tlRange").max = String(rows.length - 1); $("tl").hidden = false; showFrame(at);
   } catch (e) { log(view ? view.id : "—", `timeline failed: ${e.message}`, "echo"); }
 }
 function playTimeline() {
@@ -2653,6 +2673,65 @@ function playTimeline() {
 }
 $("tlPlay").addEventListener("click", playTimeline);
 $("tlRange").addEventListener("input", e => { stopTimeline(); showFrame(+e.target.value); });
+// ================= moments =================
+// a field in the Comp saves a picture by itself when something new happens: an emergent structure,
+// or the collaboration score jumping past its best. Whoever is running a layer saves it; the server keeps one a minute.
+const mom = { want: null, last: 0, best: -1, bestId: null, list: [], fetched: 0 };
+function momentCheck(s) {
+  const sh = view && view.shared; if (!sh || !net.online) return;
+  if (mom.bestId !== view.id) { mom.bestId = view.id; mom.best = s.score; return; }
+  const running = sh.layered ? sh.own && sh.own.size > 0 : sh.role === "runner";
+  if (!running || mom.want || Date.now() - mom.last < 90000 || document.hidden) { mom.best = Math.max(mom.best, s.score); return; }
+  const fresh = s.cnew ? Object.values(s.cnew) : [];
+  if (fresh.length) { const e = fresh[0]; mom.want = { kind: "emergent", caption: e.text, who: e.who || "" }; }
+  else if (s.score >= Math.max(mom.best + 8, mom.best * 1.15) && s.score > 0) mom.want = { kind: "score", caption: `collaboration ${s.score}`, who: view.layers.map(L => L.name).join(" + ") };
+  mom.best = Math.max(mom.best, s.score);
+}
+const pic = (c, q) => { let u = c.toDataURL("image/webp", q); if (!u.startsWith("data:image/webp")) u = c.toDataURL("image/jpeg", q); return u; };
+// copy the finished frame in the same task as the draw, then send it
+function momentFrame() {
+  if (!mom.want || !view || !view.shared) return;
+  const want = mom.want; mom.want = null; mom.last = Date.now();
+  const src = view.gl ? glc : trail, size = Math.min(1280, src.width), c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d"); x.fillStyle = "#05060a"; x.fillRect(0, 0, size, size);
+  if (view.gl) x.drawImage(glc, 0, 0, size, size); else { x.drawImage(rim, 0, 0, size, size); x.drawImage(trail, 0, 0, size, size); }
+  x.drawImage(heads, 0, 0, size, size);
+  let image = pic(c, 0.84);
+  if (image.length > 880000) { const d = document.createElement("canvas"); d.width = d.height = 960; d.getContext("2d").drawImage(c, 0, 0, 960, 960); image = pic(d, 0.72); }
+  const t = document.createElement("canvas"); t.width = t.height = 240; t.getContext("2d").drawImage(c, 0, 0, 240, 240);
+  const thumb = pic(t, 0.72), sh = view.shared, step = view.step, score = stats ? stats.score : 0;
+  if (image.length > 880000) return;
+  api("rpc/nl_add_moment", { p_field: sh.fieldId, p_runner: net.runner, p_step: step, p_score: score, p_kind: want.kind, p_caption: want.caption, p_who: want.who, p_thumb: thumb, p_image: image })
+    .then(id => { if (id) { log(view.id, `moment ${id} saved: ${want.caption}`, "ok"); loadMoments(sh.fieldId, true); } }).catch(() => {});
+}
+async function loadMoments(fieldId, force) {
+  if (!fieldId || (!force && Date.now() - mom.fetched < 25000)) return;
+  mom.fetched = Date.now();
+  try {
+    const rows = await api(`nl_moments?field_id=eq.${encodeURIComponent(fieldId)}&select=id,step,score,kind,caption,who,thumb,created_at&order=id.desc&limit=48`) || [];
+    mom.list = rows; const box = $("moments"); box.innerHTML = ""; $("momH").hidden = !rows.length;
+    for (const r of rows) {
+      const b = document.createElement("button"); b.type = "button"; b.title = `${r.caption} · step ${commas(r.step)}`;
+      const im = document.createElement("img"); im.src = r.thumb; im.alt = ""; im.loading = "lazy";
+      const sp = document.createElement("span"); sp.textContent = r.kind === "emergent" ? (r.who || "emergent") : String(r.score);
+      b.append(im, sp); b.addEventListener("click", () => openMoment(r.id)); box.append(b);
+    }
+  } catch (e) {}
+}
+async function openMoment(id) {
+  try {
+    const rows = await api(`nl_moments?id=eq.${encodeURIComponent(id)}&select=id,step,score,kind,caption,who,image,created_at`) || [];
+    const r = rows[0]; if (!r) return false;
+    openViewer(r.image, `step ${commas(r.step)} · ${r.kind === "emergent" ? `emergent ${r.caption}${r.who ? " (layers " + r.who + ")" : ""}` : r.caption} · ${ago(r.created_at)}`, `hexfield-moment-${r.id}.${r.image.startsWith("data:image/webp") ? "webp" : "jpg"}`, false, `m=${r.id}`);
+    return true;
+  } catch (e) { return false; }
+}
+// a link straight to a moment or a timeline frame
+async function openFromHash() {
+  const h = location.hash.slice(1), m = h.match(/^m=(\d+)$/), t = h.match(/^t=(\d+)$/);
+  if (m) await openMoment(+m[1]); else if (t && net.comp) await openTimeline(+t[1]);
+}
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== viewLink) openFromHash(); });
 // ================= sound =================
 // each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
 // new structures ring by kind, bans thud, emergent structures sound the layers together, rule changes climb
@@ -2791,7 +2870,7 @@ function recordFrame() {
   if (frameNo % 15 === 0) setText($("cornerH"), `● ${dur((performance.now() - rec.t0) / 1000)}`);
 }
 $("bRec").addEventListener("click", () => rec.on ? stopRecording() : startRecording());
-$("bTimeline").addEventListener("click", openTimeline);
+$("bTimeline").addEventListener("click", () => openTimeline());
 const B64A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function encodeFp(fp) { let s = ""; for (const v of fp) s += B64A[v < 0 ? 63 : Math.round(Math.min(1, v) * 62)]; return s; }
 function decodeFp(s) { const fp = new Float32Array(s.length); for (let i = 0; i < s.length; i++) { const k = B64A.indexOf(s[i]); fp[i] = k === 63 ? -1 : k / 62; } return fp; }
@@ -3201,6 +3280,7 @@ async function renderComp(force) {
     }
     if (!sessions.length) ol.innerHTML = "";
   } catch (e) {}
+  loadMoments(c.id, force);
 }
 async function checkpoint(final) {
   const sh = view && view.shared; if (!sh || sh.role !== "runner" || sh.saving) return;
@@ -3323,6 +3403,7 @@ function frame(t) {
     dripTick();
     drawHeads();
     recordFrame();
+    momentFrame();
     if (frameNo % 60 === 0 && view.shared) { if (view.shared.role === "runner" && set.running) view.shared.myTime += 1; sharedUI(); }
 
   }
@@ -3427,7 +3508,7 @@ tableEl.addEventListener("dblclick", () => { if (view && view.gl) home(); });
   simSend({ t: "speed", v: set.speed }); simSend({ t: "strict", v: set.strict }); sendEvolve(); simSend({ t: "needles", v: set.memView }); sendArchive();
   if (inlineMode) log("—", "Web Workers are blocked here, so the simulation runs on the page thread and may stutter", "echo");
   await netCheck();
-  if (net.online && net.comp) { await joinComp(net.comp.id); if (view) { requestAnimationFrame(frame); exposeTest(); return; } }
+  if (net.online && net.comp) { await joinComp(net.comp.id); if (view) { requestAnimationFrame(frame); exposeTest(); if (location.hash) openFromHash(); return; } }
   let resumed = false;
   const saved = await idb.get("solo");
   if (saved && saved.state) {
@@ -3449,7 +3530,7 @@ function exposeTest() {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
-    lock: o => Object.assign(set, o), still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
+    lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
 })();
