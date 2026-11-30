@@ -223,16 +223,17 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Events:** a new structure rings a bell whose chord depends on its kind. A ban thuds, a rule change climbs a scale, and an emergent structure plays a chord from the layers that made it.
 - **Drone:** a low drone opens up as the layers grow more different. It follows the chord.
 - **Rhythm** (in Controls):
-  - **Beat** (the default): notes wait for their slot on a sixteenth-note grid with a little swing. There's also a kick that the rest of the mix breathes around, a rim on beats 2 and 4, hats as loud as the light being drawn, and a Reese bass on the chord.
+  - **Beat** (the default): notes wait for their slot on a sixteenth-note grid with swing, over a full kit, a Reese bass, industrial keys and a sliding lead (all described below).
   - **Grid:** the same clock and chords without drums.
   - **Free:** the original loose timing.
-- **A shared clock:** each field sets its own tempo (84–114 BPM), its home chord, and where its extra kick and bass notes fall. The clock runs on wall time, so everyone listening to the Comp hears the same bar and chord at the same moment.
+- **A shared clock:** each field sets its own tempo (124–136 BPM), its home chord, and where its extra kick and bass notes fall. The clock runs on wall time, so everyone listening to the Comp hears the same bar and chord at the same moment.
 - **The harmony torus (Tonnetz):** lay the 12 notes out with fifths one way and major thirds the other, and the grid wraps into a torus. It has 12 notes, 36 edges and 24 triangles, and every triangle is one of the 24 major and minor chords.
   - Each chord touches three others, one note apart:
     - **P** turns major into minor on the same root.
     - **R** moves to the relative chord.
     - **L** is the leading-tone move.
-  - The song walks the torus under the field's own rule: no chord twice until all 24 have sounded, then home. Every walk is a full tour of the torus, and a chord lasts two bars, so a tour is 48 bars.
+  - The song walks the torus under the field's own rule: no chord twice until all 24 have sounded, then home. Every walk is a full tour of the torus.
+  - **It holds a groove:** four chords of the walk, two bars each, make an eight-bar loop. The loop plays four times (32 bars), then the walk moves on to the next four chords, so a tour is six loops, or 192 bars.
   - **The lock:** the order of moves (a 24-letter string of P, L and R) is the field's lock for that tour. It's drawn from the field's id and the tour's number, so every field has its own and every listener hears the same one.
   - When a tour closes, the lock opens: a crash, and the home chord rings up through three octaves.
   - The rule holds across the seam too. The home chord's three neighbours take turns: lock *c* arrives home from neighbour *c* mod 3 and leaves toward neighbour *c*+1 mod 3. So a new lock never opens by stepping back to the chord the last one came from, and every browser works out the same walk without needing the one before.
@@ -245,15 +246,25 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - The detune widens as the layers grow more different, and widens again in a drop.
   - It plays the bass pattern in a groove and a drop, and holds each chord as a low swell in a break and in Grid mode. The kick ducks it.
   - In a drop the plucks harmonise with themselves at the Reese's interval of the moment, so the whole band moves through the same intervals.
-- **The woodwind:** a flute-like lead in the high register (G4 to E6).
-  - **Sound:** a triangle body with a little second harmonic, breath noise tuned to the note, a short chiff as each note speaks, a small scoop up into pitch, and vibrato that blooms on held notes. It echoes lightly in the delay.
+- **The drums:** synthesised once, offline, into samples, then played on the grid through their own bus with a little drive.
+  - **The kit:** a punchy saturated kick with a click, a three-slap clap, a ghost snare, metallic hats (six square waves at inharmonic ratios), a shaker, a rim, an industrial clang (hard FM through drive) and a crash.
+  - **Patterns:** each section holds one pattern from start to end:
+    - **Groove:** a two-step shuffle. The kick lands on one and late in the bar, with claps on two and four, swung hats, ghost snares and a shaker; the swing is about 20%.
+    - **Drop:** four on the floor with offbeat open hats and the clang, and less swing.
+    - **Break:** a little shaker and hat.
+  - **Transitions:** a snare roll builds into a rise, and a few clangs step down into a fall.
+- **The keys:** industrial chord stabs (root, third, fifth and seventh, square and saw).
+  - **The chain:** they're crushed to a few levels and driven, then run through a six-stage phaser with feedback. The phaser's sweep is locked to the tempo, one sweep every half bar, so the phasing has its own rhythm. The kick pumps them.
+  - **Rhythm:** each 32-bar section picks one stab rhythm and holds it. In a drop the stabs get longer and louder; in a break the keys hold one long chord.
+- **The lead:** one mono synth voice (a saw and a square) that slides from note to note, with a resonant low-pass that opens on each note and a little grit. It plays from G3 to E5.
   - **The melody:** composed for each chord from the lock, so everyone in a field hears the same tune.
-    - Each chord opens on the one note its P, L or R move just changed, so the melody sings the lock's moving voice.
-    - From there it moves mostly by step, answers a leap by stepping back, and lands on chord tones on strong beats.
-    - It comes to rest on the root or fifth at the end of every four chords.
-  - **Rhythm:** each chord takes one of eight rhythms, never the same as the chord before.
-  - **Sections:** in a break only its long notes play, softer; in a drop it's louder.
-- **Mix:**
+    - Each chord opens on the one note its P, L or R move just changed.
+    - From there it moves mostly by step, answers a leap by stepping back, lands on chord tones on strong beats, and rests on the root or fifth at the end of every four chords.
+    - Because it belongs to the chords, it repeats with the loop.
+  - **Sections:** in a break only its long notes play.
+- **The field's layers hold loops too:** at the start of each 32-bar section, each layer captures one bar of the light it draws as notes (under the no-repeat rule, at most five), then repeats that bar until the next section.
+- **Event sounds:** on the grid, structure bells ring at most once every four bars, and softly. Ban thuds play only in Free mode, so neither breaks the groove.
+- **Mix:**- **Mix:**
   - The master chain cuts rumble below 30 Hz, compresses firmly, and ends in an oversampled soft clipper, so peaks are rounded off before full scale and nothing can clip.
   - The Reese has its own cut below 38 Hz and a dip at 220 Hz where bass turns to mud. Its drive and resonance are gentle, and the kick ducks it hard.
   - The drone sits an octave above the bass, and at most 44 voices sound at once.
