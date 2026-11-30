@@ -161,9 +161,16 @@ The skin lab turns a look into a weapon skin that runs the Munker-White illusion
 - **Evolving it:** a (1+1) evolution mutates the three colours, stripe direction and count, how much of the look becomes test colour, and how the trails split into the two groups (by their original hue plus a smooth field). Stripes stay 6–40 px wide at 1024. Designs close to ones already in the catalogue score lower, so the catalogue doesn't repeat itself. "Live field" feeds the running field in as the source every 10 seconds, so the design follows the sim.
 - **Tiling:** the source is mirrored 2×2 and the stripes use whole-number directions and counts, so the pattern tiles without seams. The Pattern view shows it 2×2.
 - **The weapon and its map:** an original rifle built from boxes and a barrel (receiver, handguard, barrel, stock, grip, magazine, sight). Each part unwraps into its own UV islands, packed into one map. The "UV map" view draws the baked skin with every island outlined and named.
-- **Wear and pattern seed**, as on CS skins: the seed sets where the pattern lands (offset and rotation). The wear float strips paint from edges and exposed spots first: Factory New below 0.07, Minimal Wear below 0.15, Field-Tested below 0.38, Well-Worn below 0.45, Battle-Scarred above. Bare metal renders as metal.
+- **Wear and pattern seed**, as on CS skins: the seed sets where the pattern lands (offset and rotation). The wear float strips paint from edges and exposed spots first: Factory New below 0.07, Minimal Wear below 0.15, Field-Tested below 0.37, Well-Worn below 0.44, Battle-Scarred above (Valve's ranges). Bare metal renders as metal.
 - **Exports (2048 px PNG):** the tiling pattern; the colour map baked on the rifle's UVs, with alpha 0 where the metal shows; and the UV map with islands.
 - **Catalogue:** saved skins keep their design, source, wear, seed, scale and illusion strength in the browser (up to 100). Click one to reopen it.
+- **Workshop pack** (one zip, built to Valve's weapon finishes guide on counter-strike.net):
+  - `<name>.tga`: the Custom Paint Job pattern (style 7). Square power-of-two, 1024 if the stripes stay sharp, otherwise 2048. 32-bit, with alpha as durability: 72 on the illusion colour so it wears last, 128 (default) elsewhere.
+  - `<name>_layers.tga`: a layered pattern for the pattern styles, 24-bit. Red is stripe B's opacity and green is the illusion colour's, over a base coat of stripe A.
+  - `<name>_custom.txt` and `<name>_spray.txt`: Workbench settings files with the pattern scale, random offset and 0–360° rotation ranges, wear range and colours.
+  - A preview render and a README with the steps: in the game console, `workshop_workbench` opens the Workbench, where you load a settings file, preview and publish.
+  - All colours are kept inside Valve's recommended 55–220 albedo range for non-metallic finishes, while evolving too, so the illusion is measured on colours that will light correctly.
+- **Selling:** going by Valve's Workshop FAQ, you publish to the Steam Workshop. If Valve picks the item, they add it to a Weapon Case and "split the money with you that your item generates through key sales". Revenue shares between co-authors are set when uploading. Valve won't accept copyrighted or trademarked material.
 
 ## Evolving rules
 
