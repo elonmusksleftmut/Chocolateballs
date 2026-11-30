@@ -14,10 +14,29 @@ Open `index.html` in a browser to run it solo. No build step.
 
 ## Depth mode (3D)
 
-The default space is now **Depth**. The table is extruded into a tunnel, from the near face (z = 0) to the far face (z = 1), with pegs becoming columns. It's drawn in one-point perspective with the vanishing point at the centre of the screen: the camera sits 1.2 units in front, so the far face shows at 0.55 scale. Trails get thinner and dimmer with depth.
+The default space is **Depth**. The table is extruded into a tunnel and drawn on the GPU (WebGL2). You can orbit it: drag to turn, scroll or pinch to zoom, double-click or press `H` to return to the one-point view.
 
-- **Depth memory:** 40×40×40 cells, each with 16 undirected headings spread over the sphere (a Fibonacci hemisphere). That's about 1M states per layer, against 196k on the flat table. The same layered no-repeat rule applies. A refused particle turns toward the nearest unused heading axis, and the latest-move line says whether it turned deeper, back toward the viewer or across the tunnel.
-- **Wall memory:** each end-face patch, or each side-wall angle × depth band, can send a given heading out only once per layer.
+- **Trails are real lines in space.** The simulation sends a segment wherever a path turns, and the page keeps every segment in a GPU buffer (up to 2.4M on desktops with 8 GB or more).
+- **A light buffer, so dense areas don't turn white.** New light is added to a floating-point buffer each frame, faded by the afterglow, and tone-mapped with automatic exposure that keeps each colour's hue. When the camera moves, the buffer is redrawn from the stored geometry.
+- **Memory needles.** Each memory cell draws a short line for every heading it has spent in its current layer, so the constraint memory reads as lines in space. They live in their own buffer and combine as "brightest wins", so they can't pile up into white. Density can be every cell, every 2nd or every 3rd. They refresh at most once a second, and less often on slow machines.
+- **Depth memory:** 40×40 cells across, 16 undirected headings spread over the sphere, with the same layered no-repeat rule as the flat table.
+- **Stills:** "Save still" renders a 4096 px PNG from the stored geometry.
+
+## Layers working together
+
+A field holds 1–4 layers, each with its own table, palette, blend and colour rule. In depth mode they can be stacked as slabs along the tunnel or overlaid in one volume. Each layer follows the no-repeat rules on its own, and on top of that:
+
+- **No two layers may hold the same structure at once.** The layer that formed it later has it banned.
+- **Emergent structures** appear only in the combined picture and in no single layer. They're recorded as collaboration discoveries and credited to the layers by ink share.
+- **Layers that drift more than 40% alike** (by fingerprint correlation) get pushed apart: the one with less credit is jolted onto new headings.
+- **The judge** scores the whole group: (unique structures + 3 × emergent − ½ × shared − ⅕ × cross-bans) × (½ + ½ × diversity) × (1 − forced-pass rate). Each layer's share of the credit is shown in the Collaboration panel, alongside a similarity matrix.
+
+## Performance
+
+- The simulation runs in a Web Worker, so the page only draws, and saving and compression happen in the worker too.
+- Speed goes from 0.5× to 256×, plus Max, which steps as fast as the device allows: around 10,000 steps a second for 3 layers × 24 particles in testing.
+- Particles go up to 256 per layer. Collisions use sort-and-sweep to stay fast.
+- Flat fields whose blends the GPU supports (Additive, Screen, Lighten, Paint over) are drawn on the GPU too. The other eight blends use a 2D canvas fed from a budgeted queue, so a fast field can't freeze the page.
 
 ## Structure in the 2D overlay
 
@@ -41,7 +60,7 @@ Press `T` for the structure overlay. Ticks show ray, arc and bundle directions, 
 
 ## Recipes
 
-Each field gets a space (depth or flat), a table (circle, Bunimovich stadium, Sinai, mushroom, polygons, ellipse or peanut, plus random pegs), one of 12 palettes (each with **12 colours**), one of 12 overlap blends and one of 5 colour rules. That makes 10,080 recipes, and new fields pick whichever combination overlaps least with the archive.
+Each field gets a space (depth or flat), a table (circle, Bunimovich stadium, Sinai, mushroom, polygons, ellipse or peanut, plus random pegs), one of 12 palettes (each spreads **12 distinct hues**, at least 12° apart), one of 12 overlap blends and one of 5 colour rules. That makes 10,080 recipes, and new fields pick whichever combination overlaps least with the archive.
 
 Colour rules: *Shared memory* (any light blocks every colour), *Own lane* (each colour only avoids its own light), *Pairs* (a path can carry two colours at most, never one twice), *Dye* (a blocked particle may take the colour that blocked it), *Swap* (colliding particles trade colours).
 
@@ -60,4 +79,4 @@ Pieces:
 - `worker/`: a Cloudflare Worker that serves the page and passes `/api/*` through to Supabase, so the key stays server-side. Build with `node worker/build.mjs`, then deploy with `npx wrangler deploy -c worker/wrangler.toml`.
 - The Worker needs `SUPABASE_URL` (in `wrangler.toml`) and a `SUPABASE_KEY` secret (the project's publishable key): `npx wrangler secret put SUPABASE_KEY -c worker/wrangler.toml`.
 
-Keys: `Space` pause · `S` skip · `M` memory overlay · `T` structure overlay · `R` toggle the no-repeat rules.
+Keys: `Space` pause · `S` skip · `M` memory needles/overlay · `T` structure overlay · `R` no-repeat rules · `H` one-point view · `D` drift camera.

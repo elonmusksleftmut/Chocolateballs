@@ -17,6 +17,7 @@ const PAGE_HEADERS = {
     "font-src https://fonts.gstatic.com",
     "img-src 'self' data: blob:",
     "connect-src 'self'",
+    "worker-src 'self' blob:",
     "frame-ancestors 'none'",
   ].join("; "),
 };
@@ -42,7 +43,7 @@ async function proxy(req, env, url) {
   const isRead = /^nl_(fields|checkpoints)$/.test(rest) && req.method === "GET";
   if (!isRpc && !isRead) return json({ error: "Not allowed." }, 403);
   const len = Number(req.headers.get("content-length") || 0);
-  if (len > 6_000_000) return json({ error: "Request is too large." }, 413);
+  if (len > 20_000_000) return json({ error: "Request is too large." }, 413);
 
   const headers = { apikey: env.SUPABASE_KEY, accept: "application/json", "content-type": "application/json" };
   if (env.SUPABASE_KEY.startsWith("eyJ")) headers.authorization = `Bearer ${env.SUPABASE_KEY}`; // legacy anon JWT
