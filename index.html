@@ -1148,6 +1148,24 @@ class Field {
   // ----- evolving rules: a layer whose discoveries stall moves to a palette, blend and colour rule it has never used
   comboKey() { return `${this.r.pal}|${this.r.blend}|${this.r.rule}`; }
   gainNow() { return this.discoveries + 3 * this.emergentCredit; }
+  // what this layer has learned from its peaks: how high each rule set it ran peaked before it went backwards
+  notePeak(peak) {
+    const ev = this.evo || (this.evo = { ws: this.step, wg: this.gainNow(), wins: 0, eg: 0, barren: 0, n: 0, t: Date.now(), used: [this.comboKey()], hist: [] });
+    const P = ev.peaks || (ev.peaks = {}), k = this.comboKey(); P[k] = Math.max(P[k] || 0, Math.round(peak));
+    const keys = Object.keys(P); if (keys.length > 300) { keys.sort((a, b) => P[a] - P[b]); for (const x of keys.slice(0, keys.length - 300)) delete P[x]; }
+  }
+  // each ingredient's average peak; a candidate scores by its ingredients (the colour rule counts most), and an
+  // ingredient never tried yet gets the average plus a little, so the field keeps exploring
+  peakChoice(cands) {
+    const P = this.evo && this.evo.peaks, keys = P ? Object.keys(P) : [];
+    if (keys.length < 2) return cands[Math.floor(this.rng() * cands.length)];
+    const avg = [{}, {}, {}], all = keys.map(k => P[k]), mean = all.reduce((a, b) => a + b, 0) / all.length, sd = Math.sqrt(all.reduce((a, b) => a + (b - mean) ** 2, 0) / all.length) || 1;
+    for (const k of keys) k.split("|").forEach((part, j) => { const a = avg[j][part] || (avg[j][part] = [0, 0]); a[0] += P[k]; a[1]++; });
+    const val = (j, part) => { const a = avg[j][part]; return a ? a[0] / a[1] : mean + 0.25 * sd; };
+    const w = cands.map(c => { const sc = 0.25 * val(0, c.pal) + 0.25 * val(1, c.blend) + 0.5 * val(2, c.rule); return Math.exp(Math.max(-30, Math.min(30, 2 * (sc - mean) / sd))); });
+    let r = this.rng() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < cands.length; i++) { r -= w[i]; if (r <= 0) return cands[i]; }
+    return cands[cands.length - 1];
+  }
   evolveCheck(others, lock, now) {
     const ev = this.evo || (this.evo = { ws: this.step, wg: this.gainNow(), wins: 0, eg: 0, barren: 0, n: 0, t: Date.now() + this.idx * 20000, used: [this.comboKey()], hist: [] });
     // now: the field has gone backwards past its peak, so its rules move at once, without waiting out a stall
@@ -1166,7 +1184,7 @@ class Field {
       cands.push({ pal, blend, rule, k });
     }
     if (!cands.length) { ev.used = [this.comboKey()]; return false; }
-    const c = cands[Math.floor(this.rng() * cands.length)], from = this.comboKey();
+    const c = now ? this.peakChoice(cands) : cands[Math.floor(this.rng() * cands.length)], from = this.comboKey();
     ev.barren = ev.eg < 3 ? ev.barren + 1 : 0; ev.wins = 0; ev.eg = 0; ev.n++; ev.t = Date.now();
     ev.used.push(c.k); if (ev.used.length > 600) ev.used.splice(0, ev.used.length - 600);
     ev.hist.unshift({ step: this.step, from, to: c.k }); if (ev.hist.length > 12) ev.hist.pop();
@@ -1197,7 +1215,7 @@ class Field {
       forced: this.forced, forcedRecent: this.forcedRate(), bounces: this.bounces, uniqueBounces: this.uniqueBounces, dyes: this.dyes, swaps: this.swaps,
       discoveries: this.discoveries, repeats: this.repeats, bans: this.bans, crossBans: this.crossBans, unique: this.unique, shared: this.shared,
       emergentCredit: this.emergentCredit, contribution: this.contribution, live: this.comps.length, jolts: this.jolts, latest: this.latest, found: this.found.slice(0, 6),
-      step: this.step, remote: this.remote, evo: this.evo ? this.evo.n : 0, weaves: this.weaves, pairOpens: this.pairOpens, chordShifts: this.chordShifts, pairs: this.remote ? this.rPairs || 0 : this.pairCoverage() };
+      step: this.step, remote: this.remote, evo: this.evo ? this.evo.n : 0, best: this.evo && this.evo.peaks ? Object.entries(this.evo.peaks).sort((a, b) => b[1] - a[1])[0] || null : null, peaksSeen: this.evo && this.evo.peaks ? Object.keys(this.evo.peaks).length : 0, weaves: this.weaves, pairOpens: this.pairOpens, chordShifts: this.chordShifts, pairs: this.remote ? this.rPairs || 0 : this.pairCoverage() };
   }
   // ----- one layer saved on its own: the full memory, for whoever runs this layer next
   async packLayer() {
@@ -1825,7 +1843,7 @@ self.onmessage = async e => {
     else if (m.t === "evolveNow" && E && evolveOn && !aimKey) {
       // the page saw the field go backwards: every layer run here moves to rules it hasn't used
       let moved = false; const ms = E.members;
-      for (const f of ms) if (E.local(f)) { const text = f.evolveCheck(ms.filter(o => o !== f).map(o => o.comboKey()), evoLock, true); if (text) { E.recipe.members[f.idx] = f.r; moved = true; logEv(E.id, `layer ${f.name} went backwards past its peak at step ${commas(f.step)}; its rules moved to ${text}`, "ok"); } }
+      for (const f of ms) if (E.local(f)) { if (m.peak > 0) f.notePeak(m.peak); const text = f.evolveCheck(ms.filter(o => o !== f).map(o => o.comboKey()), evoLock, true); if (text) { E.recipe.members[f.idx] = f.r; moved = true; logEv(E.id, `layer ${f.name} went backwards past its peak at step ${commas(f.step)}; its rules moved to ${text}`, "ok"); } }
       if (moved) postRecipe();
     }
     else if (m.t === "aim") { aimKey = m.key || ""; if (E) E.aim = null; }
@@ -2947,7 +2965,7 @@ function peakCheck(s) {
     if (Date.now() - PK.capAt > 4000 && !document.hidden) peakHold(s);
   } else if (PK.ema < PK.max * 0.9) {
     PK.below++;
-    if (PK.below >= 3 && PK.phase !== "backwards") { PK.phase = "backwards"; peakSeal(); if (set.evolve) { simSend({ t: "evolveNow" }); PK.switched = (PK.switched || 0) + 1; } }
+    if (PK.below >= 3 && PK.phase !== "backwards") { PK.phase = "backwards"; peakSeal(); if (set.evolve) { simSend({ t: "evolveNow", peak: PK.max }); PK.switched = (PK.switched || 0) + 1; } }
   } else if (PK.phase !== "backwards") PK.phase = PK.ema >= PK.max * 0.97 ? "peak" : "organising";
   peakUI(s);
 }
@@ -3002,7 +3020,10 @@ function peaksDraw() {
 function peakUI(s) {
   const el = $("cbPhase"); if (!el) return;
   const pk = PK.max ? ` · peak so far ${commas(Math.round(PK.max))} at step ${fmt(PK.maxStep || s.step)}` : "";
-  const html = PK.phase === "backwards" ? `<b class="down">going backwards</b>${PK.busy ? " · baking the peak" : ""}` : PK.phase === "peak" ? `<b class="peak">at its peak</b>${pk}` : PK.phase ? `<b class="up">organising</b>${pk}` : "";
+  let best = null; for (const m of s.members || []) if (m.best && (!best || m.best[1] > best[1])) best = [m.best[0], m.best[1], m.name, m.peaksSeen];
+  const nm = (list, k) => (list.find(x => x.key === k) || {}).name || k;
+  const learned = best ? `<br>best rules so far: ${(([pal, blend, rule]) => `${nm(NL.RULES, rule)} · ${nm(NL.PALETTES, pal)} · ${nm(NL.BLENDS, blend)}`)(best[0].split("|"))}, peaked at ${commas(best[1])} (layer ${best[2]}, ${best[3]} rule sets tried)` : "";
+  const html = (PK.phase === "backwards" ? `<b class="down">going backwards</b>${PK.busy ? " · baking the peak" : ""}` : PK.phase === "peak" ? `<b class="peak">at its peak</b>${pk}` : PK.phase ? `<b class="up">organising</b>${pk}` : "") + learned;
   if (html !== PK.html) { PK.html = html; setHTML(el, html); }
 }
 function momentCheck(s) {
@@ -5009,7 +5030,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

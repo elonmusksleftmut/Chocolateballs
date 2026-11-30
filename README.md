@@ -112,6 +112,11 @@ Under any set of rules a field organises, peaks, then goes backwards. When its e
 - **Holding the peak:** while the field rises, each new high is held (at most every 4 seconds): the view as it was, plus the raw trail data behind it. That's cheap to keep, so the peak survives after the live trails move on.
 - **Keeping the peak:** once the field has gone backwards, the held peak is baked at double the Bake's detail (1024 px planes, up to 140,000 segments per layer), one layer at a time so the view keeps running, and kept with its step and score, as a 2400 px picture carrying the field's seal. Then the next cycle begins.
 - **Switching rules on the way down:** with Evolving rules on, a field confirmed going backwards moves its layers to new rules at once, rather than waiting out a stall. The peak is already held, so it still gets baked. The new rules are ones the layer hasn't used, and your locked choices still hold. Only the layers you run switch; other people's layers in the Comp are left alone. The event log says when it happens.
+- **Learning what peaks high:** each layer remembers how high every rule set it ran peaked (up to 300 sets, saved with the field), and the next switch favours what worked.
+  - Each ingredient (colour rule, palette and blend) is scored by the average peak of the sets that used it. The colour rule counts for half, palette and blend a quarter each.
+  - A candidate's chance grows with that score. An ingredient never tried gets the average plus a little, so the field keeps exploring.
+  - In a test where one colour rule always peaked five times higher, it was chosen 48% of the time, against 14% by chance, while the rest went on being tried.
+  - The panel shows the best rule set so far and how high it peaked.
 - **Where peaks go:** the newest peaks show in the panel, and a click opens one full size. Your browser keeps the newest 12 per field. In a shared field you're running, each peak is also saved as one of the field's moments, so everyone sees it.
 
 ## Hexfield 1 (hexfield.org/1)
