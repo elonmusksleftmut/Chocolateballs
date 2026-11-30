@@ -196,6 +196,14 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .pbox{display:grid;grid-template-columns:minmax(0,640px) minmax(0,300px);gap:20px;width:100%;max-width:980px;align-items:start}
 .pbox canvas{width:100%;aspect-ratio:1;display:block;background:var(--void);border:1px solid var(--rule);touch-action:none;cursor:grab}
 .pside .cap{margin:0 0 10px}
+.skview{position:relative}
+.skview canvas{width:100%;aspect-ratio:1;display:block;background:var(--void);border:1px solid var(--rule);touch-action:none}
+.skview canvas[hidden]{display:none}
+#skinGL{cursor:grab}
+.skstat{display:flex;align-items:baseline;gap:10px;font:11.5px/1.3 var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.12em}
+.skstat b{font:600 28px/1 var(--mono);color:var(--ink);letter-spacing:0}
+.skstat i{display:inline-flex;gap:4px;font-style:normal}
+.skstat i span{width:14px;height:14px;border:1px solid var(--rule);display:inline-block}
 
 @media (max-width:860px){
   .pbox{grid-template-columns:minmax(0,1fr)}
@@ -239,7 +247,31 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
           <label for="rTile">Tiling <input type="range" id="rTile" min="0.4" max="4" step="0.1" value="1.2"><output id="oTile">1.2×</output></label>
         </div>
         <div class="swatches" id="propLib"></div>
-        <div class="btns" style="margin-top:14px"><button id="bLike" type="button" class="primary">More like this</button><button id="bPropPng" type="button">Save picture</button><button id="bPropClose" type="button">Close</button></div>
+        <div class="btns" style="margin-top:14px"><button id="bLike" type="button" class="primary">More like this</button><button id="bPropSkin" type="button">Make skin</button><button id="bPropPng" type="button">Save picture</button><button id="bPropClose" type="button">Close</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="props" id="skinLab" hidden role="dialog" aria-modal="true" aria-label="Skin lab">
+    <div class="pbox">
+      <div>
+        <div class="skview"><canvas id="skinGL" width="900" height="900"></canvas><canvas id="skin2D" width="900" height="900" hidden></canvas></div>
+        <div class="btns" style="margin-top:10px">
+          <button id="skVWeapon" type="button" aria-pressed="true">Weapon</button><button id="skVPattern" type="button" aria-pressed="false">Pattern</button><button id="skVUV" type="button" aria-pressed="false">UV map</button><button id="skProof" type="button" aria-pressed="false">Proof</button>
+        </div>
+      </div>
+      <div class="pside">
+        <p class="cap" id="skCap"></p>
+        <div class="skstat"><span>Illusion</span><b id="skShift">0</b><i id="skSw"></i></div>
+        <div class="btns" style="margin:12px 0"><button id="skEvolve" type="button" class="primary" aria-pressed="false">Evolve</button><button id="skLive" type="button" aria-pressed="false">Live field</button><button id="skNew" type="button">New start</button></div>
+        <div class="ctl">
+          <label class="sel" for="skName">Name <input type="text" id="skName" maxlength="40"></label>
+          <label for="skWear">Wear <input type="range" id="skWear" min="0" max="1" step="0.001" value="0.05"><output id="oSkWear">0.050</output></label>
+          <label for="skSeed">Pattern seed <input type="range" id="skSeed" min="0" max="999" step="1" value="1"><output id="oSkSeed">1</output></label>
+          <label for="skScale">Scale <input type="range" id="skScale" min="0.5" max="5" step="0.1" value="2"><output id="oSkScale">2.0×</output></label>
+        </div>
+        <p class="cap" id="skWearName" style="margin:6px 0 0"></p>
+        <div class="swatches" id="skSrc"></div>
+        <div class="btns" style="margin-top:14px"><button id="skSave" type="button" class="primary">Save to catalogue</button><button id="skExPat" type="button">Pattern</button><button id="skExTex" type="button">Texture</button><button id="skExUV" type="button">UV map</button><button id="skClose" type="button">Close</button></div>
       </div>
     </div>
   </div>
@@ -287,6 +319,12 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="lkbars" id="lkBars"></div>
       <div class="ctl" style="margin-top:10px"><label class="sel" for="sAim">Aim <select id="sAim"></select></label></div>
       <div class="swatches" id="lkLib"></div>
+    </section>
+
+    <section id="skinsSec">
+      <h2>Skins <span id="skCount">0</span></h2>
+      <div class="btns"><button id="bSkinLab" type="button">Skin lab</button></div>
+      <div class="swatches" id="skList"></div>
     </section>
 
     <section class="mem">
@@ -2779,7 +2817,7 @@ function openViewer(src, cap, dl, video, link) {
   if (dl && canDownload) { a.href = src; a.download = dl; } else a.removeAttribute("href");
   $("viewer").hidden = false; $("viewClose").focus();
 }
-function closeViewer() { $("viewer").hidden = true; stopTimeline(); $("viewVid").pause(); setViewLink(""); }
+function closeViewer() { $("viewer").hidden = true; stopTimeline(); $("viewVid").pause(); setViewLink(""); if (SK.reopen) { SK.reopen = false; skinShow(); } }
 // a moment or a timeline frame open in the viewer has its own link: hexfield.org/#m=<id> or #t=<step>
 let viewLink = "";
 function setViewLink(h) {
@@ -3222,6 +3260,379 @@ $("props").addEventListener("click", e => { if (e.target === $("props")) closePr
   cv.addEventListener("pointerdown", e => { PR3.drag = true; PR3.spin = false; px = e.clientX; py = e.clientY; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener("pointermove", e => { if (!PR3.drag) return; PR3.yaw += (e.clientX - px) * 0.01; PR3.pitch = Math.max(-1.4, Math.min(1.4, PR3.pitch + (e.clientY - py) * 0.01)); px = e.clientX; py = e.clientY; });
   const end = () => { PR3.drag = false; }; cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+}
+// ================= skins =================
+// Munker-White skins: a tileable stripe grating, with a look's trails painted in one test colour. Half the trails
+// replace stripe A and half replace stripe B, so the same colour sits between different neighbours and looks different.
+// The strength is measured with a simple assimilation model (Oklab, blurred at the stripe scale) and evolved.
+const s2l = c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+const l2s = c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+function toOk(rgb) {
+  const [r, g, b] = rgb.map(s2l);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function fromOk([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map(v => Math.max(0, Math.min(1, l2s(Math.max(0, v)))));
+}
+const okFit = c => toOk(fromOk(c));
+const okDist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+const okCss = c => { const [r, g, b] = fromOk(c).map(v => Math.round(v * 255)); return `rgb(${r},${g},${b})`; };
+const okHueWord = c => { const [r, g, b] = fromOk(c), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d < 0.08) return mx > 0.7 ? "white" : mx < 0.25 ? "black" : "grey"; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360; return [[15, "red"], [40, "orange"], [55, "amber"], [70, "yellow"], [100, "lime"], [150, "green"], [175, "teal"], [195, "cyan"], [220, "azure"], [255, "blue"], [285, "violet"], [320, "magenta"], [345, "pink"], [361, "red"]].find(([lim]) => h < lim)[1]; };
+const STRIPE_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]];
+// the source: a swatch mirrored 2×2 (so it tiles), as brightness, hue and saturation, plus a tileable low-frequency field
+function skinSource(img, N) {
+  const c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d"), h = N / 2;
+  x.imageSmoothingQuality = "high";
+  for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.save(); x.translate(sx < 0 ? N : 0, sy < 0 ? N : 0); x.scale(sx, sy); x.drawImage(img, 0, 0, h, h); x.restore(); }
+  return skinSourceFrom(x.getImageData(0, 0, N, N).data, N);
+}
+function skinSourceFrom(px, N) {
+  const lum = new Float32Array(N * N), hue = new Float32Array(N * N), sat = new Float32Array(N * N), fld = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) {
+    const r = px[i * 4] / 255, g = px[i * 4 + 1] / 255, b = px[i * 4 + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    lum[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b; sat[i] = mx ? d / mx : 0;
+    let hh = 0; if (d > 1e-6) { hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; } hue[i] = hh / 6 * 2 * Math.PI;
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x / N * 2 * Math.PI, v = y / N * 2 * Math.PI; fld[y * N + x] = 0.5 * Math.sin(u + 1.3) + 0.4 * Math.sin(2 * v + 0.4) + 0.35 * Math.sin(u + v + 2.1) + 0.25 * Math.sin(2 * u - v); }
+  const sorted = Float32Array.from(lum).sort();
+  return { N, lum, hue, sat, fld, sorted };
+}
+// labels: 0 stripe A, 1 stripe B, 2 test colour on A's place (sits among B), 3 test colour on B's place (sits among A)
+function skinLabels(P, src, M) {
+  const S = src.N, N = M || S, lab = new Uint8Array(N * N), thr = src.sorted[Math.min(N * N - 1, Math.floor(P.q * N * N))], [sa, sb] = STRIPE_DIRS[P.dir], ca = Math.cos(P.split), sn = Math.sin(P.split);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, j = N === S ? i : Math.floor(y * S / N) * S + Math.floor(x * S / N), ph = ((sa * x + sb * y) * P.k / N) % 1, A = (ph + 1) % 1 < 0.5;
+    let L = A ? 0 : 1;
+    if (src.lum[j] > thr) {
+      const cls = (Math.cos(src.hue[j]) * ca + Math.sin(src.hue[j]) * sn) * src.sat[j] + P.mix * src.fld[j] > 0;
+      if (cls && A) L = 2; else if (!cls && !A) L = 3;
+    }
+    lab[i] = L;
+  }
+  return lab;
+}
+const stripePx = (P, N) => N / (P.k * Math.hypot(...STRIPE_DIRS[P.dir])) / 2;
+// perceived colours: every pixel in Oklab, blurred at the stripe scale (assimilation), averaged over each test group
+function skinScore(P, src, others) {
+  const N = src.N, lab = skinLabels(P, src), cols = [P.A, P.B, P.T, P.T];
+  const ch = [0, 1, 2].map(c => { const a = new Float32Array(N * N); for (let i = 0; i < N * N; i++) a[i] = cols[lab[i]][c]; return a; });
+  const r = Math.max(1, Math.round(stripePx(P, N) * 0.9)), bl = ch.map(a => boxBlur(boxBlur(a, N, r), N, r));
+  const m2 = [0, 0, 0], m3 = [0, 0, 0]; let n2 = 0, n3 = 0;
+  for (let i = 0; i < N * N; i++) { if (lab[i] === 2) { n2++; for (let c = 0; c < 3; c++) m2[c] += bl[c][i]; } else if (lab[i] === 3) { n3++; for (let c = 0; c < 3; c++) m3[c] += bl[c][i]; } }
+  if (!n2 || !n3) return { f: 0, shift: 0, p2: P.T, p3: P.T };
+  const p2 = m2.map(v => v / n2), p3 = m3.map(v => v / n3), shift = Math.hypot(0.6 * (p2[0] - p3[0]), p2[1] - p3[1], p2[2] - p3[2]) * 100; // colour shifts count more than lightness
+  const c2 = n2 / (N * N), c3 = n3 / (N * N), vis = ramp(Math.min(okDist(P.T, P.A), okDist(P.T, P.B)), 0.05, 0.12);
+  let nov = 1; for (const o of others || []) { const d = okDist(P.T, o.T) + okDist(P.A, o.A) + okDist(P.B, o.B); nov = Math.min(nov, 0.4 + 0.6 * ramp(d, 0, 0.15)); }
+  const w = stripePx(P, N) * 1024 / N, fine = ramp(w, 4, 6) * (1 - ramp(w, 40, 60));
+  return { f: shift * Math.min(1, c2 / 0.04) * Math.min(1, c3 / 0.04) * vis * nov * fine, shift, p2, p3, cover: c2 + c3 };
+}
+function skinSeedParams(src, rnd) {
+  // the test colour starts near the swatch's own light; the two stripes push it opposite ways round the hue circle
+  let sr = 0, sg = 0, sb = 0, n = 0;
+  const thr = src.sorted[Math.floor(0.6 * src.N * src.N)];
+  for (let i = 0; i < src.N * src.N; i += 7) if (src.lum[i] > thr) { const h = src.hue[i]; sr += Math.cos(h) * src.sat[i]; sg += Math.sin(h) * src.sat[i]; n++; }
+  const th = Math.atan2(sg, sr) + rnd() * 0.6, T = okFit([0.62 + rnd() * 0.12, 0.06 * Math.cos(th), 0.06 * Math.sin(th)]);
+  const d = th + Math.PI / 2 + (rnd() - 0.5), A = okFit([T[0] + (rnd() - 0.5) * 0.15, T[1] + 0.13 * Math.cos(d), T[2] + 0.13 * Math.sin(d)]), B = okFit([T[0] + (rnd() - 0.5) * 0.15, T[1] - 0.13 * Math.cos(d), T[2] - 0.13 * Math.sin(d)]);
+  return { T, A, B, dir: Math.floor(rnd() * STRIPE_DIRS.length), k: 24 + Math.floor(rnd() * 40), q: 0.55 + rnd() * 0.2, split: rnd() * Math.PI * 2, mix: rnd() * 0.4 };
+}
+function skinMutate(P, rnd, sc) {
+  const g = () => (rnd() + rnd() + rnd() - 1.5) * sc, Q = { ...P, T: P.T.slice(), A: P.A.slice(), B: P.B.slice() };
+  const what = rnd();
+  if (what < 0.5) { for (const key of ["T", "A", "B"]) if (rnd() < 0.6) Q[key] = okFit([Q[key][0] + g() * 0.1, Q[key][1] + g() * 0.08, Q[key][2] + g() * 0.08]); }
+  else if (what < 0.68) Q.k = Math.max(6, Math.min(160, Q.k + Math.round(g() * 12) || (rnd() < 0.5 ? 1 : -1)));
+  else if (what < 0.76) Q.dir = Math.floor(rnd() * STRIPE_DIRS.length);
+  else if (what < 0.88) Q.q = Math.max(0.3, Math.min(0.9, Q.q + g() * 0.1));
+  else { Q.split += g() * 1.2; Q.mix = Math.max(0, Math.min(1, Q.mix + g() * 0.3)); }
+  return Q;
+}
+// draw the pattern; proof swaps both stripes for one grey so the two test groups show they are the same colour
+function skinPaint(P, src, proof, M) {
+  const N = M || src.N, lab = skinLabels(P, src, N), out = new ImageData(N, N), d = out.data, grey = toOk([0.5, 0.5, 0.5]);
+  const rgb = [proof ? grey : P.A, proof ? grey : P.B, P.T, P.T].map(c => fromOk(c).map(v => Math.round(v * 255)));
+  for (let i = 0; i < N * N; i++) { const c = rgb[lab[i]]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; }
+  return out;
+}
+// ----- the weapon: an original rifle built from boxes and a barrel, with its own UV islands packed into one map
+const RIFLE = [
+  { name: "Receiver", box: [0, 0.02, 0, 1.1, 0.26, 0.13] },
+  { name: "Handguard", box: [0.9, 0, 0, 0.62, 0.19, 0.12] },
+  { name: "Barrel", cyl: [1.21, 0.03, 0, 0.72, 0.032] },
+  { name: "Stock", box: [-0.9, -0.03, 0, 0.66, 0.22, 0.1] },
+  { name: "Grip", box: [-0.24, -0.26, 0, 0.12, 0.3, 0.1], shear: 0.3 },
+  { name: "Magazine", box: [0.26, -0.33, 0, 0.16, 0.4, 0.09], shear: -0.32 },
+  { name: "Sight", box: [0.05, 0.2, 0, 0.5, 0.09, 0.06] },
+];
+function rifleBuild() {
+  // every part unwraps to a rectangle of faces at one texel density; the rectangles are shelf-packed into the map
+  const items = RIFLE.map(p => {
+    if (p.cyl) { const [, , , len, r] = p.cyl; return { p, w: len, h: 2 * Math.PI * r }; }
+    const [, , , L, H, W] = p.box; return { p, w: 2 * L + 0.02, h: 2 * H + W + 0.04 };
+  });
+  const pack = sc => { let x = 0, y = 0, rowH = 0, pad = 0.012; const out = []; for (const it of [...items].sort((a, b) => b.h - a.h)) { const w = it.w * sc, h = it.h * sc; if (x + w + pad > 1) { x = 0; y += rowH + pad; rowH = 0; } out.push({ it, x: x + pad, y: y + pad, w, h }); x += w + pad; rowH = Math.max(rowH, h); } return { out, H: y + rowH + 2 * pad }; };
+  let lo = 0.05, hi = 3; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; pack(m).H <= 1 ? lo = m : hi = m; }
+  const { out } = pack(lo), sc = lo, pos = [], nrm = [], uv = [], idx = [], islands = [];
+  const quad = (P, n, U) => { const o = pos.length / 3; for (let i = 0; i < 4; i++) { pos.push(...P[i]); nrm.push(...n); uv.push(...U[i]); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
+  for (const { it, x, y } of out) {
+    const p = it.p;
+    if (p.cyl) {
+      const [x0, cy, cz, len, r] = p.cyl, seg = 32, base = pos.length / 3;
+      islands.push({ name: p.name, rects: [[x, y, len * sc, 2 * Math.PI * r * sc]] });
+      for (let j = 0; j <= seg; j++) for (let i = 0; i <= 1; i++) { const a = j / seg * 2 * Math.PI; pos.push(x0 + i * len, cy + r * Math.cos(a), cz + r * Math.sin(a)); nrm.push(0, Math.cos(a), Math.sin(a)); uv.push(x + i * len * sc, y + j / seg * 2 * Math.PI * r * sc); }
+      for (let j = 0; j < seg; j++) { const a = base + j * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+      continue;
+    }
+    const [cx, cy, cz, L, H, W] = p.box, sh = p.shear || 0, hx = L / 2, hy = H / 2, hz = W / 2;
+    const V = (dx, dy, dz) => [cx + dx + sh * dy, cy + dy, cz + dz];
+    const R = (u0, v0, w, h) => [[u0, v0 + h], [u0 + w, v0 + h], [u0 + w, v0], [u0, v0]].map(([u, v]) => [x + u * sc, y + v * sc]);
+    const g = 0.01, rects = [];
+    const face = (P, n, u0, v0, w, h) => { quad(P, n, R(u0, v0, w, h)); rects.push([x + u0 * sc, y + v0 * sc, w * sc, h * sc]); };
+    face([V(-hx, -hy, hz), V(hx, -hy, hz), V(hx, hy, hz), V(-hx, hy, hz)], [0, 0, 1], 0, 0, L, H);
+    face([V(hx, -hy, -hz), V(-hx, -hy, -hz), V(-hx, hy, -hz), V(hx, hy, -hz)], [0, 0, -1], L + g, 0, L, H);
+    face([V(-hx, hy, hz), V(hx, hy, hz), V(hx, hy, -hz), V(-hx, hy, -hz)], [0, 1, 0], 0, H + g, L, W);
+    face([V(-hx, -hy, -hz), V(hx, -hy, -hz), V(hx, -hy, hz), V(-hx, -hy, hz)], [0, -1, 0], L + g, H + g, L, W);
+    face([V(hx, -hy, hz), V(hx, -hy, -hz), V(hx, hy, -hz), V(hx, hy, hz)], [1, 0, 0], 0, H + W + 2 * g, W, H);
+    face([V(-hx, -hy, -hz), V(-hx, -hy, hz), V(-hx, hy, hz), V(-hx, hy, -hz)], [-1, 0, 0], W + g, H + W + 2 * g, W, H);
+    islands.push({ name: p.name, rects });
+  }
+  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), idx: new Uint32Array(idx), islands };
+}
+// CS-style wear tiers by float value
+const WEAR = [[0.07, "Factory New"], [0.15, "Minimal Wear"], [0.38, "Field-Tested"], [0.45, "Well-Worn"], [1.01, "Battle-Scarred"]];
+const wearName = f => WEAR.find(([lim]) => f < lim)[1];
+// bake the pattern into the weapon's map: the pattern seed sets offset and rotation, wear strips paint from edges and
+// exposed spots first (alpha 0 = bare metal)
+function skinBake(patData, Np, model, o, M) {
+  const out = new Uint8ClampedArray(M * M * 4), r = NL.mulberry32((o.seed * 2654435761) >>> 0), ox = r(), oy = r(), th = r() * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th), sc = o.scale;
+  const noise = (x, y) => vn3(x, y, 1.7) * 0.6 + vn3(x * 2.1, y * 2.1, 9.1) * 0.3 + vn3(x * 5.3, y * 5.3, 3.3) * 0.1;
+  for (const isl of model.islands) for (const [rx, ry, rw, rh] of isl.rects) {
+    const x0 = Math.floor(rx * M), y0 = Math.floor(ry * M), x1 = Math.ceil((rx + rw) * M), y1 = Math.ceil((ry + rh) * M);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const u = x / M, v = y / M, pu = ((u * c - v * sn) * sc + ox) % 1, pv = ((u * sn + v * c) * sc + oy) % 1;
+      const px = Math.floor(((pu + 1) % 1) * Np), py = Math.floor(((pv + 1) % 1) * Np), k = (py * Np + px) * 4, q = (y * M + x) * 4;
+      const edge = Math.min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y) / (M * 0.012), wv = noise(x / M * 24, y / M * 24) * 0.75 + (1 - Math.min(1, edge)) * 0.45;
+      const bare = wv > 1.1 - o.wear * 0.62, grime = 1 - o.wear * 0.22 * noise(x / M * 9 + 4, y / M * 9);
+      out[q] = patData[k] * grime; out[q + 1] = patData[k + 1] * grime; out[q + 2] = patData[k + 2] * grime; out[q + 3] = bare ? 0 : 255;
+    }
+  }
+  return out;
+}
+// ----- the skin lab
+const SK = { P: null, best: null, view: "weapon", proof: false, evolving: false, live: false, srcImg: null, src: null, srcMid: null, it: 0, stall: 0, sc: 1, opts: { wear: 0.05, seed: 1, scale: 2 }, cat: [], editing: null, dirty: true, lastBake: 0, lastLive: 0, yaw: 0.35, pitch: 0.18, raf: 0, model: null, gl: null, reopen: false, from: null };
+const SK_NOUNS = ["Afterimage", "Mirage", "Doppel", "Phantom Band", "Lockstep", "Twinline", "Ghost Weave", "Assimilate", "Crossfade", "Echo Grid", "Half Truth", "Same Twice", "Stripe Lie", "Borrowed Light"];
+const cap1 = w => w.charAt(0).toUpperCase() + w.slice(1);
+function skinAutoName(P) { const h = Math.abs(Math.round(P.T[1] * 997 + P.T[2] * 631 + P.k * 17 + P.dir * 3)) % SK_NOUNS.length; return `${cap1(okHueWord(P.T))} ${SK_NOUNS[h]}`; }
+const loadImg = src => new Promise((res, rej) => { if (typeof src !== "string") return res(src); const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+function skinOthers() { return SK.cat.filter(k => k.id !== SK.editing).map(k => k.P); }
+function skinLiveSquare() {
+  // the middle half of the live view, as a source that changes with the field
+  const src = view.gl && GLR.ok && !GLR.lost ? renderGLStill(1024) : (() => { const c = document.createElement("canvas"); c.width = c.height = W; const x = c.getContext("2d"); x.fillStyle = "#05060a"; x.fillRect(0, 0, W, W); x.drawImage(rim, 0, 0); x.drawImage(trail, 0, 0); return c; })();
+  const S0 = src.width, c = document.createElement("canvas"); c.width = c.height = 512; c.getContext("2d").drawImage(src, S0 * 0.25, S0 * 0.25, S0 * 0.5, S0 * 0.5, 0, 0, 512, 512); return c;
+}
+async function skinSetSource(img) {
+  SK.srcImg = await loadImg(img); SK.src = skinSource(SK.srcImg, 256); SK.srcMid = skinSource(SK.srcImg, 512);
+  if (SK.P) SK.best = skinScore(SK.P, SK.src, skinOthers());
+  SK.dirty = true;
+}
+async function skinOpen(from) {
+  SK.from = from; SK.editing = from.P ? from.id : null;
+  SK.P = from.P ? JSON.parse(JSON.stringify(from.P)) : null;
+  if (from.opts) SK.opts = { ...from.opts };
+  SK.live = false; $("skLive").setAttribute("aria-pressed", "false");
+  await skinSetSource(from.img);
+  if (!SK.P) { SK.P = skinSeedParams(SK.src, Math.random); SK.best = skinScore(SK.P, SK.src, skinOthers()); }
+  $("skName").value = from.name || skinAutoName(SK.P);
+  $("skWear").value = String(SK.opts.wear); $("skSeed").value = String(SK.opts.seed); $("skScale").value = String(SK.opts.scale);
+  skinSliders(); skinSrcList(); skinShow();
+}
+function skinShow() {
+  closeProps();
+  if (!skinGL()) { $("skVWeapon").hidden = true; SK.view = SK.view === "weapon" ? "pattern" : SK.view; }
+  skinView(SK.view); $("skinLab").hidden = false; SK.dirty = true;
+  if (!SK.raf) SK.raf = requestAnimationFrame(skinLoop);
+}
+function skinClose() { $("skinLab").hidden = true; skinEvolve(false); }
+function skinSliders() {
+  setText($("oSkWear"), SK.opts.wear.toFixed(3)); setText($("oSkSeed"), String(SK.opts.seed)); setText($("oSkScale"), SK.opts.scale.toFixed(1) + "×");
+  setText($("skWearName"), wearName(SK.opts.wear));
+}
+function skinStat() {
+  const b = SK.best || { shift: 0 }, P = SK.P;
+  setText($("skShift"), String(Math.round(b.shift)));
+  $("skSw").innerHTML = P ? [P.A, P.T, P.B].map(c => `<span style="background:${okCss(c)}"></span>`).join("") : "";
+  setText($("skCap"), `${SK.it} tries · stripes ${Math.round(stripePx(P, 1024))} px at 1024`);
+}
+function skinEvolve(v) { SK.evolving = v; $("skEvolve").setAttribute("aria-pressed", String(v)); setText($("skEvolve"), v ? "Stop" : "Evolve"); }
+function skinView(v) {
+  SK.view = v;
+  for (const [id, k] of [["skVWeapon", "weapon"], ["skVPattern", "pattern"], ["skVUV", "uv"]]) $(id).setAttribute("aria-pressed", String(v === k));
+  $("skinGL").hidden = v !== "weapon"; $("skin2D").hidden = v === "weapon"; SK.dirty = true;
+}
+// ----- weapon preview
+const SKIN_VS = `#version 300 es
+in vec3 a_pos; in vec3 a_nrm; in vec2 a_uv; uniform mat4 u_mvp; uniform mat4 u_model;
+out vec3 v_pos; out vec3 v_nrm; out vec2 v_uv;
+void main() { v_uv = a_uv; vec4 w = u_model * vec4(a_pos, 1.0); v_pos = w.xyz; v_nrm = mat3(u_model) * a_nrm; gl_Position = u_mvp * vec4(a_pos, 1.0); }`;
+const SKIN_FS = `#version 300 es
+precision highp float;
+in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; uniform sampler2D u_tex; uniform vec3 u_eye; out vec4 o;
+void main() {
+  vec4 t = texture(u_tex, v_uv); float paint = t.a; vec3 N = normalize(v_nrm), V = normalize(u_eye - v_pos);
+  float h = dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)) * paint * 0.004 + (1.0 - paint) * -0.003;
+  vec3 dpx = dFdx(v_pos), dpy = dFdy(v_pos), r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1);
+  N = normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)); if (!gl_FrontFacing) N = -N;
+  vec3 L1 = normalize(vec3(-0.4, 0.8, 0.55)), L2 = normalize(vec3(0.7, 0.1, -0.5)), R = reflect(-V, N);
+  vec3 sky = mix(vec3(0.03, 0.035, 0.05), vec3(0.55, 0.6, 0.7), clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+  float d1 = max(0.0, dot(N, L1)), d2 = max(0.0, dot(N, L2)), fres = pow(1.0 - max(0.0, dot(N, V)), 5.0);
+  vec3 metal = vec3(0.18, 0.185, 0.19) * (d1 * 0.8 + 0.2) + sky * (0.25 + 0.5 * fres) + pow(max(0.0, dot(reflect(-L1, N), V)), 70.0) * 0.9;
+  vec3 coat = t.rgb * (d1 * 0.9 + d2 * 0.25 + 0.12) + sky * fres * 0.25 + pow(max(0.0, dot(reflect(-L1, N), V)), 36.0) * 0.22;
+  vec3 c = mix(metal, coat, paint);
+  o = vec4(pow(vec3(1.0) - exp(-c * 1.4), vec3(0.95)), 1.0);
+}`;
+function skinGL() {
+  if (SK.gl) return SK.gl;
+  try {
+    const gl = $("skinGL").getContext("webgl2", { antialias: true, preserveDrawingBuffer: true }); if (!gl) return null;
+    const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, SKIN_VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, SKIN_FS)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    const m = SK.model || (SK.model = rifleBuild()), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const buf = (data, name, n) => { const b = gl.createBuffer(), loc = gl.getAttribLocation(pr, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); };
+    buf(m.pos, "a_pos", 3); buf(m.nrm, "a_nrm", 3); buf(m.uv, "a_uv", 2);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW); gl.bindVertexArray(null);
+    SK.gl = gl; SK.pr = pr; SK.vao = vao; SK.n = m.idx.length; SK.tex = gl.createTexture(); SK.aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+    return gl;
+  } catch (e) { return null; }
+}
+function skinUpload(atlas, M) {
+  const gl = SK.gl; gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, M, M, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(atlas.buffer)); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (SK.aniso) gl.texParameterf(gl.TEXTURE_2D, SK.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+}
+function skinDraw3D() {
+  const gl = SK.gl; if (!gl) return;
+  const cv = $("skinGL"), w = cv.width, h = cv.height;
+  gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(-0.35, 0.05, 0))), dist = 4.7, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
+  gl.useProgram(SK.pr); const U = n => gl.getUniformLocation(SK.pr, n);
+  gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.uniform1i(U("u_tex"), 0);
+  gl.bindVertexArray(SK.vao); gl.drawElements(gl.TRIANGLES, SK.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
+}
+// the pattern, the baked map, and the map drawn with its islands outlined and named
+function skinPattern(M, src) { return skinPaint(SK.P, src || SK.srcMid, SK.proof, M); }
+function skinAtlas(M, pat) { return skinBake(pat.data, pat.width, SK.model || (SK.model = rifleBuild()), SK.opts, M); }
+function skinUVCanvas(M, atlas) {
+  const c = document.createElement("canvas"); c.width = c.height = M; const x = c.getContext("2d");
+  x.fillStyle = "#0b0d14"; x.fillRect(0, 0, M, M);
+  const id = new ImageData(M, M), d = id.data;
+  for (let i = 0; i < M * M; i++) { const a = atlas[i * 4 + 3]; if (!atlas[i * 4] && !atlas[i * 4 + 1] && !atlas[i * 4 + 2] && !a) { d[i * 4] = 11; d[i * 4 + 1] = 13; d[i * 4 + 2] = 20; } else if (!a) { d[i * 4] = 70; d[i * 4 + 1] = 72; d[i * 4 + 2] = 76; } else { d[i * 4] = atlas[i * 4]; d[i * 4 + 1] = atlas[i * 4 + 1]; d[i * 4 + 2] = atlas[i * 4 + 2]; } d[i * 4 + 3] = 255; }
+  x.putImageData(id, 0, 0);
+  x.lineWidth = Math.max(1, M / 512); x.strokeStyle = "rgba(255,255,255,.85)"; x.fillStyle = "#fff"; x.font = `600 ${Math.round(M / 48)}px ui-monospace, monospace`; x.textBaseline = "top";
+  for (const isl of SK.model.islands) {
+    for (const [rx, ry, rw, rh] of isl.rects) x.strokeRect(rx * M + 0.5, ry * M + 0.5, rw * M - 1, rh * M - 1);
+    const [rx, ry] = isl.rects[0]; x.fillStyle = "rgba(5,6,10,.75)"; const tw = x.measureText(isl.name).width; x.fillRect(rx * M + 4, ry * M + 4, tw + 10, M / 40); x.fillStyle = "#fff"; x.fillText(isl.name, rx * M + 9, ry * M + 6);
+  }
+  return c;
+}
+function skinRender() {
+  if (SK.view === "weapon") { const pat = skinPattern(512), atlas = skinAtlas(1024, pat); skinUpload(atlas, 1024); return; }
+  const cv = $("skin2D"), x = cv.getContext("2d"), n = cv.width;
+  if (SK.view === "pattern") {
+    // shown 2×2 so the seams can be checked
+    const pat = skinPattern(512), t = document.createElement("canvas"); t.width = t.height = 512; t.getContext("2d").putImageData(pat, 0, 0);
+    x.imageSmoothingEnabled = false; for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) x.drawImage(t, i * n / 2, j * n / 2, n / 2, n / 2);
+  } else { const pat = skinPattern(512), atlas = skinAtlas(1024, pat); x.imageSmoothingEnabled = true; x.drawImage(skinUVCanvas(1024, atlas), 0, 0, n, n); }
+}
+function skinLoop(now) {
+  SK.raf = 0; if ($("skinLab").hidden) return;
+  if (SK.evolving && SK.P) {
+    if (SK.live && view && now - SK.lastLive > 10000) { SK.lastLive = now; skinSetSource(skinLiveSquare()); }
+    const t0 = performance.now(), others = skinOthers();
+    while (performance.now() - t0 < 10) {
+      const Q = skinMutate(SK.P, Math.random, SK.sc), sc = skinScore(Q, SK.src, others); SK.it++;
+      if (sc.f >= SK.best.f) { if (sc.f > SK.best.f + 1e-6) { SK.stall = 0; SK.dirty = true; } SK.P = Q; SK.best = sc; } else SK.stall++;
+      if (SK.stall > 80) { SK.sc = SK.sc > 0.3 ? SK.sc * 0.7 : 1.4; SK.stall = 0; }
+    }
+    if (SK.dirty && !$("skName").dataset.typed) $("skName").value = skinAutoName(SK.P);
+  }
+  if (SK.dirty && now - SK.lastBake > (SK.evolving ? 600 : 0)) { SK.dirty = false; SK.lastBake = now; skinRender(); }
+  if (SK.view === "weapon") { if (!SK.drag && !SK.evolving) SK.yaw += 0.003; skinDraw3D(); }
+  if (SK.it % 5 === 0 || !SK.evolving) skinStat();
+  SK.raf = requestAnimationFrame(skinLoop);
+}
+// ----- sources, catalogue and exports
+function skinSrcList() {
+  const box = $("skSrc"); box.innerHTML = "";
+  for (const o of LK.lib.slice(0, 12)) { const b = document.createElement("button"); b.type = "button"; const im = document.createElement("img"); im.src = o.thumb; im.alt = ""; b.append(im); b.setAttribute("aria-label", `${o.look} ${o.score}%`); b.addEventListener("click", () => { SK.live = false; $("skLive").setAttribute("aria-pressed", "false"); skinSetSource(o.img); }); box.append(b); }
+}
+async function skinSave() {
+  if (!SK.P) return;
+  const id = SK.editing || Date.now().toString(36), img = typeof SK.srcImg.src === "string" ? SK.srcImg.src : SK.srcImg.toDataURL("image/webp", 0.86);
+  let thumb;
+  const prevView = SK.view; skinView("weapon"); if (SK.gl) { skinRender(); skinDraw3D(); const t = document.createElement("canvas"); t.width = t.height = 240; t.getContext("2d").drawImage($("skinGL"), 0, 0, 240, 240); thumb = pic(t, 0.8); }
+  else { const t = document.createElement("canvas"); t.width = t.height = 240; const pat = skinPattern(512), c = document.createElement("canvas"); c.width = c.height = 512; c.getContext("2d").putImageData(pat, 0, 0); t.getContext("2d").drawImage(c, 0, 0, 240, 240); thumb = pic(t, 0.8); }
+  skinView(prevView);
+  const rec = { id, name: $("skName").value.trim() || skinAutoName(SK.P), P: SK.P, img, opts: { ...SK.opts }, shift: Math.round(SK.best ? SK.best.shift : 0), thumb, t: Date.now() };
+  SK.cat = [rec, ...SK.cat.filter(k => k.id !== id)].slice(0, 100); SK.editing = id;
+  await idb.set("skins", SK.cat); skinCatalogue();
+  if (view) log(view.id, `skin saved: ${rec.name} · illusion ${rec.shift} · ${wearName(rec.opts.wear)}`, "ok");
+}
+function skinCatalogue() {
+  const box = $("skList"); box.innerHTML = ""; setText($("skCount"), String(SK.cat.length));
+  for (const k of SK.cat) {
+    const b = document.createElement("button"); b.type = "button"; b.title = `${k.name} · illusion ${k.shift} · ${wearName(k.opts.wear)} · seed ${k.opts.seed}`;
+    const im = document.createElement("img"); im.src = k.thumb; im.alt = "";
+    const sp = document.createElement("span"); sp.textContent = k.name;
+    b.append(im, sp); b.addEventListener("click", () => skinOpen(k)); box.append(b);
+  }
+}
+function skinExport(kind) {
+  if (!SK.P) return;
+  const big = skinSource(SK.srcImg, 1024), M = 2048, name = ($("skName").value.trim() || "skin").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const pat = skinPaint(SK.P, big, SK.proof, M);
+  let c;
+  if (kind === "pattern") { c = document.createElement("canvas"); c.width = c.height = M; c.getContext("2d").putImageData(pat, 0, 0); }
+  else {
+    const atlas = skinBake(pat.data, M, SK.model || (SK.model = rifleBuild()), SK.opts, M);
+    if (kind === "uv") c = skinUVCanvas(M, atlas);
+    else { c = document.createElement("canvas"); c.width = c.height = M; const id = new ImageData(M, M); id.data.set(atlas); c.getContext("2d").putImageData(id, 0, 0); }
+  }
+  const label = { pattern: "pattern, tiles seamlessly", texture: "colour map, alpha 0 = bare metal", uv: "UV map with islands" }[kind];
+  SK.reopen = true; $("skinLab").hidden = true;
+  openViewer(c.toDataURL("image/png"), `${$("skName").value} · ${label} · ${M} × ${M}`, `hexfield-${name}-${kind}.png`);
+}
+$("skEvolve").addEventListener("click", () => skinEvolve(!SK.evolving));
+$("skLive").addEventListener("click", async () => { if (!view) return; SK.live = !SK.live; $("skLive").setAttribute("aria-pressed", String(SK.live)); if (SK.live) { SK.lastLive = performance.now(); await skinSetSource(skinLiveSquare()); } });
+$("skNew").addEventListener("click", () => { SK.P = skinSeedParams(SK.src, Math.random); SK.best = skinScore(SK.P, SK.src, skinOthers()); SK.editing = null; SK.it = 0; delete $("skName").dataset.typed; $("skName").value = skinAutoName(SK.P); SK.dirty = true; });
+$("skProof").addEventListener("click", () => { SK.proof = !SK.proof; $("skProof").setAttribute("aria-pressed", String(SK.proof)); SK.dirty = true; });
+$("skVWeapon").addEventListener("click", () => skinView("weapon"));
+$("skVPattern").addEventListener("click", () => skinView("pattern"));
+$("skVUV").addEventListener("click", () => skinView("uv"));
+$("skName").addEventListener("input", () => { $("skName").dataset.typed = "1"; });
+$("skWear").addEventListener("input", e => { SK.opts.wear = +e.target.value; skinSliders(); SK.dirty = true; });
+$("skSeed").addEventListener("input", e => { SK.opts.seed = +e.target.value; skinSliders(); SK.dirty = true; });
+$("skScale").addEventListener("input", e => { SK.opts.scale = +e.target.value; skinSliders(); SK.dirty = true; });
+$("skSave").addEventListener("click", skinSave);
+$("skExPat").addEventListener("click", () => skinExport("pattern"));
+$("skExTex").addEventListener("click", () => skinExport("texture"));
+$("skExUV").addEventListener("click", () => skinExport("uv"));
+$("skClose").addEventListener("click", skinClose);
+$("skinLab").addEventListener("click", e => { if (e.target === $("skinLab")) skinClose(); });
+$("bSkinLab").addEventListener("click", () => {
+  if (SK.P) return skinShow();
+  if (LK.lib[0]) return skinOpen(LK.lib[0]);
+  if (view) skinOpen({ img: skinLiveSquare() });
+});
+$("bPropSkin").addEventListener("click", () => PR3.sw && skinOpen({ img: PR3.sw.img }));
+{
+  const cv = $("skinGL"); let px = 0, py = 0;
+  cv.addEventListener("pointerdown", e => { SK.drag = true; px = e.clientX; py = e.clientY; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if (!SK.drag) return; SK.yaw += (e.clientX - px) * 0.01; SK.pitch = Math.max(-1.3, Math.min(1.3, SK.pitch + (e.clientY - py) * 0.01)); px = e.clientX; py = e.clientY; });
+  const end = () => { SK.drag = false; }; cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
 }
 // ================= sound =================
 // each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
@@ -3962,7 +4373,7 @@ $("bErase").addEventListener("click", () => {
   if (view) log(view.id, "archive erased", "echo");
 });
 document.addEventListener("keydown", e => {
-  if (!$("props").hidden && e.key !== "Escape") return;
+  if ((!$("props").hidden || !$("skinLab").hidden) && e.key !== "Escape") return;
   if (e.target.closest && e.target.closest("input,button,select,textarea")) { if (e.key === " " || e.key === "Enter" || e.target.matches("input[type=text]")) return; }
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); setRunning(!set.running); }
@@ -3974,7 +4385,7 @@ document.addEventListener("keydown", e => {
   else if (k === "d") setDrift(!set.drift);
   else if (k === "e") setEvolve(!set.evolve);
   else if (k === "a") setSound(!SFX.on());
-  else if (k === "escape") { if (!$("props").hidden) closeProps(); else closeViewer(); }
+  else if (k === "escape") { if (!$("skinLab").hidden) skinClose(); else if (!$("props").hidden) closeProps(); else closeViewer(); }
 });
 // orbit: drag to turn, wheel or pinch to zoom, double-click to return to the one-point view
 const pointers = new Map(); let pinch0 = 0, zoom0 = 1;
@@ -3995,6 +4406,7 @@ tableEl.addEventListener("dblclick", () => { if (view && view.gl) home(); });
 (async () => {
   load(); renderArchive(); resize(true);
   idb.get("looks").then(v => { if (Array.isArray(v)) { LK.lib = v; renderLib(); } });
+  idb.get("skins").then(v => { if (Array.isArray(v)) { SK.cat = v; skinCatalogue(); } });
   GLR.tried = true; initGL();
   $("rSpeed").value = String(SPEEDS.indexOf(set.speed)); setText($("oSpeed"), set.speed + "×");
   $("rCount").value = String(PCOUNTS.indexOf(set.count)); setText($("oCount"), String(set.count));
@@ -4023,7 +4435,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), props: openProps, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

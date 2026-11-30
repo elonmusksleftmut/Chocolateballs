@@ -153,6 +153,18 @@ Click a swatch (or a look in the Comp's moments) to wrap it onto a game prop: sp
 - **More like this** starts a field from the recipe that made the look (same tables, palettes, blends and rules, new seeds). From the Comp it takes you to a solo field.
 - **Save picture** renders the prop as a PNG.
 
+## Skins (Munker-White)
+
+The skin lab turns a look into a weapon skin that runs the Munker-White illusion. The pattern is a stripe grating in two colours (A and B), with the look's trails painted in a single test colour. Half the trails replace the A stripes and half replace the B stripes. The same physical colour then sits between different neighbours, so it looks like two different colours. "Proof" swaps the stripes for grey to show the two groups are identical.
+
+- **Measuring it:** every pixel is put in Oklab and blurred at the stripe scale (a simple assimilation model). The two test groups are averaged, and the difference between them is the "Illusion" number. Hue and chroma count more than lightness, so it favours colour shifts over plain White's-illusion brightness.
+- **Evolving it:** a (1+1) evolution mutates the three colours, stripe direction and count, how much of the look becomes test colour, and how the trails split into the two groups (by their original hue plus a smooth field). Stripes stay 6–40 px wide at 1024. Designs close to ones already in the catalogue score lower, so the catalogue doesn't repeat itself. "Live field" feeds the running field in as the source every 10 seconds, so the design follows the sim.
+- **Tiling:** the source is mirrored 2×2 and the stripes use whole-number directions and counts, so the pattern tiles without seams. The Pattern view shows it 2×2.
+- **The weapon and its map:** an original rifle built from boxes and a barrel (receiver, handguard, barrel, stock, grip, magazine, sight). Each part unwraps into its own UV islands, packed into one map. The "UV map" view draws the baked skin with every island outlined and named.
+- **Wear and pattern seed**, as on CS skins: the seed sets where the pattern lands (offset and rotation). The wear float strips paint from edges and exposed spots first: Factory New below 0.07, Minimal Wear below 0.15, Field-Tested below 0.38, Well-Worn below 0.45, Battle-Scarred above. Bare metal renders as metal.
+- **Exports (2048 px PNG):** the tiling pattern; the colour map baked on the rifle's UVs, with alpha 0 where the metal shows; and the UV map with islands.
+- **Catalogue:** saved skins keep their design, source, wear, seed, scale and illusion strength in the browser (up to 100). Click one to reopen it.
+
 ## Evolving rules
 
 A layer that stops finding new structure changes its own rules. Every 12,000 steps it counts its new structures (emergent credit counts triple). If a window brings fewer than 2.5, it moves to a palette, blend and colour rule it has never used. The new set also can't match another layer's current one, and the palette always changes.
