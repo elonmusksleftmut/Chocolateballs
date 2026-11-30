@@ -620,7 +620,7 @@ for (let ry = 0; ry < SR; ry++) for (let rx = 0; rx < SR; rx++) macroOfRegion[ry
 
 // scratch outputs, so hot paths allocate nothing
 let SPX = 0, SPY = 0, SRG = 0, SBN = 0, SLEN = 0, NX = 0, NY = 0, NZ = 0;
-let strict = true, evolveOn = true, evoLock = {}, aimKey = "";
+let strict = true, evolveOn = true, evoLock = {}, aimKey = "", pool = null;
 const EVO_WINDOW = 12000;
 const logs = [];
 const logEv = (id, msg, cls) => { logs.push([id, msg, cls || ""]); if (logs.length > 40) logs.shift(); };
@@ -1158,10 +1158,16 @@ class Field {
   // each ingredient's average peak; a candidate scores by its ingredients (the colour rule counts most), and an
   // ingredient never tried yet gets the average plus a little, so the field keeps exploring
   peakChoice(cands) {
-    const P = this.evo && this.evo.peaks, keys = P ? Object.keys(P) : [];
-    if (keys.length < 2) return cands[Math.floor(this.rng() * cands.length)];
-    const avg = [{}, {}, {}], all = keys.map(k => P[k]), mean = all.reduce((a, b) => a + b, 0) / all.length, sd = Math.sqrt(all.reduce((a, b) => a + (b - mean) ** 2, 0) / all.length) || 1;
-    for (const k of keys) k.split("|").forEach((part, j) => { const a = avg[j][part] || (avg[j][part] = [0, 0]); a[0] += P[k]; a[1]++; });
+    const P = this.evo && this.evo.peaks, keys = P ? Object.keys(P) : [], shared = pool && pool.space === (this.d3 ? "3d" : "2d") ? pool.map : null;
+    // this layer's own peaks as shares of its own average, beside the Comp's pool (every field's peaks against that
+    // field's average, counted more the more peaks back them)
+    const pts = [];
+    if (keys.length) { const m = keys.reduce((a, k) => a + P[k], 0) / keys.length || 1; for (const k of keys) pts.push([k, P[k] / m, 1]); }
+    if (shared) for (const k in shared) pts.push([k, shared[k][1], Math.min(3, shared[k][0]) * 0.5]);
+    if (keys.length < 2 && pts.length - keys.length < 2) return cands[Math.floor(this.rng() * cands.length)];
+    const W = pts.reduce((a, p) => a + p[2], 0), mean = pts.reduce((a, p) => a + p[1] * p[2], 0) / W;
+    const sd = Math.sqrt(pts.reduce((a, p) => a + p[2] * (p[1] - mean) ** 2, 0) / W) || 0.1, avg = [{}, {}, {}];
+    for (const [k, v, w] of pts) k.split("|").forEach((part, j) => { const a = avg[j][part] || (avg[j][part] = [0, 0]); a[0] += v * w; a[1] += w; });
     const val = (j, part) => { const a = avg[j][part]; return a ? a[0] / a[1] : mean + 0.25 * sd; };
     const w = cands.map(c => { const sc = 0.25 * val(0, c.pal) + 0.25 * val(1, c.blend) + 0.5 * val(2, c.rule); return Math.exp(Math.max(-30, Math.min(30, 2 * (sc - mean) / sd))); });
     let r = this.rng() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < cands.length; i++) { r -= w[i]; if (r <= 0) return cands[i]; }
@@ -1843,10 +1849,12 @@ self.onmessage = async e => {
     else if (m.t === "evolve") { evolveOn = m.v; evoLock = m.lock || {}; }
     else if (m.t === "evolveNow" && E && evolveOn && !aimKey) {
       // the page saw the field go backwards: every layer run here moves to rules it hasn't used
-      let moved = false; const ms = E.members;
+      let moved = false; const ms = E.members, mine = ms.filter(f => E.local(f));
+      if (m.peak > 0 && mine.length) post({ t: "rulePeak", peak: Math.round(m.peak), space: mine[0].d3 ? "3d" : "2d", combos: mine.map(f => f.comboKey()) });
       for (const f of ms) if (E.local(f)) { if (m.peak > 0) f.notePeak(m.peak); const text = f.evolveCheck(ms.filter(o => o !== f).map(o => o.comboKey()), evoLock, true); if (text) { E.recipe.members[f.idx] = f.r; moved = true; logEv(E.id, `layer ${f.name} went backwards past its peak at step ${commas(f.step)}; its rules moved to ${text}`, "ok"); } }
       if (moved) postRecipe();
     }
+    else if (m.t === "pool") pool = { space: m.space, map: m.map || {} };
     else if (m.t === "aim") { aimKey = m.key || ""; if (E) E.aim = null; }
     else if (m.t === "aimScore" && E && aimKey) { const A = E.aim || (E.aim = { sum: 0, n: 0, t0: Date.now(), best: null, tries: 0 }); A.sum += m.v; A.n++; }
     else if (m.t === "watch") watching = m.v;
@@ -1993,6 +2001,7 @@ function onSim(m) {
   else if (m.t === "recipe") applyRecipe(m);
   else if (m.t === "stats") onStats(m);
   else if (m.t === "mem") onMem(m);
+  else if (m.t === "rulePeak") rulePeak(m);
   else if (m.t === "error") log("—", `simulation error: ${m.message}`, "echo");
 }
 
@@ -2025,29 +2034,36 @@ const VS_POINTS = `#version 300 es
 layout(location=0) in vec3 a_pos; layout(location=2) in float a_col;
 uniform mat4 u_mvp; uniform mat4 u_mv; uniform vec3 u_cols[12]; uniform float u_px;
 out vec3 v_c; out float v_a;
-// the sprite holds a halo around a lit sphere; the sphere fills the inner 40%
+// the sprite holds a glow and a dark collar around a lit bead; the bead fills the inner 34%
 void main() {
   vec3 w = vec3(a_pos.x - 0.5, 0.5 - a_pos.y, -a_pos.z);
   gl_Position = u_mvp * vec4(w, 1.0);
   float d = max(0.05, -(u_mv * vec4(w, 1.0)).z);
-  gl_PointSize = clamp(2.0 * u_px * ${CAMS} / d / 0.4, 3.0, 200.0);
+  gl_PointSize = clamp(2.0 * u_px * ${CAMS} / d / 0.34, 4.0, 256.0);
   v_c = u_cols[int(a_col + 0.5)]; v_a = clamp(${CAMS} / d, 0.45, 1.0);
 }`;
 const FS_POINTS = `#version 300 es
 precision mediump float; in vec3 v_c; in float v_a; out vec4 o;
+// a glass bead: a dark collar cut into the light behind it so it reads against dense trails, a glow outside that,
+// and inside a lit body with a wrapped diffuse, a warm core, a tight highlight, a soft bounce from below and a fresnel rim
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0; float r = length(p); if (r > 1.0) discard;
-  const float core = 0.4;
-  float halo = exp(-pow(r / 0.75, 2.0) * 3.0) * 0.32 * v_a;
-  vec3 col = v_c * halo; float a = halo;
+  const float core = 0.34;
+  float halo = exp(-pow(r / 0.72, 2.0) * 3.2) * 0.34 * v_a;
+  vec3 col = v_c * halo; float a = halo * 0.45;
+  float collar = (1.0 - smoothstep(core * 1.02, core * 1.45, r)) * 0.8 * v_a;
+  col *= 1.0 - collar; a = mix(a, 1.0, collar);
   float rc = r / core;
   if (rc < 1.0) {
-    // a small sphere lit from the upper left: diffuse, a tight highlight and a coloured rim
     float z = sqrt(1.0 - rc * rc); vec3 n = vec3(p / core, z);
-    vec3 L = normalize(vec3(-0.45, -0.6, 0.66));
-    float diff = max(dot(n, L), 0.0), spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 28.0), rim = pow(1.0 - z, 2.5);
-    vec3 sph = v_c * (0.22 + 0.95 * diff) + vec3(1.0) * spec * 0.85 + mix(v_c, vec3(1.0), 0.4) * rim * 0.55;
-    float edge = (1.0 - smoothstep(0.86, 1.0, rc)) * mix(0.65, 1.0, v_a);
+    vec3 L = normalize(vec3(-0.45, -0.6, 0.66)), B = normalize(vec3(0.5, 0.75, 0.45));
+    float wrapd = max((dot(n, L) + 0.35) / 1.35, 0.0);
+    float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 64.0);
+    float bounce = pow(max(dot(reflect(-B, n), vec3(0.0, 0.0, 1.0)), 0.0), 10.0);
+    float fres = pow(1.0 - z, 3.0);
+    vec3 hot = mix(v_c, vec3(1.0), 0.35);
+    vec3 sph = mix(v_c * 0.12, v_c * 1.05, wrapd) + v_c * 0.45 * pow(z, 3.0) + vec3(1.0) * spec * 1.2 + hot * bounce * 0.3 + hot * fres * 0.75;
+    float edge = (1.0 - smoothstep(0.88, 1.0, rc)) * mix(0.75, 1.0, v_a);
     col = mix(col, sph, edge); a = mix(a, 1.0, edge);
   }
   o = vec4(col, a);
@@ -2326,7 +2342,7 @@ function drawOverlays(mats, pxScale, dim) {
   gl.useProgram(P.points);
   gl.uniformMatrix4fv(U(P.points, "u_mvp"), false, mats.mvp); gl.uniformMatrix4fv(U(P.points, "u_mv"), false, mats.mv);
   const npts = ranges.reduce((a, r) => a + r[4], 0), shrink = npts > 400 ? 0.6 : npts > 120 ? 0.8 : 1;
-  gl.uniform1f(U(P.points, "u_px"), 3.6 * dpr * pxScale * shrink);
+  gl.uniform1f(U(P.points, "u_px"), 4.8 * dpr * pxScale * shrink);
   setBlend("over");
   for (const [L, , , p0, pn] of ranges) { gl.uniform3fv(U(P.points, "u_cols"), L.colsFlat); gl.drawArrays(gl.POINTS, p0, pn); }
   setBlend("add");
@@ -2498,7 +2514,7 @@ function drawHeads() {
   if (view.gl || phase !== "draw" || isWatching()) return;
   drawPending();
   let total = 0; for (const L of view.layers) if (L.heads) total += L.heads.length / 7;
-  const base = 3.6 * dpr * (total > 400 ? 0.6 : total > 120 ? 0.8 : 1);
+  const base = 4.8 * dpr * (total > 400 ? 0.6 : total > 120 ? 0.8 : 1);
   hctx.lineWidth = 1.05 * dpr; hctx.globalCompositeOperation = "lighter";
   for (const L of view.layers) {
     const hd = L.heads; if (!hd) continue;
@@ -2530,6 +2546,10 @@ function sphereSprite(col) {
   const halo = x.createRadialGradient(cx, cx, R * 0.6, cx, cx, n / 2);
   halo.addColorStop(0, `rgba(${r},${g},${b},0.35)`); halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
   x.fillStyle = halo; x.fillRect(0, 0, n, n);
+  // a dark collar so the bead reads against the trails behind it
+  const collar = x.createRadialGradient(cx, cx, R * 1.0, cx, cx, R * 1.45);
+  collar.addColorStop(0, "rgba(0,0,0,0.8)"); collar.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = collar; x.beginPath(); x.arc(cx, cx, R * 1.45, 0, Math.PI * 2); x.fill();
   const lift = v => Math.min(255, Math.round(v + (255 - v) * 0.55)), dark = v => Math.round(v * 0.28);
   const body = x.createRadialGradient(cx - R * 0.38, cx - R * 0.42, R * 0.05, cx, cx, R);
   body.addColorStop(0, "rgba(255,255,255,1)"); body.addColorStop(0.18, `rgb(${lift(r)},${lift(g)},${lift(b)})`);
@@ -2966,9 +2986,26 @@ function peakCheck(s) {
     if (Date.now() - PK.capAt > 4000 && !document.hidden) peakHold(s);
   } else if (PK.ema < PK.max * 0.9) {
     PK.below++;
-    if (PK.below >= 3 && PK.phase !== "backwards") { PK.phase = "backwards"; peakSeal(); if (set.evolve) { simSend({ t: "evolveNow", peak: PK.max }); PK.switched = (PK.switched || 0) + 1; } }
+    if (PK.below >= 3 && PK.phase !== "backwards") { const top = PK.max; PK.phase = "backwards"; peakSeal(); if (set.evolve) { simSend({ t: "evolveNow", peak: top }); PK.switched = (PK.switched || 0) + 1; } }
   } else if (PK.phase !== "backwards") PK.phase = PK.ema >= PK.max * 0.97 ? "peak" : "organising";
-  peakUI(s);
+  peakUI(s); poolTick();
+}
+// the Comp's pool: every shared field's rule peaks, each against its own field's average; read every ten minutes, and
+// added to whenever a field this browser runs goes backwards past a peak
+const POOL = { at: 0, space: "", n: 0, sent: 0 };
+function rulePeak(m) {
+  const sh = view && view.shared; if (!sh || !net.online || !bakeRunning(sh)) return;
+  api("rpc/nl_add_rule_peak", { p_field: sh.fieldId, p_runner: net.runner, p_space: m.space, p_combos: m.combos.slice(0, 8), p_peak: m.peak })
+    .then(n => { if (n) { POOL.sent += n; POOL.at = 0; } }).catch(() => {});
+}
+async function poolTick() {
+  if (!view || !net.online || (Date.now() - POOL.at < 600000 && POOL.space === view.space)) return;
+  POOL.at = Date.now(); POOL.space = view.space;
+  try {
+    const rows = await api("rpc/nl_rule_pool", { p_space: view.space }) || [], map = {};
+    for (const r of rows) map[r.combo] = [Number(r.n), Number(r.score)];
+    POOL.n = rows.length; simSend({ t: "pool", space: view.space, map });
+  } catch (e) {}
 }
 // hold this moment as the peak so far: the view, and the trails as data (cheap to keep, baked only if it stays the peak)
 async function peakHold(s) {
@@ -4264,15 +4301,41 @@ $("bBakeSave").addEventListener("click", async () => {
   closeBake(); openViewer(URL.createObjectURL(blob), `${id} · baked at step ${commas(step)}${seal.hexfield.chain ? ` · sealed at link ${commas(seal.hexfield.links)} ${seal.hexfield.chain.slice(0, 12)}` : ""}`, `hexfield-bake-${id}-${step}.png`);
 });
 // ================= sound =================
-// each layer is a voice: its light plucks notes (colour picks the note, position the pan, depth the distance),
-// new structures ring by kind, bans thud, emergent structures sound the layers together, rule changes climb
+// a band on a torus: the twelve notes sit on a 3 × 4 grid that wraps at its edges (up a major third one way, a minor
+// third the other, so one diagonal is a fifth and the other a semitone). Bars come in calls and answers. A call plays the
+// motif, made from the colours the light just drew, in one mode of the key; the answer uses the same key's notes from a
+// different centre, and its path on the torus is the call's path turned around the anchor (the section's home note).
+// Each layer rephrases the bar its own way on the torus, and its light picks when it plays.
 const SFX = (() => {
-  const SCALE = [0, 2, 3, 7, 9], ROOTS = [0, 7, 3, 10], BASE = 110;
+  const BASE = 110, BAR = 2.6, SX = BAR / 16;
   const TIMBRE = [{ type: "sine", fm: 2, d: 1.5, g: 0.05 }, { type: "triangle", d: 1.1, lp: 2600, g: 0.05 }, { type: "sine", fm: 3.5, d: 1.9, g: 0.045 }, { type: "square", lp: 1100, d: 0.9, g: 0.022 }];
-  const CHORD = [[0], [0, 5], [0, 2], [0, 3], [0, 1, 4], [0, 2, 4], [0, 3, 5], [-5, 0], [-5, -3]];
-  let ac = null, out = null, dest = null, drone = null, on = false, prev = null, voices = 0;
-  const lanes = [];
-  const hz = (layer, deg, up) => BASE * Math.pow(2, (ROOTS[layer % 4] + SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5) + 12 * (up || 0)) / 12);
+  const CHORD = [[0], [0, 4], [0, 2], [0, 2, 4], [0, 1, 4], [0, 2, 4, 6], [0, 3, 5], [-3, 0], [-3, -1]];
+  const SETS = { major: [0, 2, 4, 5, 7, 9, 11], harm: [0, 2, 3, 5, 7, 8, 11], mel: [0, 2, 3, 5, 7, 9, 11] };
+  const KEYN = { major: "major", harm: "harmonic minor", mel: "melodic minor" };
+  const NAMES = { major: ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian"],
+    harm: ["harmonic minor", "locrian ♮6", "ionian ♯5", "dorian ♯4", "phrygian dominant", "lydian ♯2", "ultralocrian"],
+    mel: ["melodic minor", "dorian ♭2", "lydian augmented", "lydian dominant", "mixolydian ♭6", "locrian ♮2", "altered"] };
+  const NOTE = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"];
+  // the key's circle, each step a section of eight bars: [notes, offset from the end note, home degree]. It starts in
+  // the end note's minor, crosses to its relative major (where the end note is the major sixth), walks that key's fourth
+  // and fifth, comes back through melodic minor (whose major sixth leads up) and lands on the end note major
+  const PLAN = [["major", 3, 5], ["harm", 0, 0], ["major", 3, 0], ["major", 8, 0], ["major", 10, 0], ["mel", 0, 0], ["major", 0, 0]];
+  const CALLS = [0, 3, 5, 4];                                      // the calls' centres from home: one, four, six, five
+  const VOICINGS = [[0, 2, 4, 6], [0, 4, 6, 9], [0, 6, 9], [0, 4, 9, 13], [0, 3, 6, 9], [0, 2, 4, 8]]; // scale steps: close, drop-2, shell, spread, fourths, add nine
+  const PARTS = [[[0, 0], [4, 1, 2], [10, 3]], [[0, 0], [6, 2], [8, 1], [12, 3]], [[0, 0, 1], [8, 2, 3]], [[0, 0], [3, 1], [6, 2], [11, 3]]]; // [sixteenth, chord tones…]
+  const ROLE = ["shift", "mirror", "turn", "mirror"];
+  const TU = [], TV = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 4; v++) { const p = (4 * u + 3 * v) % 12; TU[p] = u; TV[p] = v; }
+  const wrap = (x, n) => { x = ((x % n) + n) % n; return x > n / 2 ? x - n : x; };
+  const tpc = (u, v) => (((4 * u + 3 * v) % 12) + 12) % 12;
+  const tmove = (a, b) => [wrap(TU[b] - TU[a], 3), wrap(TV[b] - TV[a], 4)];
+  const tdist = (a, b) => { const m = tmove(a, b); return Math.abs(m[0]) + Math.abs(m[1]); };
+  let ac = null, out = null, dest = null, drone = null, on = false, prev = null, voices = 0, timer = 0, st = null;
+  const lanes = [], recent = [];
+  const fq = n => BASE * Math.pow(2, n / 12), pcOf = n => ((n % 12) + 12) % 12;
+  const near = (n, around) => n + 12 * Math.round((around - n) / 12);
+  const semi = (K, d, k) => { const x = d + k; return K.pc + K.S[((x % 7) + 7) % 7] + 12 * Math.floor(x / 7); };
+  const tonic = (K, d) => pcOf(semi(K, d, 0));
+  const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${NAMES[K.set][((d % 7) + 7) % 7]}`;
   function impulse(sec) {
     const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, n, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
@@ -4303,30 +4366,166 @@ const SFX = (() => {
   function startDrone() {
     if (drone) return;
     const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.018; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
-    const os = [hz(0, 0, -1), hz(0, 0, -1) * 1.0045, hz(0, 3, -1)].map(f => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); return o; });
+    const os = [fq(-12), fq(-12) * 1.0045, fq(-5)].map(f => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); return o; });
     lp.connect(g); g.connect(out); drone = { g, lp, os };
   }
   function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(o => { try { o.stop(); } catch (e) {} }), 1200); }
+  // the drone follows each section's home
+  function retune(t, K) {
+    if (!drone) return;
+    const h = near(semi(K, K.home, 0), -10), fifth = h + semi(K, K.home, 4) - semi(K, K.home, 0);
+    [fq(h), fq(h) * 1.0045, fq(fifth)].forEach((f, i) => drone.os[i].frequency.setTargetAtTime(f, t, 1.2));
+  }
+  // ----- the motif: from the colours the light just drew, so it comes from what the field is doing
+  function newMotif(rnd) {
+    const src = recent.length >= 4 ? recent.slice(-8) : Array.from({ length: 8 }, () => Math.floor(rnd() * 12));
+    const MOVE = [-2, -1, 1, 2, 3, -3, 1, -1, 2, -2, 4, 0];
+    const slots = [2, 3, 4, 6, 7, 8, 10, 11, 12, 14];
+    for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
+    const n = 4 + Math.floor(rnd() * 3), ts = [0].concat(slots.slice(0, n - 1).sort((a, b) => a - b));
+    let k = [0, 2, 4][src[0] % 3];
+    const m = ts.map((t, i) => {
+      if (i) k = Math.max(-3, Math.min(7, k + MOVE[pcOf(src[i % src.length] - src[(i - 1) % src.length])]));
+      return { t, len: (ts[i + 1] || 16) - t, k };
+    });
+    m[m.length - 1].k = rnd() < 0.5 ? 1 : 4;                       // a call ends open, on its second or fifth
+    return m;
+  }
+  // ----- the torus: a phrase's path, and the same path turned around the anchor
+  function shape(pcs, anc) {
+    let wind = 0, diag = 0;
+    for (let i = 1; i < pcs.length; i++) {
+      const m = tmove(pcs[i - 1], pcs[i]); if (m[0] && m[1]) diag++;
+      const a = tmove(anc, pcs[i - 1]), b = tmove(anc, pcs[i]); wind += a[0] * b[1] - a[1] * b[0];
+    }
+    return { wind, diag: diag / Math.max(1, pcs.length - 1) };
+  }
+  // shift: the same moves, from the far side of the anchor; mirror: the moves flipped, so the path winds the other way;
+  // turn: the moves and the start turned a quarter round the anchor
+  function turned(pcs, anc, how) {
+    const T = how === "mirror" ? ([a, b]) => [-a, b] : how === "turn" ? ([a, b]) => [-b, a] : ([a, b]) => [a, b];
+    const R = how === "shift" ? ([a, b]) => [-a, -b] : T;
+    const r0 = R(tmove(anc, pcs[0])); let u = TU[anc] + r0[0], v = TV[anc] + r0[1]; const o = [tpc(u, v)];
+    for (let i = 1; i < pcs.length; i++) { const m = T(tmove(pcs[i - 1], pcs[i])); u += m[0]; v += m[1]; o.push(tpc(u, v)); }
+    return o;
+  }
+  // into the key, with the call's contour: where the call dropped three, the answer drops about three
+  function realise(pcs, ref, K, chroma, around) {
+    const inKey = new Set(K.S.map(s => (K.pc + s) % 12)), o = [];
+    for (let i = 0; i < pcs.length; i++) {
+      let p = pcs[i]; const step = i ? ref[i] - ref[i - 1] : 0, dir = step < 0 ? -1 : 1;
+      if (!inKey.has(p) && !(chroma && i % 2 === 1)) p = inKey.has(pcOf(p + dir)) ? pcOf(p + dir) : pcOf(p - dir);
+      let n = i ? p + 12 * Math.round((o[i - 1] + step - p) / 12) : near(p, around);
+      if (n > around + 14) n -= 12; if (n < around - 12) n += 12;
+      o.push(n);
+    }
+    return o;
+  }
+  // ----- one bar
+  function playBar(t) {
+    const b = st.bar % 8, sec = Math.floor(st.bar / 8);
+    if (b === 0 || !st.K) {
+      const [set, off, home] = PLAN[sec % PLAN.length];
+      st.K = { set, S: SETS[set], pc: (st.T + off) % 12, home }; st.rnd = NL.mulberry32((st.seed + sec * 7919) >>> 0);
+      st.motif = newMotif(st.rnd); st.ansD = null; st.call = null; retune(t, st.K);
+    }
+    const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home);
+    let d, notes, how;
+    if (call) {
+      d = K.home + CALLS[(b >> 1) % 4];
+      const top = near(semi(K, d, 0), 24), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
+      notes = b === 4 ? ks.map(k => top + k) : ks.map(k => semi(K, d, k) + top - semi(K, d, 0));
+      how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif";
+      st.call = { d, notes, b };
+    } else {
+      const c = st.call, pcs = c.notes.map(pcOf), sp = shape(pcs, anc);
+      const rule = Math.abs(sp.wind) >= 2 ? "mirror" : sp.diag >= 0.5 ? "turn" : "shift";
+      const ap = turned(pcs, anc, rule), end = ap[ap.length - 1];
+      // the answer's mode: the same notes from a centre a fifth, fourth or sixth from the call's, never the call's own;
+      // of those, the one whose home is nearest on the torus to where the turned path ends. The last answer comes home
+      if (b === 7) d = K.home;
+      else d = [4, 3, 5].map(x => c.d + x).filter(x => st.ansD == null || (((x - st.ansD) % 7) + 7) % 7).sort((x, y) => tdist(tonic(K, x), end) - tdist(tonic(K, y), end))[0];
+      st.ansD = d; ap[ap.length - 1] = tonic(K, d);
+      notes = realise(ap, c.notes, K, b === 3, near(semi(K, d, 0), 24));
+      how = rule === "mirror" ? `the call wound ${sp.wind > 0 ? "counter-clockwise" : "clockwise"} round ${NOTE[anc]}, so the answer winds back the other way`
+        : rule === "turn" ? `the call ran diagonal, so the answer turns a quarter round ${NOTE[anc]}` : `the call's moves, made again from the far side of ${NOTE[anc]}`;
+    }
+    const B = { t, K, d, notes, lines: [] };
+    st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
+    st.log.unshift({ bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") });
+    if (st.log.length > 48) st.log.pop();
+    if (performance.now() - st.lastPluck > 5000) return;          // the band plays while the field does
+    const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
+    M.forEach((m, i) => {
+      const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
+      tone(at, fq(n), { type: "sine", fm: 2, fmi: 0.6, a: 0.006, d: Math.max(0.3, m.len * SX * 1.5), g: 0.034, pan });
+      // accents on the strong notes: 3-5-7 stacked above, or 2-4-6
+      if (m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) {
+        const j = K.S.indexOf(pcOf(n - K.pc));
+        if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { type: "triangle", d: 0.9, g: 0.016, lp: 3000, pan: pan * 1.5 }));
+      }
+      if (b === 3 && i && m.t % 4 === 0) tone(at - SX * 0.5, fq(n - 1), { type: "sine", fm: 2, fmi: 0.4, d: 0.18, g: 0.016, pan }); // a chromatic lean into the beat
+    });
+    chord(t, K, d, sec, b);
+  }
+  // the chord in parts: the bass on the one, the rest of the voicing broken across the bar, voice-led from the last
+  function chord(t, K, d, sec, b) {
+    const V = VOICINGS[(sec * 3 + b) % VOICINGS.length], P = PARTS[(sec + b) % PARTS.length];
+    let ns = V.map(s => semi(K, d, s)); const mean = ns.reduce((a, x) => a + x, 0) / ns.length;
+    const sh = [-24, -12, 0, 12, 24].sort((x, y) => Math.abs(mean + x - st.vm) - Math.abs(mean + y - st.vm))[0];
+    ns = ns.map(n => n + sh); st.vm = 0.7 * (mean + sh) + 0.3 * 12;
+    const bass = near(semi(K, d, 0), -6);
+    tone(t, fq(bass), { type: "triangle", d: BAR * 0.5, g: 0.075, lp: 520 });
+    tone(t + 8 * SX, fq(bass + 12), { type: "triangle", d: BAR * 0.3, g: 0.035, lp: 700 });
+    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) tone(t + pos * SX + q * 0.014, fq(ns[j]), { type: "triangle", a: 0.01, d: Math.max(0.4, (16 - pos) * SX), g: 0.02, lp: 2400, pan: (j - 1.5) * 0.25 }); });
+  }
+  // each layer's own line for a bar: the bar's phrase turned its way around the anchor, in its own register
+  function lineFor(i, B) {
+    if (B.lines[i]) return B.lines[i];
+    const anc = tonic(B.K, B.K.home), pcs = B.notes.map(pcOf), around = [12, 19, 24, 16][i % 4];
+    return (B.lines[i] = realise(turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around)));
+  }
+  function tick() {
+    if (!on || !ac || document.hidden) return;
+    const now = ac.currentTime, id = view ? view.id : "";
+    let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+    const T = (h >>> 0) % 12;
+    if (!st || st.id !== id) st = { id, T, seed: h >>> 0, bar: 0, next: now + 0.15, log: [], bars: [], vm: 12, lastPluck: st ? st.lastPluck : 0, K: null, cur: null, call: null };
+    if (st.next < now) st.next = now + 0.1;                       // back from a pause: carry on from here
+    while (st.next < now + 0.3) { playBar(st.next); st.bar++; st.next += BAR; }
+  }
   function enable(v) {
     if (v && !ac) { try { init(); } catch (e) { return false; } }
     if (!ac) return false;
     on = v; const t = ac.currentTime;
-    if (v) { ac.resume(); out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0.9, t, 0.15); startDrone(); }
+    clearInterval(timer);
+    if (v) { ac.resume(); out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0.9, t, 0.15); startDrone(); if (st && st.K) retune(t, st.K); timer = setInterval(tick, 80); }
     else { out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.1); stopDrone(); }
     return true;
   }
-  // a pluck now and then from the light a layer just drew, sparser the more layers are playing
+  // a layer's light: when it draws, the layer plays the next note of its line, on the bar's sixteenths
   function segs(L, s) {
     if (!on || !s || s.length < 8 || !view || document.hidden) return;
-    const now = performance.now(), ln = lanes[L.i] || (lanes[L.i] = { next: 0, flow: 0 });
+    const now = performance.now(), ln = lanes[L.i] || (lanes[L.i] = { next: 0, flow: 0, ai: 0 });
     ln.flow = ln.flow * 0.8 + (s.length / 8) * 0.2;
     if (now < ln.next) return;
     const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(view.layers.length);
     ln.next = now + 1000 / per * (0.5 + Math.random());
-    const j = Math.floor(Math.random() * (s.length / 8)) * 8, deg = Math.round(s[j + 6]) % 12;
+    const j = Math.floor(Math.random() * (s.length / 8)) * 8;
+    recent.push(Math.round(s[j + 6]) % 12); if (recent.length > 32) recent.shift();
+    if (!st) return; st.lastPluck = now;
+    const q = ac.currentTime + 0.01, B = st.bars.filter(x => x.t <= q).pop() || st.bars[0]; if (!B) return;
+    const at = q <= B.t ? B.t : B.t + Math.ceil((q - B.t) / SX) * SX;
+    const line = lineFor(L.i, B); let n = line[ln.ai++ % line.length];
+    if (Math.random() < 0.2) { const k = B.K.S.indexOf(pcOf(n - B.K.pc)); if (k >= 0) n += semi(B.K, k, Math.random() < 0.5 ? 1 : -1) - semi(B.K, k, 0); } // a little improvising round it
     const zMax = Math.max(1e-6, ...view.layers.map(l => (l.z0 || 0) + (l.Lz || 0))), far = view.space === "3d" ? Math.min(1, s[j + 5] / zMax) : 0;
     const tb = TIMBRE[L.i % 4];
-    tone(ac.currentTime + 0.01, hz(L.i, deg, 1), { ...tb, pan: (s[j + 3] * 2 - 1) * 0.8, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far) });
+    tone(at, fq(n), { ...tb, pan: (s[j + 3] * 2 - 1) * 0.8, g: tb.g * (1 - 0.6 * far), lp: (tb.lp || 5000) * (1 - 0.7 * far) });
+  }
+  // a note of the bar playing now: scale step k of its mode, near a register
+  function here(k, around) {
+    const c = st && st.cur; if (!c) return fq(around + [0, 2, 3, 5, 7, 8, 10][((k % 7) + 7) % 7] + 12 * Math.floor(k / 7));
+    return fq(semi(c.K, c.d, k) + near(semi(c.K, c.d, 0), around) - semi(c.K, c.d, 0));
   }
   function stats(id, s) {
     if (!s || !s.members) return;
@@ -4337,18 +4536,18 @@ const SFX = (() => {
       cur.m.forEach((m, i) => {
         const p = prev.m[i]; if (!p) return;
         const pan = n > 1 ? (i / (n - 1)) * 1.2 - 0.6 : 0;
-        if (m.d > p.d) for (const step of CHORD[m.k] || [0]) tone(t + Math.max(0, step) * 0.03, hz(i, step, 2), { type: "sine", fm: 2.76, fmi: 0.8, a: 0.003, d: m.k === 0 ? 1.6 : 3.2, g: m.k === 0 ? 0.035 : 0.07, pan });
+        if (m.d > p.d) (CHORD[m.k] || [0]).forEach(step => tone(t + Math.max(0, step) * 0.03, here(step, 31), { type: "sine", fm: 2.76, fmi: 0.8, a: 0.003, d: m.k === 0 ? 1.6 : 3.2, g: m.k === 0 ? 0.035 : 0.07, pan }));
         if (m.b > p.b) tone(t + 0.05, 92, { type: "sine", glide: 0.5, d: 0.45, g: 0.16, lp: 400, pan });
-        if (m.e > p.e) for (let k = 0; k < 7; k++) tone(t + k * 0.075, hz(i, k, 1), { type: "triangle", d: 1.4, g: 0.045, lp: 3200, pan: pan + (k - 3) * 0.1 });
+        if (m.e > p.e) for (let k = 0; k < 7; k++) tone(t + k * 0.075, here(k, 14), { type: "triangle", d: 1.4, g: 0.045, lp: 3200, pan: pan + (k - 3) * 0.1 });
       });
       if (cur.cdisc > prev.cdisc && cur.cdisc - prev.cdisc < 5) {
         const who = ((s.cfound && s.cfound[0] && s.cfound[0].who) || "").split(" + ").map(x => NL.LAYER_NAMES.indexOf(x)).filter(i => i >= 0);
-        (who.length ? who : cur.m.map((_, i) => i)).forEach((i, q) => { for (const deg of [0, 2, 5]) tone(t + q * 0.12, hz(i, deg, 1), { type: "triangle", a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - who.length / 2) * 0.4 }); });
+        (who.length ? who : cur.m.map((_, i) => i)).forEach((i, q) => { for (const k of [0, 2, 4]) tone(t + q * 0.12, here(k + 2 * (i % 3), 14), { type: "triangle", a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - who.length / 2) * 0.4 }); });
       }
     }
     prev = cur;
   }
-  return { enable, segs, stats, on: () => on, stream: () => on && dest ? dest.stream : null };
+  return { enable, segs, stats, on: () => on, stream: () => on && dest ? dest.stream : null, log: () => st ? st.log.slice() : [] };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
@@ -5074,7 +5273,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, pool: () => ({ ...POOL }), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

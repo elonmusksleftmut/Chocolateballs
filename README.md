@@ -117,6 +117,7 @@ Under any set of rules a field organises, peaks, then goes backwards. When its e
   - A candidate's chance grows with that score. An ingredient never tried gets the average plus a little, so the field keeps exploring.
   - In a test where one colour rule always peaked five times higher, it was chosen 48% of the time, against 14% by chance, while the rest went on being tried.
   - The panel shows the best rule set so far and how high it peaked.
+- **Pooled across the Comp:** when a shared field you run goes backwards, the rule sets its layers (the ones you run) were using are noted with that peak, at most once a minute per field. Each field's peaks are measured against that field's own average, since fields differ in size. Every browser reads the pool every ten minutes, and each switch weighs it beside the layer's own peaks: a pooled rule set counts up to 1.5 times as much as one of the layer's own peaks, more the more peaks back it. In a test where the pool favoured one colour rule, it was chosen 52% of the time, against 13% without the pool.
 - **The peak's view at 3072 px:** the held trails are also projected through the camera the view had (straight on, orbited or isometric, the same matrix the WebGL renderer uses), then drawn at 3072 px. The drawing applies the view's afterglow fade, an exposure shared by all layers, and a soft glow, so it looks like the screen at three times the resolution. Both renders run in their own worker on an offscreen canvas. Clicking a peak opens this view; the small "bake" label on its tile opens the Bake.
 - **Where peaks go:** the newest peaks show in the panel, and a click opens one full size. Your browser keeps the newest 12 per field. In a shared field you're running, each peak is also saved as one of the field's moments, so everyone sees it.
 
@@ -185,7 +186,7 @@ In the Comp, each person runs one layer, all at the same time.
 
 ## Particles
 
-Particles are small lit spheres: a diffuse body lit from the upper left, a tight highlight, a coloured rim and a soft halo. They're smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
+Particles are glass beads. A dark collar cuts into the light behind each one, so it stays readable over dense trails. Each bead has a glow outside the collar. The body has a wrapped diffuse light from the upper left, a warm core, a tight highlight, a soft bounce from below and a fresnel rim. Beads are smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
 
 ## Colour combinations
 
@@ -252,11 +253,34 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 
 ## Sound
 
-"Sound" (key `A`) gives each layer its own voice.
+"Sound" (key `A`) plays the field as a band, using the original voices (plucks, bells, drone).
 
-- **Trails:** the light each layer draws plays notes now and then. The particle's colour picks the note (12 colours on a pentatonic scale, each layer in its own key), its position sets the pan, and in depth mode farther notes are quieter and darker.
-- **Events:** a new structure rings a bell whose chord depends on its kind. A ban thuds, a rule change climbs a scale, and an emergent structure plays a chord from the layers that made it.
-- **Drone:** a low drone opens up as the layers grow more different.
+- **The torus:** the twelve notes sit on a 3 × 4 grid that wraps at its edges. One way is up a major third, the other up a minor third, so one diagonal is a fifth and the other a semitone. Each section's home note is the anchor.
+- **Key:** each field has its own end note. A section is eight bars. The key goes round a circle:
+  1. the end note's minor, then its harmonic minor;
+  2. its relative major (where the end note is the major sixth);
+  3. that key's fourth, then its fifth;
+  4. melodic minor on the end note, whose major sixth leads up;
+  5. the end note major;
+  6. round again.
+  
+  The drone follows each section's home.
+- **Calls:** the motif is made from the colours the light just drew, so it comes from what the field is doing. Calls sit on the four, the six and the five, each in its own mode of the key. Each call bar plays the motif differently:
+  - bar 1, plain;
+  - bar 3, with thirds stacked on its strong notes;
+  - bar 5, counted in semitones instead of scale steps;
+  - bar 7, a step higher.
+  
+  A call ends open, on its second or fifth.
+- **Answers:** an answer uses the same key's notes from a different centre, so it is in a different mode from the call, and it ends on its own home. Its path on the torus is the call's path, turned around the anchor:
+  - if the call wound round the anchor, the answer winds the other way;
+  - if the call ran mostly diagonal, the answer is turned a quarter round;
+  - otherwise the answer makes the call's moves again from the far side of the anchor.
+  
+  It keeps the call's contour: where the call dropped three, the answer drops about three. Its mode is the one (a fifth, fourth or sixth from the call) whose home is nearest on the torus to where the turned path ends. The last answer of a section comes home. Some answers get 2-4-6 stacked on their strong notes, and bar 4's leans into each beat from a semitone below.
+- **Chords in parts:** the bass plays on the one, with its octave halfway through the bar. The rest of the chord is broken across the bar in one of four patterns, voiced close, drop-2, shell, spread, in fourths or with a ninth, and voice-led from the chord before.
+- **The band:** each layer plays the bar's phrase rephrased its own way on the torus (moved, mirrored or turned round the anchor), in its own register and voice. Its light decides when it plays, on the bar's sixteenths, with a little improvising round the line. When the field stops drawing, the band stops and the drone carries on.
+- **Events:** a new structure rings a chord from the bar playing, a ban thuds, a rule change climbs the current mode, and an emergent structure plays chords from the layers that made it.
 - **Recording:** with sound on, recordings include it.
 - **Off by default, every visit.** It only plays when you press Sound (or `A`); nothing turns it on by itself.
 
