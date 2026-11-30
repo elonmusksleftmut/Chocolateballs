@@ -1,4 +1,4 @@
-<title>Null Light</title>
+<title>Hexfield</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -204,9 +204,6 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   </main>
 
   <aside class="panel">
-    <header>
-      <h1>Null<br>Light</h1>
-    </header>
 
     <section class="now" aria-live="polite">
       <div class="row"><span class="id" id="dId">N-001</span><span class="pill" id="dState">Drawing</span></div>
@@ -2363,7 +2360,7 @@ async function saveStill() {
     if (view.gl && GLR.ok && !GLR.lost) c = renderGLStill(Math.min(GLR.maxRB, (navigator.deviceMemory || 4) >= 4 ? 4096 : 2048));
     else { c = document.createElement("canvas"); c.width = c.height = W; const x = c.getContext("2d"); x.fillStyle = "#05060a"; x.fillRect(0, 0, W, W); x.drawImage(rim, 0, 0); x.drawImage(trail, 0, 0); }
     const blob = await new Promise(r => c.toBlob(r, "image/png"));
-    const url = URL.createObjectURL(blob), name = `null-light-${view.id}-step-${view.step}.png`;
+    const url = URL.createObjectURL(blob), name = `hexfield-${view.id}-step-${view.step}.png`;
     openViewer(url, `${view.id} at step ${commas(view.step)} · ${c.width} × ${c.height} PNG · ${(blob.size / 1048576).toFixed(1)} MB`, name);
   } catch (e) { log(view.id, `still failed: ${e.message}`, "echo"); }
   busy.hidden = true;
