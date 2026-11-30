@@ -125,6 +125,12 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .fields button{grid-row:1 / span 2;grid-column:2;padding:7px 10px}
 .comp{border:1px solid var(--rule);border-radius:2px;padding:12px;margin-bottom:16px}
 .comp h3{margin:0 0 8px;color:var(--glow)}
+.phase{margin:8px 0 0;font:12px/1.5 var(--mono);color:var(--dim)}
+.phase b{color:var(--ink);font-weight:600}
+.phase b.up{color:var(--ok)}
+.phase b.peak{color:#ffd27f}
+.phase b.down{color:var(--echo)}
+#peaks:empty{display:none}
 .moments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
 .moments button{padding:0;border:1px solid var(--rule);background:var(--void);display:block;position:relative;min-width:0}
 .moments img{width:100%;aspect-ratio:1;display:block;object-fit:cover}
@@ -319,6 +325,8 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
     <section id="collab">
       <h2>Collaboration <span id="cbLayers">1 layer</span></h2>
       <div class="scoreline"><b id="cbScore">0</b><span id="cbVerdict">score</span></div>
+      <p class="phase" id="cbPhase"></p>
+      <div class="moments" id="peaks"></div>
       <div class="members" id="cbMembers"></div>
       <div class="matrix" id="cbMatrix"></div>
       <h3>Emergent structures</h3>
@@ -2626,7 +2634,7 @@ function onStats(m) {
   // flat trails thin out as the field gets deeper, so dense areas stay coloured instead of burning to white
   m.s.members.forEach((ms, i) => { const L = view.layers[i]; if (L) L.alphaMul = Math.max(0.35, 1 / Math.sqrt(1 + 0.25 * ms.marks / Math.max(1, ms.reachable))); });
   for (const [id, msg, cls] of m.logs) log(id, msg, cls);
-  SFX.stats(view.id, m.s); momentCheck(m.s);
+  SFX.stats(view.id, m.s); momentCheck(m.s); peakCheck(m.s);
   if (!isWatching()) updateHud();
   updateCollab(); updateStructPanel();
 }
@@ -2909,6 +2917,76 @@ $("tlRange").addEventListener("input", e => { stopTimeline(); showFrame(+e.targe
 // a field in the Comp saves a picture by itself when something new happens: an emergent structure,
 // or the collaboration score jumping past its best. Whoever is running a layer saves it; the server keeps one a minute.
 const mom = { want: null, last: 0, best: -1, bestId: null, list: [], fetched: 0 };
+// ----- phases and peaks. Under any set of rules a field organises, peaks, then goes backwards (and when the rules
+// move on, it starts again). The score traces it. While it rises, each new high is held: the view as it was and the
+// raw trails behind it. When the field has clearly gone backwards, the held peak is baked at double detail and kept.
+const PK = { id: "", ema: 0, max: 0, maxStep: 0, phase: "", below: 0, cand: null, capAt: 0, busy: false, list: [], shown: "" };
+function peakReset() { Object.assign(PK, { id: view ? view.id : "", ema: 0, max: 0, maxStep: 0, phase: "", below: 0, cand: null, capAt: 0 }); peaksLoad(); }
+function peakCheck(s) {
+  if (!view || s.score == null) return;
+  if (PK.id !== view.id) peakReset();
+  PK.ema = PK.ema ? PK.ema * 0.6 + s.score * 0.4 : s.score;
+  if (PK.ema > PK.max) {
+    PK.max = PK.ema; PK.maxStep = s.step; PK.below = 0; PK.phase = "organising";
+    if (Date.now() - PK.capAt > 4000 && !document.hidden) peakHold(s);
+  } else if (PK.ema < PK.max * 0.9) {
+    PK.below++;
+    if (PK.below >= 3 && PK.phase !== "backwards") { PK.phase = "backwards"; peakSeal(); }
+  } else if (PK.phase !== "backwards") PK.phase = PK.ema >= PK.max * 0.97 ? "peak" : "organising";
+  peakUI(s);
+}
+// hold this moment as the peak so far: the view, and the trails as data (cheap to keep, baked only if it stays the peak)
+async function peakHold(s) {
+  PK.capAt = Date.now();
+  const src = view.gl ? glc : trail, f = document.createElement("canvas"); f.width = f.height = Math.min(1024, src.width);
+  const fx = f.getContext("2d"); fx.fillStyle = "#05060a"; fx.fillRect(0, 0, f.width, f.width);
+  if (view.gl) fx.drawImage(glc, 0, 0, f.width, f.width); else { fx.drawImage(rim, 0, 0, f.width, f.width); fx.drawImage(trail, 0, 0, f.width, f.width); }
+  const cand = { step: s.step, score: Math.round(PK.ema), frame: f, latest: s.latest ? s.latest.text : "", at: Date.now(), r: null };
+  PK.cand = cand;
+  try { const r = await simCall({ t: "bake" }); if (PK.cand === cand) cand.r = r; } catch (e) {}
+}
+// the field has gone backwards: bake the held peak at double detail and keep it; then the next cycle can begin
+async function peakSeal() {
+  const c = PK.cand; PK.cand = null;
+  const id = view.id, sh = view.shared, next = () => { PK.max = PK.ema; PK.maxStep = 0; };
+  if (!c || !c.r || PK.busy) { next(); return; }
+  PK.busy = true;
+  try {
+    await new Promise(r => setTimeout(r, 30));
+    const B = bakeBlocks(c.r, 1024, 140000), pic2 = document.createElement("canvas"); pic2.width = pic2.height = 2400; drawBake(pic2, B);
+    const thumb = document.createElement("canvas"); thumb.width = thumb.height = 240; thumb.getContext("2d").drawImage(c.frame, 0, 0, 240, 240);
+    const rec = { id: Date.now(), step: c.step, score: c.score, latest: c.latest, created_at: new Date().toISOString(), thumb: pic(thumb, 0.8), frame: pic(c.frame, 0.9), image: await sealPng(pic2, bakeSeal(c.step, null)) };
+    log(id, `peaked at step ${commas(c.step)} (score ${commas(c.score)}), then went backwards: the peak is baked and kept`, "ok");
+    if (view && view.id === id) {
+      PK.list.unshift(rec); PK.list = PK.list.slice(0, 24); await idb.set("peaks:" + (sh ? sh.fieldId : id), PK.list); peaksDraw();
+      // a shared field someone here is running: the peak becomes one of the field's moments, for everyone
+      if (sh && net.online && (sh.layered ? sh.own && sh.own.size > 0 : sh.role === "runner")) {
+        const small = document.createElement("canvas"); small.width = small.height = 1280; drawBake(small, B);
+        const image = pic(small, 0.85);
+        if (image.length < 880000) api("rpc/nl_add_moment", { p_field: sh.fieldId, p_runner: net.runner, p_step: c.step, p_score: c.score, p_kind: "score", p_caption: `peak ${c.score}`, p_who: "", p_thumb: rec.thumb, p_image: image }).then(mid => { if (mid) loadMoments(sh.fieldId, true); }).catch(() => {});
+      }
+    }
+  } catch (e) { log(id, `peak bake failed: ${e.message}`, "echo"); }
+  finally { PK.busy = false; next(); }
+}
+async function peaksLoad() {
+  if (!view) return; const key = "peaks:" + (view.shared ? view.shared.fieldId : view.id);
+  if (PK.shown === key) return; PK.shown = key; PK.list = (await idb.get(key)) || []; peaksDraw();
+}
+function peaksDraw() {
+  const el = $("peaks"); if (!el) return; el.textContent = "";
+  for (const p of PK.list.slice(0, 8)) {
+    const b = document.createElement("button"); b.type = "button"; b.title = `peak at step ${commas(p.step)}`;
+    const im = document.createElement("img"); im.src = p.thumb; im.alt = ""; const sp = document.createElement("span"); sp.textContent = `peak ${fmt(p.step)}`;
+    b.append(im, sp); b.addEventListener("click", () => openViewer(URL.createObjectURL(p.image), `peak at step ${commas(p.step)} · score ${commas(p.score)}${p.latest ? " · " + p.latest : ""}`, `hexfield-peak-${view ? view.id : "field"}-${p.step}.png`)); el.appendChild(b);
+  }
+}
+function peakUI(s) {
+  const el = $("cbPhase"); if (!el) return;
+  const pk = PK.max ? ` · peak so far ${commas(Math.round(PK.max))} at step ${fmt(PK.maxStep || s.step)}` : "";
+  const html = PK.phase === "backwards" ? `<b class="down">going backwards</b>${PK.busy ? " · baking the peak" : ""}` : PK.phase === "peak" ? `<b class="peak">at its peak</b>${pk}` : PK.phase ? `<b class="up">organising</b>${pk}` : "";
+  if (html !== PK.html) { PK.html = html; setHTML(el, html); }
+}
 function momentCheck(s) {
   const sh = view && view.shared; if (!sh || !net.online) return;
   if (mom.bestId !== view.id) { mom.bestId = view.id; mom.best = s.score; return; }
@@ -3794,7 +3872,9 @@ async function bakeHistory() {
 }
 async function buildBake(n, cap) {
   await bakeHistory();
-  const r = await simCall({ t: "bake" });
+  return bakeBlocks(await simCall({ t: "bake" }), n, cap);
+}
+function bakeBlocks(r, n, cap) {
   const blocks = r.members.map((m, i) => {
     const s = m.segs, L = view.layers[i]; let minB = Infinity, maxB = 0, zMax = 1e-6;
     for (let k = 0; k < s.length; k += 8) { minB = Math.min(minB, s[k + 7]); maxB = Math.max(maxB, s[k + 7]); for (const o of [2, 5]) zMax = Math.max(zMax, s[k + o]); }
@@ -4882,7 +4962,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peaks: () => ({ phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

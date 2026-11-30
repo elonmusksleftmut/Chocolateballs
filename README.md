@@ -104,6 +104,15 @@ The server links every checkpoint of a shared field into a chain, so the field's
 
 The chain has no on-screen part. Fields shared before it existed start their chain at their next checkpoint. Solo fields have none.
 
+## Phases and peaks
+
+Under any set of rules a field organises, peaks, then goes backwards. When its evolving rules move on, it starts again, usually from lower down. In a measured run, the score climbed from 720 to a peak of 5,255 at step 1.86 million, then fell 27% as two layers' rules moved on.
+
+- **Phase:** the Collaboration panel shows the phase (organising, at its peak, going backwards) and the peak so far. The score is smoothed; the field is at its peak within 3% of the best, and going backwards once it has stayed 10% below for three readings.
+- **Holding the peak:** while the field rises, each new high is held (at most every 4 seconds): the view as it was, plus the raw trail data behind it. That's cheap to keep, so the peak survives after the live trails move on.
+- **Keeping the peak:** once the field has gone backwards, the held peak is baked at double the Bake's detail (1024 px planes, up to 140,000 segments per layer) and kept with its step and score, as a 2400 px picture carrying the field's seal. Then the next cycle begins.
+- **Where peaks go:** the newest peaks show in the panel, and a click opens one full size. Peaks are kept in your browser per field. In a shared field you're running, each peak is also saved as one of the field's moments, so everyone sees it.
+
 ## Hexfield 1 (hexfield.org/1)
 
 A portrait wipeout race on a course the Hexfield sim carves fresh every round, with real multiplayer. 
