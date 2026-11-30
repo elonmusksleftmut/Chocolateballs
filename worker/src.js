@@ -1,4 +1,4 @@
-// Null Light on hexfield.org.
+// Hexfield on hexfield.org.
 // Serves the page and passes shared-field calls through to Supabase, so the key stays server-side.
 // Vars: SUPABASE_URL (plain) and SUPABASE_KEY (secret, the project's publishable or anon key).
 // build.mjs replaces __PAGE__ with the page HTML.

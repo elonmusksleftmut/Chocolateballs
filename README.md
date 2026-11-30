@@ -1,4 +1,4 @@
-# Null Light
+# Hexfield
 
 A billiard particle sim where the trails are the memory. Live at **https://hexfield.org**.
 
@@ -92,6 +92,8 @@ In the Comp, each person runs one layer, all at the same time.
 - **Lattices:** two strong, comparable line directions at least 45° apart, crossing in a grid.
 - **Pockets** (depth only, found in the 3D memory itself): connected cells spent more than two standard deviations above the mean. A repeated pocket is broken up by knocking the particles inside it onto new headings.
 - **Caves** (depth only): connected cells no particle has ever entered.
+- **Pocket shapes:** a pocket is classed by the spread of its cells as a tube, a sheet (each running into depth or across it) or a blob, and the shape is part of its token, so a tube and a blob in the same place count as different structures.
+- **Emergent structures** need ink from at least two layers, each giving more than 15% of it, and empty space never counts as one.
 
 ## Timeline, recording, phones
 
@@ -109,6 +111,10 @@ In the Comp, each person runs one layer, all at the same time.
 ## Particles
 
 Particles are small lit spheres: a diffuse body lit from the upper left, a tight highlight, a coloured rim and a soft halo. They're smaller and dimmer with depth. The GPU draws them in its point shader; the canvas uses one pre-rendered sprite per colour.
+
+## Frame rate
+
+The Time stat shows the frame rate. If frames take 40 ms or more for 3 seconds, the page drops one resolution tier, and once at the lowest it draws fewer memory needles (down to every 3rd cell). It doesn't react while you're moving the camera.
 
 ## Brightness
 
