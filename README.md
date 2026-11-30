@@ -239,9 +239,9 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - The rule holds across the seam too. The home chord's three neighbours take turns: lock *c* arrives home from neighbour *c* mod 3 and leaves toward neighbour *c*+1 mod 3. So a new lock never opens by stepping back to the chord the last one came from, and every browser works out the same walk without needing the one before.
   - Every voice plays in the current chord's scale: major pentatonic on a major chord, and a minor pentatonic with the ninth on a minor one. Each layer starts on its own degree of it.
 - **The Reese bass:**
-  - Two saws detuned against each other, so they beat and phase.
+  - Two saws detuned against each other, so they beat and phase. They play an octave up, where small speakers can carry them.
   - A second detuned pair harmonises above them. It moves through the 2nd, minor 3rd, 4th, sharp 4th, 5th, minor 6th, 6th and 11th, each interval once in every eight chords.
-  - A sine underneath for weight.
+  - A sine an octave below them for weight.
   - All of it goes through a soft clipper and a resonant low-pass that drifts slowly.
   - The detune widens as the layers grow more different, and widens again in a drop.
   - It plays the bass pattern in a groove and a drop, and holds each chord as a low swell in a break and in Grid mode. The kick ducks it.
@@ -249,10 +249,18 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **The drums:** synthesised once, offline, into samples, then played on the grid through their own bus with a little drive.
   - **The kit:** a punchy saturated kick with a click, a three-slap clap, a ghost snare, metallic hats (six square waves at inharmonic ratios), a shaker, a rim, an industrial clang (hard FM through drive) and a crash.
   - **Patterns:** each section holds one pattern from start to end:
-    - **Groove:** a two-step shuffle. The kick lands on one and late in the bar, with claps on two and four, swung hats, ghost snares and a shaker; the swing is about 20%.
-    - **Drop:** four on the floor with offbeat open hats and the clang, and less swing.
-    - **Break:** a little shaker and hat.
+    - **Groove:** a two-step shuffle. The kick lands on one and late in the bar, with claps on two and four and ghost snares; the swing is about 20%.
+    - **Drop:** four on the floor with the clang, and less swing.
+    - **Break:** a shaker and a single hat.
+  - **Minimal hats:** offbeat eighths in a groove, offbeat open hats with a couple of ghosts in a drop, and two-bar patterns that change one hit at most.
+    - The hats have their own bus, split into a high band and a low band.
+    - The high band rides a rising ramp eight bars long, which opens its cutoff as it rises. The low band rides a sixteen-bar swell.
+    - Both start on the shared clock's bar lines, so the high band peaks and resets on every eight-bar line and the low band is lowest on every sixteen-bar line. Every listener hears the same slow rises.
   - **Transitions:** a snare roll builds into a rise, and a few clangs step down into a fall.
+- **The horns:** a low brass section. Three detuned saws run through a low-pass that opens with the breath (the brassy swell), with a small scoop up into pitch and vibrato on held notes.
+  - **Groove:** they swell root and fifth on every chord change.
+  - **Drop:** a wah moving in quarter notes, plus brass hits on the bass rhythm.
+  - **Break:** they hold soft chords.
 - **The keys:** industrial chord stabs (root, third, fifth and seventh, square and saw).
   - **The chain:** they're crushed to a few levels and driven, then run through a six-stage phaser with feedback. The phaser's sweep is locked to the tempo, one sweep every half bar, so the phasing has its own rhythm. The kick pumps them.
   - **Rhythm:** each 32-bar section picks one stab rhythm and holds it. In a drop the stabs get longer and louder; in a break the keys hold one long chord.
