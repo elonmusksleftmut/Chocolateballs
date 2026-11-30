@@ -4,6 +4,24 @@ A billiard particle sim where the trails are the memory. Live at **https://hexfi
 
 Open `index.html` in a browser to run it solo. No build step.
 
+## Controls
+
+The field fills the screen, nothing scrolls, and there are four buttons:
+
+- **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
+- **Sound:** the field's own band (see Sound).
+- **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
+- **Bake:** the Bake.
+
+Everything else (the instrument panel with stats, layers, settings and sharing) is behind the `P` key, along with the other keys listed under Shared fields.
+
+## Your song
+
+- **Kicks:** the low end (up to 160 Hz) rising faster than it has lately counts as a kick, at most one every 200 ms. Each kick pushes a burst of light out: the field draws faster for a moment, and the light and glow flash.
+- **Bass and highs:** the bass (30 to 140 Hz) sets how fast the field draws between kicks, and the highs (4 to 12 kHz) brighten it.
+- **Drops:** when the song's energy jumps well above where it has been, the layers move to new rules, at most every 12 seconds. This doesn't happen in the Comp, where the layers are shared.
+- **Recording:** the song goes straight to the speakers and into the recording, and the band goes quiet while a song plays. In a test with a 120 BPM track, kicks came at two a second, and the 24-second recording held the whole track with its audio.
+
 ## How the memory works
 
 - **Phase memory:** the table is split into 128×128 cells, each with 12 heading bins of 15°. A particle can enter a cell only on a heading the cell hasn't used in its current layer. If that heading is taken, the particle turns to the nearest unused one, and the turn shows as a kink in the light.
@@ -154,7 +172,7 @@ People watching the Comp never run anyone else's layer. They replay it from what
   - each particle's anchor, its last turn already sent;
   - where each particle is at the moment of the pulse.
   
-  A pulse carries up to 48,000 turns (16,000 on phones), against 8,000 plain segments before, and takes about 40% less space per segment. If a pulse would carry more, the oldest turns are left out, and those particles pick up from the last turn left out.
+  A pulse carries up to 48,000 turns (15,000 on phones), against 8,000 plain segments before, and takes about 40% less space per segment. If a pulse would carry more, the oldest turns are left out, and those particles pick up from the last turn left out.
 - **Checked on arrival:** each pulse carries a fingerprint (SHA-256) of the values themselves. The viewer decodes the moves, recomputes the fingerprint, and shows the pulse only if it matches, so what's drawn is exactly what the runner's sim made. Each pulse also names the fingerprint of the pulse before, so a missed pulse is noticed. In tests, every segment came back bit for bit (9,574 of 9,574, and 35,987 of 35,987).
 - **Replay:** the viewer plays a pulse's turns at the steps they happened, over the gap until the next pulse, and moves the real particles along their real paths. Other people's layers now have moving particles. Seams between pulses are exact, because each pulse starts from the turns the last one ended on.
 - **When a pulse is late:** the particles glide on a little along their last heading without leaving light, and the next pulse puts them back on their real paths.

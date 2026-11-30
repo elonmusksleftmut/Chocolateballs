@@ -23,10 +23,18 @@
 [hidden]{display:none!important}
 html,body{height:100%}
 body{background:var(--void);color:var(--ink);font:14px/1.5 var(--body);overflow:hidden;margin:0}
-.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:100%}
+.app{display:grid;grid-template-columns:minmax(0,1fr);height:100%}
+body.more .app{grid-template-columns:minmax(0,1fr) 380px}
+.app>.panel{display:none}
+body.more .app>.panel{display:block}
+.dock{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:8px;z-index:5}
+.dock button{font:600 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:rgba(10,12,18,.62);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:11px 16px;min-width:84px;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.dock button:hover{border-color:rgba(255,255,255,.34)}
+.dock button[aria-pressed=true]{background:var(--glow);color:#05060a;border-color:var(--glow)}
+.dock button:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
 
 .stage{position:relative;min-width:0;min-height:0;display:grid;place-items:center;
-  padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
+  padding-block:28px 74px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
 .table{position:relative;width:560px;height:560px;max-width:100%}
 .table canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .corner{position:absolute;font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);pointer-events:none;white-space:nowrap}
@@ -221,10 +229,11 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 
 @media (max-width:860px){
   .pbox{grid-template-columns:minmax(0,1fr)}
-  body{overflow:auto}
-  .app{display:block;height:auto}
-  .stage{padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 26px}
-  .panel{border-left:0;border-top:1px solid var(--rule);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  body.more .app{grid-template-columns:minmax(0,1fr)}
+  body.more .app>.panel{position:fixed;inset:0;z-index:6;border-left:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .stage{padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:30px 78px}
+  .dock{gap:6px}
+  .dock button{min-width:0;padding:11px 13px}
 }
 </style>
 
@@ -300,6 +309,13 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
     </div>
   </div>
 
+  <nav class="dock" aria-label="Controls">
+    <button id="dSong" type="button" aria-pressed="false">Song</button>
+    <button id="dSound" type="button" aria-pressed="false">Sound</button>
+    <button id="dRec" type="button" aria-pressed="false">Record</button>
+    <button id="dBake" type="button">Bake</button>
+  </nav>
+  <input type="file" id="songFile" accept="audio/*" hidden>
   <aside class="panel">
 
     <section class="now" aria-live="polite">
@@ -4414,7 +4430,7 @@ const SFX = (() => {
   const tpc = (u, v) => (((4 * u + 3 * v) % 12) + 12) % 12;
   const tmove = (a, b) => [wrap(TU[b] - TU[a], 3), wrap(TV[b] - TV[a], 4)];
   const tdist = (a, b) => { const m = tmove(a, b); return Math.abs(m[0]) + Math.abs(m[1]); };
-  let ac = null, out = null, dest = null, drone = null, on = false, prev = null, voices = 0, timer = 0, st = null;
+  let ac = null, out = null, dest = null, bus = null, drone = null, on = false, prev = null, voices = 0, timer = 0, st = null, routed = 0;
   const lanes = [], recent = [];
   const fq = n => BASE * Math.pow(2, n / 12), pcOf = n => ((n % 12) + 12) % 12;
   const near = (n, around) => n + 12 * Math.round((around - n) / 12);
@@ -4431,9 +4447,12 @@ const SFX = (() => {
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
     out = ac.createGain(); out.gain.value = 0;
     const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
-    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(ac.destination);
+    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(ac.destination); bus = ac.destination;
     if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); comp.connect(dest); }
   }
+  // a song goes straight to the speakers and to recordings, past the band's compressor
+  function ctx() { if (!ac) { try { init(); } catch (e) { return null; } } ac.resume(); return ac; }
+  function route(node, v) { if (v) { node.connect(bus); if (dest) node.connect(dest); routed++; } else { try { node.disconnect(); } catch (e) {} routed = Math.max(0, routed - 1); } }
   function tone(t, f, o) {
     if (voices > 56) return;
     o = o || {}; const d = o.d || 1, a = o.a || 0.004;
@@ -4632,11 +4651,11 @@ const SFX = (() => {
     }
     prev = cur;
   }
-  return { enable, segs, stats, on: () => on, stream: () => on && dest ? dest.stream : null, log: () => st ? st.log.slice() : [] };
+  return { enable, segs, stats, ctx, route, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => st ? st.log.slice() : [] };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
-  $("bSound").setAttribute("aria-pressed", String(v));
+  $("bSound").setAttribute("aria-pressed", String(v)); if ($("dSound")) $("dSound").setAttribute("aria-pressed", String(v));
 }
 $("bSound").addEventListener("click", () => setSound(!SFX.on()));
 // ----- evolving rules: stalled layers move to rules they have never used (your locked choices stay)
@@ -4669,7 +4688,7 @@ function startRecording() {
 }
 function stopRecording() {
   if (!rec.on) return;
-  rec.on = false; clearTimeout(rec.limit); try { rec.mr.stop(); } catch (e) {}
+  rec.on = false; rec.song = false; setTimeout(dockSync, 0); clearTimeout(rec.limit); try { rec.mr.stop(); } catch (e) {}
   setText($("bRec"), "Record"); $("bRec").setAttribute("aria-pressed", "false"); setText($("cornerH"), "");
 }
 // copy the finished frame into the recording canvas, in the same task as the draw
@@ -4682,6 +4701,69 @@ function recordFrame() {
   if (frameNo % 15 === 0) setText($("cornerH"), `● ${dur((performance.now() - rec.t0) / 1000)}`);
 }
 $("bRec").addEventListener("click", () => rec.on ? stopRecording() : startRecording());
+// ================= your song =================
+// pick a track and the field moves to it: each kick pushes a burst of light out, the bass sets how fast the field draws,
+// the highs brighten it, and a drop (when you aren't in the Comp) moves the rules on. Record with a song playing starts
+// the song from the top and stops when it ends, so the video is the whole track.
+const VIS = { el: null, src: null, an: null, spec: null, prev: null, fl: [], beat: 0, lastBeat: 0, energy: 0, slow: 0, base: null, lastDrop: 0, t0: 0, sent: 0, beats: 0, drops: 0, name: "" };
+async function songStart(file) {
+  songStop();
+  const ac = SFX.ctx(); if (!ac) return;
+  if (SFX.on()) setSound(false);
+  const el = new Audio(); el.src = URL.createObjectURL(file); el.preload = "auto";
+  const src = ac.createMediaElementSource(el), an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.15;
+  src.connect(an); SFX.route(an, true);
+  Object.assign(VIS, { el, src, an, spec: new Uint8Array(an.frequencyBinCount), prev: new Uint8Array(an.frequencyBinCount), fl: [], beat: 0, lastBeat: 0, energy: 0, slow: 0, lastDrop: 0, t0: performance.now(), sent: set.speed, beats: 0, drops: 0, name: file.name,
+    base: { speed: set.speed, bright: set.bright, glow: set.glowAmt } });
+  el.onended = () => { const was = rec.on && rec.song; songStop(); if (was) stopRecording(); };
+  try { await el.play(); } catch (e) { songStop(); return; }
+  if (view) log(view.id, `the field is moving to ${file.name}`, "ok");
+  dockSync();
+}
+function songStop() {
+  if (!VIS.el) return;
+  const B = VIS.base; VIS.el.onended = null; VIS.el.pause(); URL.revokeObjectURL(VIS.el.src); SFX.route(VIS.an, false); try { VIS.src.disconnect(); } catch (e) {}
+  VIS.el = null; VIS.an = null;
+  if (B) { set.speed = B.speed; set.bright = B.bright; set.glowAmt = B.glow; simSend({ t: "speed", v: set.speed }); }
+  dockSync();
+}
+function visTick() {
+  if (!VIS.an || !VIS.el || VIS.el.paused) return;
+  const an = VIS.an, n = an.frequencyBinCount, spec = VIS.spec, hz = an.context.sampleRate / 2 / n, now = performance.now();
+  an.getByteFrequencyData(spec);
+  const band = (a, b) => { const i0 = Math.max(1, Math.floor(a / hz)), i1 = Math.min(n - 1, Math.ceil(b / hz)); let t = 0; for (let i = i0; i <= i1; i++) t += spec[i]; return t / ((i1 - i0 + 1) * 255); };
+  const bass = band(30, 140), mid = band(300, 2000), high = band(4000, 12000);
+  // a kick: the low end rising faster than it has been lately
+  let flux = 0; const top = Math.ceil(160 / hz); for (let i = 1; i <= top; i++) { const d = spec[i] - VIS.prev[i]; if (d > 0) flux += d; } VIS.prev.set(spec);
+  const F = VIS.fl; F.push(flux); if (F.length > 43) F.shift();
+  const mean = F.reduce((a, b) => a + b, 0) / F.length, sd = Math.sqrt(F.reduce((a, b) => a + (b - mean) ** 2, 0) / F.length);
+  if (F.length > 10 && flux > mean + 1.4 * sd && flux > 25 && now - VIS.lastBeat > 200) { VIS.lastBeat = now; VIS.beat = 1; VIS.beats++; }
+  else VIS.beat *= 0.88;
+  VIS.energy = VIS.energy * 0.9 + (0.5 * bass + 0.3 * mid + 0.2 * high) * 0.1;
+  VIS.slow = now - VIS.t0 < 4000 ? Math.max(VIS.slow, VIS.energy) : VIS.slow * 0.997 + VIS.energy * 0.003;   // where the song has been
+  // a drop: the energy jumps well above where it has been
+  if (!(view && view.shared) && set.evolve && VIS.energy > VIS.slow * 1.5 && VIS.energy > 0.22 && now - VIS.lastDrop > 12000 && now - VIS.t0 > 8000) { VIS.lastDrop = now; VIS.drops++; simSend({ t: "evolveNow", peak: 0 }); }
+  const B = VIS.base, v = Math.max(0.5, B.speed * (0.3 + 2.4 * bass + 3.2 * VIS.beat));
+  if (Math.abs(v - VIS.sent) / VIS.sent > 0.12) { VIS.sent = v; simSend({ t: "speed", v }); }
+  set.bright = B.bright * (0.75 + 0.4 * high + 0.4 * VIS.beat); set.glowAmt = B.glow * (0.7 + 1.3 * VIS.beat + 0.5 * high);
+}
+// the four buttons
+function dockSync() {
+  const song = !!VIS.el;
+  setText($("dSong"), song ? "Stop song" : "Song"); $("dSong").setAttribute("aria-pressed", String(song));
+  $("dSound").setAttribute("aria-pressed", String(SFX.on()));
+  setText($("dRec"), rec.on ? "Stop" : "Record"); $("dRec").setAttribute("aria-pressed", String(rec.on));
+}
+$("dSong").addEventListener("click", () => { if (VIS.el) { songStop(); return; } SFX.ctx(); const f = $("songFile"); f.value = ""; f.click(); });
+$("songFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) songStart(f); });
+$("dSound").addEventListener("click", () => { setSound(!SFX.on()); dockSync(); });
+$("dRec").addEventListener("click", () => {
+  if (rec.on) { stopRecording(); dockSync(); return; }
+  if (VIS.el) { VIS.el.currentTime = 0; VIS.el.play().catch(() => {}); }
+  startRecording(); if (rec.on && VIS.el) { rec.song = true; clearTimeout(rec.limit); rec.limit = setTimeout(stopRecording, Math.min(20 * 60, (VIS.el.duration || 300) + 2) * 1000); }
+  dockSync();
+});
+$("dBake").addEventListener("click", () => openBake());
 $("bTimeline").addEventListener("click", () => openTimeline());
 const B64A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function encodeFp(fp) { let s = ""; for (const v of fp) s += B64A[v < 0 ? 63 : Math.round(Math.min(1, v) * 62)]; return s; }
@@ -5211,7 +5293,7 @@ function resize(force) {
   const pw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const ph = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const narrow = matchMedia("(max-width: 860px)").matches;
-  const size = Math.max(220, Math.floor(narrow ? pw : Math.min(pw, ph)));
+  const size = Math.max(200, Math.floor(Math.min(pw, ph)));
   const ndpr = Math.min(3, window.devicePixelRatio || 1);
   const nW = Math.min(4096, Math.round(size * ndpr * set.res.q)), nHW = Math.round(size * ndpr);
   if (!force && size === S && ndpr === dpr && nW === W) return;
@@ -5254,6 +5336,7 @@ function frame(t) {
       if (performance.now() - fadeStart > 850 && !fading) { fading = true; newField().catch(e => log("—", `could not start a field: ${e.message}`, "echo")).finally(() => { fading = false; }); }
     }
     // the bake covers the view, so the view rests while it's open
+    visTick();
     if (view.gl && GLR.ok && !GLR.lost && $("bake").hidden) renderGL();
     dripTick();
     drawHeads();
@@ -5344,6 +5427,7 @@ document.addEventListener("keydown", e => {
   else if (k === "e") setEvolve(!set.evolve);
   else if (k === "a") setSound(!SFX.on());
   else if (k === "b" && $("bake").hidden) openBake();
+  else if (k === "p") { document.body.classList.toggle("more"); resize(false); }
   else if (k === "escape") { if (!$("bake").hidden) closeBake(); else if (!$("skinLab").hidden) skinClose(); else if (!$("props").hidden) closeProps(); else closeViewer(); }
 });
 // orbit: drag to turn, wheel or pinch to zoom, double-click to return to the one-point view
@@ -5394,7 +5478,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
