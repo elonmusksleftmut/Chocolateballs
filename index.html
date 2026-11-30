@@ -2121,7 +2121,9 @@ let viewUrl = null;
 function openViewer(src, cap, dl) {
   if (viewUrl && viewUrl !== src) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
   $("viewImg").src = src; setText($("viewCap"), cap);
-  const a = $("viewDl"); a.hidden = !dl; if (dl) { a.href = src; a.download = dl; viewUrl = src; }
+  const a = $("viewDl"), canDownload = location.hostname.endsWith("hexfield.org");
+  a.hidden = !(dl && canDownload); if (dl) viewUrl = src;
+  if (dl && canDownload) { a.href = src; a.download = dl; } else a.removeAttribute("href");
   $("viewer").hidden = false; $("viewClose").focus();
 }
 function closeViewer() { $("viewer").hidden = true; }
