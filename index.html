@@ -2921,6 +2921,13 @@ const mom = { want: null, last: 0, best: -1, bestId: null, list: [], fetched: 0 
 // move on, it starts again). The score traces it. While it rises, each new high is held: the view as it was and the
 // raw trails behind it. When the field has clearly gone backwards, the held peak is baked at double detail and kept.
 const PK = { id: "", ema: 0, max: 0, maxStep: 0, phase: "", below: 0, cand: null, capAt: 0, busy: false, list: [], shown: "" };
+function peakFrame() {
+  const cand = PK.wantFrame; if (!cand || !view) return; PK.wantFrame = null;
+  const src = view.gl ? glc : trail, f = document.createElement("canvas"); f.width = f.height = Math.min(1024, src.width);
+  const fx = f.getContext("2d"); fx.fillStyle = "#05060a"; fx.fillRect(0, 0, f.width, f.width);
+  if (view.gl) fx.drawImage(glc, 0, 0, f.width, f.width); else { fx.drawImage(rim, 0, 0, f.width, f.width); fx.drawImage(trail, 0, 0, f.width, f.width); }
+  fx.drawImage(heads, 0, 0, f.width, f.width); cand.frame = f;
+}
 function peakReset() { Object.assign(PK, { id: view ? view.id : "", ema: 0, max: 0, maxStep: 0, phase: "", below: 0, cand: null, capAt: 0 }); peaksLoad(); }
 function peakCheck(s) {
   if (!view || s.score == null) return;
@@ -2938,11 +2945,9 @@ function peakCheck(s) {
 // hold this moment as the peak so far: the view, and the trails as data (cheap to keep, baked only if it stays the peak)
 async function peakHold(s) {
   PK.capAt = Date.now();
-  const src = view.gl ? glc : trail, f = document.createElement("canvas"); f.width = f.height = Math.min(1024, src.width);
-  const fx = f.getContext("2d"); fx.fillStyle = "#05060a"; fx.fillRect(0, 0, f.width, f.width);
-  if (view.gl) fx.drawImage(glc, 0, 0, f.width, f.width); else { fx.drawImage(rim, 0, 0, f.width, f.width); fx.drawImage(trail, 0, 0, f.width, f.width); }
-  const cand = { step: s.step, score: Math.round(PK.ema), frame: f, latest: s.latest ? s.latest.text : "", at: Date.now(), r: null };
-  PK.cand = cand;
+  // the view is copied in the frame loop right after it is drawn (a WebGL canvas is blank at any other moment)
+  const cand = { step: s.step, score: Math.round(PK.ema), frame: null, latest: s.latest ? s.latest.text : "", at: Date.now(), r: null };
+  PK.cand = cand; PK.wantFrame = cand;
   try { const r = await simCall({ t: "bake" }); if (PK.cand === cand) cand.r = r; } catch (e) {}
 }
 // the field has gone backwards: bake the held peak at double detail and keep it; then the next cycle can begin
@@ -2953,15 +2958,19 @@ async function peakSeal() {
   PK.busy = true;
   try {
     await new Promise(r => setTimeout(r, 30));
-    const B = bakeBlocks(c.r, 1024, 140000), pic2 = document.createElement("canvas"); pic2.width = pic2.height = 2400; drawBake(pic2, B);
-    const thumb = document.createElement("canvas"); thumb.width = thumb.height = 240; thumb.getContext("2d").drawImage(c.frame, 0, 0, 240, 240);
-    const rec = { id: Date.now(), step: c.step, score: c.score, latest: c.latest, created_at: new Date().toISOString(), thumb: pic(thumb, 0.8), frame: pic(c.frame, 0.9), image: await sealPng(pic2, bakeSeal(c.step, null)) };
+    // off the page when the browser can; one layer at a time on it when it can't
+    let png = null; try { png = await peakBakeOffscreen(c.r, 1024, 140000, 2400); } catch (e) { png = null; bakeWorker = null; }
+    let pic2 = null;
+    if (!png) { const B = await bakeBlocksSlow(c.r, 1024, 140000); pic2 = document.createElement("canvas"); pic2.width = pic2.height = 2400; drawBake(pic2, B); }
+    const big = png ? await createImageBitmap(png) : pic2;
+    const thumb = document.createElement("canvas"); thumb.width = thumb.height = 240; thumb.getContext("2d").drawImage(c.frame || big, 0, 0, 240, 240);
+    const small = document.createElement("canvas"); small.width = small.height = 1280; small.getContext("2d").drawImage(big, 0, 0, 1280, 1280);
+    const rec = { id: Date.now(), step: c.step, score: c.score, latest: c.latest, created_at: new Date().toISOString(), thumb: pic(thumb, 0.8), frame: c.frame ? pic(c.frame, 0.9) : "", image: await sealPng(png || pic2, bakeSeal(c.step, null)) };
     log(id, `peaked at step ${commas(c.step)} (score ${commas(c.score)}), then went backwards: the peak is baked and kept`, "ok");
     if (view && view.id === id) {
-      PK.list.unshift(rec); PK.list = PK.list.slice(0, 24); await idb.set("peaks:" + (sh ? sh.fieldId : id), PK.list); peaksDraw();
+      PK.list.unshift(rec); PK.list = PK.list.slice(0, 12); await idb.set("peaks:" + (sh ? sh.fieldId : id), PK.list); peaksDraw();
       // a shared field someone here is running: the peak becomes one of the field's moments, for everyone
       if (sh && net.online && (sh.layered ? sh.own && sh.own.size > 0 : sh.role === "runner")) {
-        const small = document.createElement("canvas"); small.width = small.height = 1280; drawBake(small, B);
         const image = pic(small, 0.85);
         if (image.length < 880000) api("rpc/nl_add_moment", { p_field: sh.fieldId, p_runner: net.runner, p_step: c.step, p_score: c.score, p_kind: "score", p_caption: `peak ${c.score}`, p_who: "", p_thumb: rec.thumb, p_image: image }).then(mid => { if (mid) loadMoments(sh.fieldId, true); }).catch(() => {});
       }
@@ -3874,8 +3883,36 @@ async function buildBake(n, cap) {
   await bakeHistory();
   return bakeBlocks(await simCall({ t: "bake" }), n, cap);
 }
-function bakeBlocks(r, n, cap) {
+// the peak's bake runs in its own worker on an offscreen canvas, so the view never waits for it. The worker gets
+// the same projection and the same drawing code as the window, built from their own source
+let bakeWorker = null;
+function peakBakeOffscreen(r, n, cap, size) {
+  if (typeof OffscreenCanvas === "undefined" || typeof Worker === "undefined") return null;
+  if (!bakeWorker) {
+    const proj = bakeProjection.toString().replace('const c = document.createElement("canvas"); c.width = c.height = n;', "const c = new OffscreenCanvas(n, n);");
+    if (!proj.includes("new OffscreenCanvas")) return null;
+    const src = `const fmt = ${fmt.toString()};\n${proj}\n${drawBake.toString()}\n${bakeBlocks.toString().replace("L = view.layers[i];", "L = null;").replace("cols = L ? L.colors : NL.colorsFor(view.recipe.members[i])", "cols = m.cols")}
+onmessage = async e => { try { const { r, n, cap, size } = e.data, B = bakeBlocks(r, n, cap), c = new OffscreenCanvas(size, size); drawBake(c, B); postMessage({ png: await c.convertToBlob({ type: "image/png" }) }); } catch (err) { postMessage({ error: String(err && err.message || err) }); } };`;
+    try { bakeWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { return null; }
+  }
+  return new Promise((res, rej) => {
+    bakeWorker.onmessage = e => e.data.error ? rej(new Error(e.data.error)) : res(e.data.png);
+    bakeWorker.onerror = e => rej(new Error(e.message || "bake worker failed"));
+    const members = r.members.map((m, i) => ({ ...m, cols: (view.layers[i] ? view.layers[i].colors : NL.colorsFor(view.recipe.members[i])).map(c => ({ rgb: c.rgb })) }));
+    bakeWorker.postMessage({ r: { ...r, members }, n, cap, size }, members.map(m => m.segs.buffer));
+  });
+}
+async function bakeBlocksSlow(r, n, cap) {
+  const blocks = [];
+  for (let i = 0; i < r.members.length; i++) {
+    const one = bakeBlocks({ ...r, members: [r.members[i]] }, n, cap, i);
+    blocks.push(one.blocks[0]); await new Promise(res => setTimeout(res, 16));
+  }
+  return { r, blocks };
+}
+function bakeBlocks(r, n, cap, only) {
   const blocks = r.members.map((m, i) => {
+    if (only != null) i = only;
     const s = m.segs, L = view.layers[i]; let minB = Infinity, maxB = 0, zMax = 1e-6;
     for (let k = 0; k < s.length; k += 8) { minB = Math.min(minB, s[k + 7]); maxB = Math.max(maxB, s[k + 7]); for (const o of [2, 5]) zMax = Math.max(zMax, s[k + o]); }
     // a depth layer's trails sit in its slab of the tunnel; bring them to the slab's own 0..1
@@ -4137,7 +4174,7 @@ function bakeSeal(step, rec) {
 }
 // a PNG carries the seal as a text chunk (tEXt "hexfield"), so the picture keeps its provenance wherever it goes
 async function sealPng(canvas, seal) {
-  const png = new Uint8Array(await (await new Promise(r => canvas.toBlob(r, "image/png"))).arrayBuffer());
+  const png = new Uint8Array(await (canvas instanceof Blob ? canvas : await new Promise(r => canvas.toBlob(r, "image/png"))).arrayBuffer());
   const body = new TextEncoder().encode("hexfield\0" + JSON.stringify(seal.hexfield)), chunk = new Uint8Array(12 + body.length), dv = new DataView(chunk.buffer);
   dv.setUint32(0, body.length); chunk.set([116, 69, 88, 116], 4); chunk.set(body, 8);
   dv.setUint32(8 + body.length, CRC(chunk.subarray(4, 8 + body.length)));
@@ -4828,6 +4865,7 @@ function frame(t) {
     drawHeads();
     recordFrame();
     momentFrame();
+    peakFrame();
     lookFrame(t);
     if (frameNo % 60 === 0 && view.shared) { if (view.shared.role === "runner" && set.running) view.shared.myTime += 1; sharedUI(); }
 

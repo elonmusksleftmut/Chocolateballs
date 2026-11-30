@@ -110,8 +110,8 @@ Under any set of rules a field organises, peaks, then goes backwards. When its e
 
 - **Phase:** the Collaboration panel shows the phase (organising, at its peak, going backwards) and the peak so far. The score is smoothed; the field is at its peak within 3% of the best, and going backwards once it has stayed 10% below for three readings.
 - **Holding the peak:** while the field rises, each new high is held (at most every 4 seconds): the view as it was, plus the raw trail data behind it. That's cheap to keep, so the peak survives after the live trails move on.
-- **Keeping the peak:** once the field has gone backwards, the held peak is baked at double the Bake's detail (1024 px planes, up to 140,000 segments per layer) and kept with its step and score, as a 2400 px picture carrying the field's seal. Then the next cycle begins.
-- **Where peaks go:** the newest peaks show in the panel, and a click opens one full size. Peaks are kept in your browser per field. In a shared field you're running, each peak is also saved as one of the field's moments, so everyone sees it.
+- **Keeping the peak:** once the field has gone backwards, the held peak is baked at double the Bake's detail (1024 px planes, up to 140,000 segments per layer), one layer at a time so the view keeps running, and kept with its step and score, as a 2400 px picture carrying the field's seal. Then the next cycle begins.
+- **Where peaks go:** the newest peaks show in the panel, and a click opens one full size. Your browser keeps the newest 12 per field. In a shared field you're running, each peak is also saved as one of the field's moments, so everyone sees it.
 
 ## Hexfield 1 (hexfield.org/1)
 
