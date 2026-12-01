@@ -49,6 +49,7 @@ body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linea
 .bezel{position:relative;background:radial-gradient(120% 90% at 30% 20%,#fff8e8,var(--cream) 55%,var(--cream2));border:3px solid var(--line);border-radius:30px;padding:12px;box-shadow:0 0 0 4px #d9dde3,0 0 0 6px var(--line),inset 0 2px 6px rgba(0,0,0,.2)}
 .tube{position:relative;aspect-ratio:4/3;border:3px solid var(--line);border-radius:18%/22%;overflow:hidden;background:var(--glass)}
 .tube canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tube canvas[hidden]{display:none}
 /* curved glass: scanlines, a bulge of light, a dark rim */
 .tube::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:
   repeating-linear-gradient(to bottom,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),
@@ -102,6 +103,53 @@ body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linea
   .deck{width:92%}
   .ears{top:-104px}
 }
+/* every channel its own room and its own set (body data-room / data-set); the default is the white room, wood set */
+body[data-room=den]{background:linear-gradient(#5a341a,#2a170b)}
+body[data-room=den] .walls{background:repeating-linear-gradient(90deg,#6e4220 0 22px,#5b351a 22px 25px,#734623 25px 48px,#4e2d16 48px 50px)}
+body[data-room=den] .walls i{border-color:#2c1a0c;box-shadow:inset 0 0 0 5px #8b5a2b,inset 0 0 30px rgba(0,0,0,.4);background:radial-gradient(circle at 50% 40%,#e6a23c 0 18%,#a0521d 19% 30%,transparent 31%)}
+body[data-room=den] .floor{background-color:#c2601b;background-image:radial-gradient(circle,rgba(255,200,120,.35) 1px,transparent 1.6px),radial-gradient(circle,rgba(90,30,0,.35) 1px,transparent 1.6px);background-size:7px 7px,11px 11px;box-shadow:none}
+body[data-room=den] .floor::after{background:radial-gradient(60% 80% at 50% 70%,rgba(255,170,80,.25),transparent 70%)}
+body[data-room=lounge]{background:#12081f}
+body[data-room=lounge] .walls{background:radial-gradient(circle,#fff 1px,transparent 1.5px) 0 0/43px 37px,radial-gradient(circle,#c9b6ff 1px,transparent 1.4px) 20px 9px/61px 53px,linear-gradient(#1a0b33,#2a0f4a)}
+body[data-room=lounge] .walls i{border-radius:50%;aspect-ratio:1;align-self:center;border:6px solid #b9c2d6;box-shadow:0 0 0 3px #12081f,0 0 30px #a46bff,inset 0 0 40px #000;background:radial-gradient(circle at 30% 30%,#ff9be0 0 6%,transparent 7%),radial-gradient(circle,#fff 1px,transparent 1.5px) 0 0/19px 23px,#05020c}
+body[data-room=lounge] .floor{background-color:#16052b;background-image:linear-gradient(rgba(255,79,163,.8) 2px,transparent 2px),linear-gradient(90deg,rgba(255,79,163,.8) 2px,transparent 2px);background-size:9vh 9vh;box-shadow:0 0 10vh 2vh rgba(164,107,255,.35)}
+body[data-room=lounge] .floor::after{background:radial-gradient(60% 80% at 50% 70%,rgba(255,79,163,.25),transparent 70%)}
+body[data-room=diner]{background:linear-gradient(#c8efe0,#9fd8c4)}
+body[data-room=diner] .walls{background:linear-gradient(transparent calc(100% - 7vh),#d9dde3 calc(100% - 7vh) calc(100% - 6vh),#e84a5f calc(100% - 6vh) calc(100% - 4vh),#d9dde3 calc(100% - 4vh) calc(100% - 3vh),transparent calc(100% - 3vh)),#bfe8d8}
+body[data-room=diner] .walls i{border:5px solid #c9ced8;border-radius:14px;box-shadow:inset 0 0 0 3px #fff;background:linear-gradient(160deg,rgba(255,255,255,.7),rgba(255,255,255,0) 40%),#7fd0ff}
+body[data-room=diner] .floor{background-color:#f4f4f4;background-image:conic-gradient(#151515 25%,#f4f4f4 0 50%,#151515 0 75%,#f4f4f4 0);background-size:9vh 9vh;box-shadow:none}
+body[data-room=moon]{background:#04040a}
+body[data-room=moon] .walls{background:radial-gradient(circle at 78% 28%,#5fb2ff 0 6vh,#2b6cc9 6.2vh,transparent 6.4vh),radial-gradient(circle,#fff 1px,transparent 1.5px) 0 0/37px 41px,#06060e}
+body[data-room=moon] .walls i{border:none;box-shadow:none;background:none}
+body[data-room=moon] .floor{background-color:#8d8d96;background-image:radial-gradient(circle at 30% 40%,#6b6b74 0 3vh,transparent 3.2vh),radial-gradient(circle at 70% 60%,#74747d 0 4vh,transparent 4.2vh),radial-gradient(circle,#a5a5ae 1px,transparent 2px);background-size:40vh 30vh,50vh 40vh,9px 9px;box-shadow:none}
+body[data-room=moon] .floor::after{background:none}
+/* the gallery: the lights go down, and through the glass they're watching you */
+body[data-room=gallery]{background:#020205}
+body[data-room=gallery] .walls{background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.06) 31% 33%,transparent 34% 60%,rgba(255,255,255,.04) 61% 62%,transparent 63%),#05050c}
+body[data-room=gallery] .walls i{border:2px solid rgba(160,200,255,.2);box-shadow:none;background:rgba(80,120,200,.05)}
+body[data-room=gallery] .floor{background:#050508;box-shadow:none}body[data-room=gallery] .floor::after{background:none}
+.watchers{position:fixed;left:0;right:0;top:1vh;height:24vh;display:none;justify-content:space-around;align-items:flex-end;pointer-events:none;z-index:0}
+body[data-room=gallery] .watchers{display:flex}
+.watchers b{position:relative;width:10vh;height:14vh;border-radius:50% 50% 40% 40%;background:#0d1a10;box-shadow:0 0 30px rgba(120,255,160,.15)}
+.watchers b::before,.watchers b::after{content:"";position:absolute;top:38%;width:22%;height:16%;border-radius:50%;background:#9dff9a;box-shadow:0 0 12px #9dff9a}
+.watchers b::before{left:22%}.watchers b::after{right:22%}
+.watchers b:nth-child(2){height:18vh;width:12vh}.watchers b:nth-child(4){height:11vh;width:8vh}
+.watchers b i{position:absolute;left:50%;top:-4vh;width:2px;height:4vh;background:#0d1a10;transform:rotate(-20deg)}
+@media (prefers-reduced-motion:no-preference){.watchers b{animation:peer 4s ease-in-out infinite alternate}.watchers b:nth-child(2n){animation-delay:-2s}@keyframes peer{to{transform:translateY(-1.2vh) rotate(3deg)}}}
+/* the sets */
+body[data-set=white] .set{background:radial-gradient(120% 90% at 30% 20%,#ffffff,#dfe3ea 60%,#b9c0cc);border-radius:60px 60px 40px 40px}
+body[data-set=white] .legs i{background:linear-gradient(90deg,#c9ced8,#fff,#c9ced8)}
+body[data-set=chrome] .set{background:linear-gradient(100deg,#f4f6fb,#9aa3b6 30%,#e8ecf3 45%,#56607a 55%,#c9d0de 75%,#7b849a);border-radius:22px}
+body[data-set=chrome] .bezel{background:radial-gradient(120% 90% at 30% 20%,#e9fff6,#9fe3c9)}
+body[data-set=slab] .set{background:linear-gradient(160deg,#25232a,#0d0c10);box-shadow:0 8px 0 var(--line),inset 0 0 0 3px #b8912f,0 24px 40px -10px rgba(0,0,0,.6)}
+body[data-set=slab] .bezel{background:radial-gradient(120% 90% at 30% 20%,#3a3540,#1b1920)}
+body[data-set=slab] .knob .name,body[data-set=slab] .knob .tab{color:#e9c46a}
+body[data-set=avocado] .set{background:radial-gradient(120% 60% at 30% 30%,rgba(255,255,255,.2),transparent 60%),linear-gradient(160deg,#8f9a3a,#5d6623)}
+body[data-set=avocado] .bezel{background:radial-gradient(120% 90% at 30% 20%,#fff6d8,#e7d39c)}
+/* a station's logo in the corner, and the rating at the start */
+.tube .station{position:absolute;inset:auto;right:5%;bottom:13%;width:17%;height:auto;opacity:.7;pointer-events:none;z-index:2}
+.rating{position:absolute;left:7%;top:calc(6% + clamp(30px,7vw,52px));z-index:2;pointer-events:none;background:#000;border:2px solid #fff;color:#fff;font:800 clamp(9px,1.9vw,13px)/1.15 var(--mono);padding:4px 6px;text-align:center}
+.rating small{display:block;font:600 clamp(7px,1.4vw,10px)/1.2 var(--mono);opacity:.85}
 /* the tape's index: search and pick an episode */
 .index{position:fixed;inset:0;z-index:9;background:rgba(10,8,14,.86);display:flex;align-items:center;justify-content:center;padding:16px}
 .index .box{width:min(560px,100%);max-height:80vh;display:flex;flex-direction:column;gap:10px;background:#efe2c4;color:#1c120c;border:3px solid var(--line);border-radius:14px;padding:14px}
@@ -116,6 +164,7 @@ body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linea
 
 <div class="walls" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="floor" aria-hidden="true"></div>
+<div class="watchers" aria-hidden="true"><b><i></i></b><b><i></i></b><b></b><b><i></i></b><b></b></div>
 <div class="room">
   <div class="stack">
     <div class="deck" aria-label="Tape deck">
@@ -136,6 +185,8 @@ body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linea
           <div class="osd" id="osd">CH --</div>
           <div class="tr"><canvas id="bug" width="300" height="140" aria-hidden="true"></canvas><div class="title" id="title"></div></div>
           <div class="score" id="score" hidden></div>
+          <div class="rating" id="rating" hidden></div>
+          <canvas class="station" id="station" width="300" height="130" aria-hidden="true"></canvas>
           <div class="card" id="card" hidden aria-hidden="true"><canvas id="cardLogo" width="640" height="300"></canvas></div>
           <canvas class="eggcv" id="eggcv" width="320" height="320" hidden aria-label="The Egg round's board"></canvas>
           <div class="quiz" id="quiz" hidden role="group" aria-label="Your answer"></div>
@@ -217,8 +268,10 @@ function predict(M, g, p, x, y) {
 // stage) and tinted with the studio light, so it adds real texture and keeps the colour. Every cut starts from static
 // and the picture forms from what that kind of shot has learnt. Once there is film, the crowd is made of the people
 // in it: each audience member is cut from a frame, so the footage turns up as a style.
-const CAMS = ["live", "crowd", "close", "board", "stage"], KINDS = ["crowd", "board", "stage", "robot", "alien", "human"];
-const S = { list: [], ch: 0, shot: "stage", cutAt: 0, models: new Map(), g: new Uint16Array(N), p: null, cur: 0, burst: 0, hand: false, H: null, T: null, arch: [], fed: 0, src: null };
+const CAMS = ["live", "crowd", "close", "board", "stage"], KINDS = ["crowd", "board", "stage", "robot", "alien", "human", "zoo"];
+// each channel's room, set and station; and one more for when the channel turns out to be you
+const ROOMS = { live: ["", "", "Free Cable Live"], crowd: ["den", "avocado", "KZRP Crowdcast"], close: ["lounge", "white", "Channel Zib"], board: ["diner", "chrome", "The Board Network"], stage: ["moon", "slab", "Moonbase One"], you: ["gallery", "", "YOU-TV"] };
+const S = { tunes: 0, list: [], ch: 0, shot: "stage", cutAt: 0, models: new Map(), g: new Uint16Array(N), p: null, cur: 0, burst: 0, hand: false, H: null, T: null, arch: [], fed: 0, src: null };
 function frameToGrid(img) {
   sx.drawImage(img, 0, 0, GW, GH); const d = sx.getImageData(0, 0, GW, GH).data, g = new Uint16Array(N);
   for (let i = 0; i < N; i++) g[i] = q9(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
@@ -268,6 +321,15 @@ function shotPaint(kind, r, W) {
       c.fillStyle = head ? "#fff" : on ? hsl(h2, 100, 15) : hsl(48, 100, 65);
       const n = head ? 3 : 2 + ((r() * 3) | 0); for (let k = 0; k < n; k++) { const gx = x + 2 + k * 3, gy = y + ch / 2 - 2; for (let b = 0; b < 15; b++) if (r() < 0.55) c.fillRect(gx + (b % 3) * 0.7, gy + ((b / 3) | 0) * 0.8, 0.7, 0.8); }
     }
+  } else if (kind === "zoo") {
+    // your room, from the other side of the glass: a white room, a glowing floor, a television, someone on a sofa
+    // watching it with their back to us, and the reflections of the heads of the ones watching
+    c.fillStyle = "#e9e5dc"; c.fillRect(0, 0, GW, GH); c.fillStyle = "#d4ccbb"; for (let i = 0; i < 4; i++) c.fillRect(6 + i * 19, 8, 13, 26);
+    c.fillStyle = "#fffef4"; c.fillRect(0, 38, GW, GH - 38); c.strokeStyle = "#c9c0ae"; c.lineWidth = 0.5; for (let i = -6; i <= 6; i++) { c.beginPath(); c.moveTo(40 + i * 3, 38); c.lineTo(40 + i * 12, GH); c.stroke(); }
+    const tx = 52 + (r() - 0.5) * 6; c.fillStyle = "#8d5c34"; c.fillRect(tx, 24, 16, 13); c.fillStyle = hsl(h1, 80, 60); c.fillRect(tx + 2, 26, 10, 8); c.fillStyle = "#3a2a1a"; c.fillRect(tx + 2, 37, 2, 4); c.fillRect(tx + 12, 37, 2, 4);
+    c.fillStyle = hsl(h0, 30, 40); c.fillRect(14, 36, 24, 8); c.fillRect(14, 30, 24, 7); c.fillStyle = "#2a2230"; c.beginPath(); c.arc(27, 27, 3.5, 0, 7); c.fill(); c.fillRect(24, 29, 7, 6);
+    c.globalAlpha = 0.18; c.fillStyle = "#fff"; c.beginPath(); c.moveTo(10, 0); c.lineTo(22, 0); c.lineTo(4, GH); c.lineTo(-8, GH); c.fill(); c.globalAlpha = 1;
+    c.fillStyle = "rgba(10,25,14,0.85)"; for (let i = 0; i < 4; i++) { const hx = 8 + i * 22 + r() * 6; c.beginPath(); c.ellipse(hx, GH + 2, 9, 12, 0, 0, 7); c.fill(); c.fillStyle = "#9dff9a"; c.fillRect(hx - 4, GH - 6, 2, 1.5); c.fillRect(hx + 2, GH - 6, 2, 1.5); c.fillStyle = "rgba(10,25,14,0.85)"; }
   } else {
     // a close-up: head and shoulders against the studio's lights, out of focus
     const g = c.createLinearGradient(0, 0, GW, GH); g.addColorStop(0, hsl(h0, 70, 18)); g.addColorStop(1, hsl(h1, 70, 28)); c.fillStyle = g; c.fillRect(0, 0, GW, GH); bokeh(9);
@@ -333,6 +395,7 @@ function shotFor(ln, W) {
 }
 function cut(kind, now) { if (!kind || kind === S.shot) return; S.shot = kind; S.cutAt = now; S.p = null; S.cur = 0; }
 function camShot(ln, now) {
+  if (SUB.ep && SUB.ep.zoo) { cut("zoo", now); return; }
   const cam = CAMS[S.ch], W = SUB.bible, want = ln ? shotFor(ln, W) : null;
   if (cam === "live") { if (want && now - S.cutAt > 900) cut(want, now); return; }
   if (cam === "close") { if (want && ["robot", "alien", "human"].includes(want)) cut(want, now); else if (!["robot", "alien", "human"].includes(S.shot)) cut(W ? W.host.kind : "robot", now); return; }
@@ -340,7 +403,42 @@ function camShot(ln, now) {
 }
 function tune(k) {
   S.ch = ((k % CAMS.length) + CAMS.length) % CAMS.length; S.burst = performance.now() + 300; if (SUB.playing) stopTape();
+  if (SUB.ep && SUB.ep.zoo) endZoo();
   $("osd").textContent = S.ch ? `CAM ${S.ch} ${CAMS[S.ch].toUpperCase()}` : "● LIVE"; dialTo("ch", S.ch);
+  setRoom(CAMS[S.ch]); camShot(null, performance.now());
+  // about one turn in five, the channel is you
+  if (S.tunes++ > 0 && SUB.ep && !SUB.ep.ad && Math.random() < 0.2) startZoo();
+  else showRating();
+}
+function setRoom(k) {
+  const [room, set, station] = ROOMS[k] || ROOMS.live; document.body.dataset.room = room; document.body.dataset.set = set;
+  try { drawLogo($("station"), station, strHash("station:" + station), ""); } catch (e) {}
+}
+// the rating, for the first moments of an episode or a channel: invented codes, and what they warn of
+function showRating() {
+  const W = SUB.bible, r = mul(strHash(`rating:${W ? W.ep : 0}`)), D = [["T", "Tentacles"], ["MG", "Mild gravity"], ["L", "Lasers"], ["ED", "Existential dread"], ["B", "Beeping"], ["S", "Sarcasm"], ["E", "Elbows"]];
+  const code = ["TV-Z", "TV-Q", "G-9", "TV-∞", "PG-Ω"][(r() * 5) | 0], ds = D.sort(() => r() - 0.5).slice(0, 2), el = $("rating");
+  el.textContent = ""; el.append(document.createTextNode(code)); const sm = document.createElement("small"); sm.textContent = ds.map(d => d[0]).join(" "); el.append(sm); el.title = ds.map(d => d[1]).join(", ");
+  const sm2 = document.createElement("small"); sm2.textContent = ds.map(d => d[1]).join(" · "); el.append(sm2);
+  el.hidden = false; clearTimeout(el.t); el.t = setTimeout(() => { el.hidden = true; }, 9000);
+}
+// ----- the channel is you: the room goes dark, they're watching through the glass, and the picture is your room as
+// they see it, with a docent. When it's done (or you turn the dial) the show carries on where it was
+const DOCENT = [
+  "And here, in its natural habitat: the human.", "Note how it watches its little screen. It believes it is the one watching.", "Please do not tap on the glass. It can see the glass.",
+  "It has been sitting there for some time. This is normal for the species.", "Feeding time is after the episode. Please do not feed it points.", "It turns the dial when it feels watched. Watch.",
+  "Some say it is the most intelligent creature in its room.", "If it waves, do not wave back. It encourages them.",
+];
+function startZoo() {
+  closeQuiz(); closeEgg(); const r = mul(Date.now() | 0);
+  SUB.saved = { ep: SUB.ep, i: Math.max(0, SUB.i - 1) };
+  const lines = [{ who: "", text: "[the hush of a gallery]", cue: true }, ...DOCENT.slice().sort(() => r() - 0.5).slice(0, 3).map(text => ({ who: "The Docent", text }))];
+  SUB.ep = { show: "YOU-TV", fmt: "zoo", ep: 0, title: "The Human", lines, zoo: true }; SUB.i = 0; SUB.next = performance.now() + 600;
+  setRoom("you"); $("osd").textContent = "CH ?? · YOU"; $("title").textContent = "YOU-TV · The Human, live"; cut("zoo", performance.now());
+}
+function endZoo() {
+  const sv = SUB.saved; SUB.saved = null; if (!sv || !sv.ep) { SUB.ep = null; startEpisode(); } else { SUB.ep = sv.ep; SUB.i = sv.i; SUB.next = performance.now() + 500; }
+  setRoom(CAMS[S.ch]); $("osd").textContent = S.ch ? `CAM ${S.ch} ${CAMS[S.ch].toUpperCase()}` : "● LIVE"; const W = SUB.bible; if (W && SUB.ep) $("title").textContent = SUB.ep.ad ? `Commercial break · ${SUB.ep.title}` : `S${W.season} · Ep ${W.ep}: ${SUB.ep.title}`;
   camShot(null, performance.now());
 }
 
@@ -845,6 +943,34 @@ function runEpisode(W, arc = []) {
   W.log.push(headline); if (W.log.length > 12) W.log.shift(); W.ep++;
   return { title, lines: L };
 }
+// ----- an Intergalactic Public Service Announcement. It offers Galactic Premium, the service that does not run this
+// service, for points from your score (never money). Pay and the next three breaks are adverts only; don't, and it runs,
+// and the next one runs longer
+const PSA = ["Only you can prevent black holes.", "If you see a suspicious wormhole, say something. Not into the wormhole.", "Rotate your moons every six months.", "Do not feed the humans. They are on a diet of television.",
+  "Wash all of your hands for twenty seconds. Yes, all of them.", "Gravity is a privilege, not a right.", "Unattended spaceships will be turned into furniture.", "Remember: every time you skip a commercial, a satellite gets sad."];
+const THREAT = ["This announcement will continue until you subscribe to Galactic Premium.", "Galactic Premium: the service that does not run this service.", "Every time you don't pay, the service runs longer. That's the service.",
+  "We could stop. We won't. Unless.", "You can't skip a public service. You can only pay for it not to happen."];
+function psa(seed, unpaid) {
+  const r = mul(seed), pick = a => a[(r() * a.length) | 0], price = 150 + 50 * Math.min(6, unpaid), L = [];
+  L.push({ who: "", text: "[jingle]", cue: true, logo: "Public Service" });
+  L.push({ who: "Announcer", text: `This is an Intergalactic Public Service Announcement. Skip it with Galactic Premium, for ★${price}.`, premium: price });
+  const n = 2 + Math.min(6, unpaid); for (let k = 0; k < n; k++) L.push({ who: "Announcer", text: k % 2 ? pick(THREAT) : pick(PSA) });
+  L.push({ who: "Announcer", text: unpaid ? `This announcement ran ${n} parts. The next one will run ${n + 1}. This has been a public service.` : "This has been a public service. You're welcome." });
+  return { title: "A Public Service", lines: L, ad: true, psa: true };
+}
+function askOffer(price) {
+  closeQuiz(); const box = $("quiz"), P = TAPE.player, Q = { done: false }; SUB.quiz = Q; box.textContent = ""; box.hidden = false;
+  const pay = document.createElement("button"), keep = document.createElement("button"); pay.type = keep.type = "button";
+  pay.textContent = P.score >= price ? `Pay ★${price} for Galactic Premium` : `Galactic Premium: ★${price} (you have ★${P.score})`; pay.disabled = P.score < price; keep.textContent = "Keep the service";
+  box.append(pay, keep); const bar = document.createElement("i"); box.append(bar); requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = "0%"; }));
+  const done = paid => {
+    if (Q.done) return; Q.done = true; clearTimeout(Q.timer); closeQuiz();
+    if (paid) { P.score -= price; TAPE.psa.premium = 3; TAPE.psa.unpaid = 0; scoreSync(); TAPE.save(); cueSound("[bells]", SUB.bible); SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i).concat([{ who: "Announcer", text: "Thank you for choosing Galactic Premium. This service will not run. For now." }]); }
+    else { TAPE.psa.unpaid++; TAPE.save(); }
+    SUB.next = performance.now() + 300;
+  };
+  pay.addEventListener("click", () => done(true)); keep.addEventListener("click", () => done(false)); Q.timer = setTimeout(() => done(false), 9000); Q.answer = o => done(o === "pay"); Q.q = { opts: ["pay", "keep"], a: "keep", offer: price };
+}
 // the break: a commercial for something that doesn't exist, with its own logo
 function advert(seed) {
   const r = mul(seed), pick = a => a[(r() * a.length) | 0], p = pick(W_.products), L = [];
@@ -947,7 +1073,7 @@ function subsTick(now) {
   if (ln.cue) cueSound(ln.text, SUB.bible, ln);
   if (/title card/.test(ln.text)) titleCard(); if (ln.logo) titleCard(ln.logo);
   if (ln.eggShow) showEgg(ln.eggShow); if (ln.eggRun) runEgg(); if (ln.eggHide) setTimeout(closeEgg, 1200);
-  if (ln.quiz) askQuiz(ln.quiz);
+  if (ln.quiz) askQuiz(ln.quiz); if (ln.premium && !SUB.playing) askOffer(ln.premium);
   const words = ln.text.split(/\s+/).length, dur = ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
   SUB.next = now + dur;
   if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric) {
@@ -1007,11 +1133,12 @@ function startEpisode() {
   closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
   closeEgg(); const W = world(); SUB.bible = W; const arc = readArcade(); const E = runEpisode(W, arc); for (const a of arc) TAPE.aired.push(a.id); while (TAPE.aired.length > 60) TAPE.aired.shift(); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
   SUB.ep = { show: W.name, fmt: "gameshow", ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
-  $("title").textContent = `S${W.season} · Ep ${W.ep}: ${E.title}`; bugSync();
+  $("title").textContent = `S${W.season} · Ep ${W.ep}: ${E.title}`; bugSync(); showRating();
 }
 function epDone() {
   const W = SUB.bible;
   if (SUB.playing) { tapePlayNext(); return; }
+  if (SUB.ep.zoo) { endZoo(); return; }
   if (SUB.ep.ad) { startEpisode(); return; }
   // the finished episode goes on the tape: the script, when it aired, and a few frames of what the cameras dreamt
   TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Live", show: W.name, fmt: "gameshow", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
@@ -1020,9 +1147,12 @@ function epDone() {
   showLine({ who: "", text: "[We'll be right back]" }); cueSound("[We'll be right back]", W); SUB.ep = null;
   setTimeout(() => {
     if (SUB.playing) return;
-    // the break: an advert for something that doesn't exist
-    const A = advert(strHash(W.ep + ":" + Date.now())); SUB.ep = { show: "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
-    $("title").textContent = `Commercial break · ${A.title}`;
+    // the break: an advert for something that doesn't exist, or every other break a public service announcement,
+    // unless Galactic Premium has been paid for
+    const P = TAPE.psa, A = P.premium > 0 || W.ep % 2 === 0 ? advert(strHash(W.ep + ":" + Date.now())) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
+    if (P.premium > 0) P.premium--;
+    SUB.ep = { show: A.psa ? "Public Service" : "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
+    $("title").textContent = `${A.psa ? "Public Service" : "Commercial break"} · ${A.title}`;
   }, 2500);
 }
 
@@ -1031,9 +1161,9 @@ function epDone() {
 // and the counter opens its index to search. Eject saves the whole tape as a file (each channel's learnt picture, the
 // shows, where each one is up to, and the history) and erases it from this browser; insert loads a tape back and the
 // shows carry on where they left off. Nothing is kept on the server.
-const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, aired: [], pos: -1,
-  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player, aired: this.aired }); } catch (e) {} },
-  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; TV.W = null; scoreSync(); },
+const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, aired: [], psa: { premium: 0, unpaid: 0 }, pos: -1,
+  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player, aired: this.aired, psa: this.psa }); } catch (e) {} },
+  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; this.psa = t.psa || { premium: 0, unpaid: 0 }; TV.W = null; scoreSync(); },
 };
 const kv = {
   db: null,
@@ -1067,7 +1197,7 @@ async function eject() {
   if (!TAPE.history.length) { $("tapeFile").value = ""; $("tapeFile").click(); return; }     // a blank tape: the slot takes one
   toast("Ejecting…");
   const models = {}; for (const [id, M] of S.models) if (M.frames) models[id] = packModel(M);
-  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, history: TAPE.history, models };
+  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, psa: TAPE.psa, history: TAPE.history, models };
   const data = await gz(new TextEncoder().encode(JSON.stringify(tape)), true), blob = new Blob([data], { type: "application/octet-stream" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `free-cable-${new Date().toISOString().slice(0, 10)}.tape`; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -1136,7 +1266,7 @@ requestAnimationFrame(step);
   KN.ch.tabs = CAMS.slice(); knobTabs("ch"); srcSync(); tune(0); teach(); onTune();
   try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+window.__tv = { zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
   run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
   quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();

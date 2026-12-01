@@ -448,7 +448,12 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - **The set:** a cartoon cathode-ray set on tapered legs with brass feet. It has a grained wooden cabinet and a cream bezel in a chrome ring, with a maker's plate. The glass is curved, with scanlines, and the rabbit ears have chrome tips. There's a speaker grille and three knobs ringed with ticks.
   
   Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
-  - **Camera:** Live, where a director cuts between shots as the show goes, or one camera: Crowd, Close-up, Board or Stage.
+  - **Camera:** Live, where a director cuts between shots as the show goes, or one camera: Crowd, Close-up, Board or Stage. Turning the dial changes the room and the set too:
+    - Live: the white room, with the wooden set.
+    - Crowd: a wood-panelled den with an orange shag floor, with an avocado plastic set.
+    - Close-up: a purple space lounge with porthole windows and a neon grid floor, with a white space-age set.
+    - Board: a mint diner with a checkerboard floor, with a chrome set.
+    - Stage: a moon base with the Earth in the window, with a black set trimmed in gold.
   - **Picture:** Dream (the predictor's picture), Colour, or Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt).
   - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the show spoken in its own language).
   
@@ -499,7 +504,18 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
 - **The shows' sounds** (on Hiss or Voice): the show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. There are also:
   - applause, laughter, bells, a buzzer, a jingle and a break sting;
   - sparks, static, an ominous hum, floating and a clock running backwards.
-- **Adverts:** every break plays a commercial, with its own logo, for something that doesn't exist ("Try new Canned Tuesday, now with real artificial flavour!").
+- **Sometimes the channel is you:** about one turn of the dial in five (never the first), the room goes dark and aliens watch through the glass. The picture is your room as they see it: a white room, a glowing floor, a television, someone on a sofa watching it, and the reflections of their heads. A docent narrates ("Note how it watches its little screen. It believes it is the one watching."). After three lines, or when you turn the dial, the show carries on from where it was.
+- **In the corners:**
+  - **Top right:** the show's logo and the episode's title.
+  - **Bottom right:** each channel's station logo, generated like the show's (Free Cable Live, KZRP Crowdcast, Channel Zib, The Board Network, Moonbase One, and YOU-TV).
+  - **Top left, after the channel:** for nine seconds at the start of each episode and after each turn of the dial, a rating: an invented code (TV-Z, G-9, PG-Ω…) with two warnings, such as Tentacles, Mild gravity, Lasers, Existential dread, Beeping, Sarcasm or Elbows.
+- **Adverts:** breaks play a commercial, with its own logo, for something that doesn't exist ("Try new Canned Tuesday, now with real artificial flavour!").
+- **Public service announcements and Galactic Premium:** every other break is an Intergalactic Public Service Announcement ("Only you can prevent black holes").
+  - **The offer:** each one opens by offering Galactic Premium, "the service that does not run this service", for points from your quiz score. It's never money, and it costs ★150 plus ★50 for each one you've sat through, capped at six.
+  - **Pay:** the announcement stops, and the next three breaks are adverts only.
+  - **Keep the service:** it runs, threatening that it will run until you pay, and the next one is a part longer each time (up to eight parts).
+  
+  Your Premium and how many you've sat through are kept on the tape.
 - **The tape deck:** it records every episode you watch: the script, when it aired, and four frames of what the cameras dreamt.
   - **◀◀ and ▶▶** step through the tape.
   - **▶** plays it back, with the recorded frames fading one into the next under the subtitles (and the voices), and ■ stops.
