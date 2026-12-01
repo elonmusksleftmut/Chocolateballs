@@ -30,11 +30,25 @@ ${gameBody}
 </body>
 </html>
 `;
+// Channels: the side tab at /tv
+const tvBody = readFileSync(join(here, "..", "tv", "index.html"), "utf8");
+const tv = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+${tvBody}
+</body>
+</html>
+`;
 const src = readFileSync(join(here, "src.js"), "utf8")
   .replace("const PAGE = __PAGE__;", () => `const PAGE = ${JSON.stringify(page)};`)
   .replace("const GAME = __GAME__;", () => `const GAME = ${JSON.stringify(game)};`)
+  .replace("const TV = __TV__;", () => `const TV = ${JSON.stringify(tv)};`)
   .replace("// __CORE__", () => core);
-if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
+if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("const TV = __TV__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
 writeFileSync(join(here, "..", "game", "dist.html"), game);
 mkdirSync(join(here, "dist"), { recursive: true });
 writeFileSync(join(here, "dist", "worker.js"), src);

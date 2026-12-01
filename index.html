@@ -345,6 +345,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mStill" type="button">Save picture</button>
       <button id="mSkip" type="button">New field</button>
       <button id="mView" type="button">Change view</button>
+      <button id="mTv" type="button">Channels</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
   </div>
@@ -5362,6 +5363,7 @@ $("mDraw").addEventListener("click", () => { sheet(false); drawLikeIt(); });
 $("mSkip").addEventListener("click", () => { sheet(false); if (view && view.shared) { if (!$("bComp").hidden) $("bComp").click(); else skipField("skipped by hand"); } else skipField("skipped by hand"); });
 $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home(); else iso(); });
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
+$("mTv").addEventListener("click", () => { location.href = "/tv"; });
 $("panelClose").addEventListener("click", () => panelOpen(false));
 $("dSkin").addEventListener("click", () => $("bSkinLab").click());
 $("dRec").addEventListener("click", () => {

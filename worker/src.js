@@ -5,6 +5,7 @@
 
 const PAGE = __PAGE__;
 const GAME = __GAME__;
+const TV = __TV__;
 // __CORE__
 
 const PAGE_HEADERS = {
@@ -46,6 +47,9 @@ export default {
       return new Response("Every arena is full.", { status: 503 });
     }
     if (url.pathname === "/valve/guns" || url.pathname === "/valve/gun") return valve(url);
+    if (url.pathname === "/tv" || url.pathname === "/tv/") return new Response(req.method === "HEAD" ? null : TV, { headers: PAGE_HEADERS });
+    if (url.pathname === "/tv/list") return tvList();
+    if (url.pathname === "/tv/img") return tvImg(url);
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   },
 };
@@ -169,4 +173,44 @@ export class Arena {
   }
   send(c, m) { try { c.ws.send(JSON.stringify(m)); } catch (e) { this.leave(c); } }
   broadcast(m) { const s = JSON.stringify(m); for (const c of [...this.clients.values()]) { try { c.ws.send(s); } catch (e) { this.leave(c); } } }
+}
+
+// Channels: public-domain films from the Prelinger Archives on archive.org (television, commercials, quizzes, contests
+// and game shows), each with evenly spaced frames from archive.org's own thumbnails. Archive.org's images can't be read
+// by other sites' pages, so the frames come through here.
+let tvCache = null;
+async function tvChannels() {
+  if (tvCache && Date.now() - tvCache.at < 6 * 3600000) return tvCache.list;
+  const q = 'collection:prelinger AND mediatype:movies AND (subject:television OR subject:"game shows" OR subject:quiz OR subject:quizzes OR subject:contests OR subject:commercials OR title:quiz OR title:contest OR title:television OR title:"game")';
+  const r = await fetch("https://archive.org/advancedsearch.php?q=" + encodeURIComponent(q) + "&fl[]=identifier&fl[]=title&fl[]=year&fl[]=licenseurl&rows=80&sort[]=downloads+desc&output=json");
+  const docs = ((await r.json()).response || {}).docs || [];
+  const list = [];
+  // public domain only, and no tobacco ads
+  for (const d of docs.filter(d => /publicdomain|zero/i.test(String(d.licenseurl || "")) && !/cigar|tobacco|lucky strike|chesterfield|camel|marlboro|pall mall|old gold/i.test(String(d.title || "")))) {
+    if (list.length >= 14) break;
+    try {
+      const m = await (await fetch("https://archive.org/metadata/" + encodeURIComponent(d.identifier) + "/files")).json();
+      const thumbs = (m.result || []).map(f => f.name).filter(n => /\.thumbs\/[^/]+\.jpg$/i.test(n)).sort();
+      if (thumbs.length < 12) continue;
+      const n = Math.min(40, thumbs.length);
+      list.push({ id: d.identifier, title: String(d.title || d.identifier).slice(0, 120), year: String(d.year || ""), frames: Array.from({ length: n }, (_, i) => thumbs[Math.floor(i * thumbs.length / n)]) });
+    } catch (e) {}
+  }
+  if (list.length) tvCache = { at: Date.now(), list };
+  return list;
+}
+async function tvList() {
+  try { return json(await tvChannels()); } catch (err) { return json({ error: "archive.org didn't answer" }, 502); }
+}
+async function tvImg(url) {
+  try {
+    const id = url.searchParams.get("id") || "", f = url.searchParams.get("f") || "";
+    const ch = (await tvChannels()).find(c => c.id === id);
+    if (!ch || !ch.frames.includes(f)) return json({ error: "No such frame." }, 404);
+    const r = await fetch("https://archive.org/download/" + encodeURIComponent(id) + "/" + f.split("/").map(encodeURIComponent).join("/"), { cf: { cacheTtl: 86400, cacheEverything: true } });
+    const type = r.headers.get("content-type") || "";
+    if (!r.ok || !/^image\/(jpeg|png)/.test(type)) return json({ error: "archive.org didn't answer" }, 502);
+    const body = await r.arrayBuffer(); if (body.byteLength > 600000) return json({ error: "Frame too large." }, 413);
+    return new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=86400" } });
+  } catch (err) { return json({ error: "archive.org didn't answer" }, 502); }
 }

@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons:
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Channels, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -363,6 +363,23 @@ The rendering learns its hand from the moments complexity emerges.
   - highs come down a little and the darks lift into a soft ground.
   
   New strokes are drawn in the new hand while old ones fade, so it takes over the way a habit does. Your browser remembers how far it has come. In a test, a moment's hand gave a 6-colour palette, a warm dark ground, a taper of 0.60 and a glaze of 0.87.
+
+## Channels (hexfield.org/tv)
+
+A side tab for testing what Hexfield has learnt. It's in More, under Channels.
+
+- **Static first:** every channel starts as static.
+- **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, and quiz, contest or game-show films where the collection has them). Tobacco ads are left out. A film is picked only if it has at least 12 frames, evenly spaced, from archive.org's own thumbnails. Archive.org's images can't be read by other sites' pages, so they come through hexfield.org. The film's title links to it on archive.org.
+- **Next-pixel prediction:** each frame is learnt as it arrives, at 80 × 60. For every pixel, the predictor keeps a small sample of the colours that followed its neighbourhood: the pixels to its left and above, and the same spot in the frame before. Neighbourhoods are matched on coarse colour (64 values) so shapes are recognised again; pixels are painted in full colour (512 values).
+- **Dreaming:** the screen is painted line by line, each pixel drawn from what followed its neighbourhood in the footage. It backs off from the largest neighbourhood to smaller ones when a large one hasn't been seen. Now and then a frame begins from footage it has really watched, so the dream keeps returning to the channel. The share of static falls as it watches: after 30 frames of a 1956 film, 96% of the picture was dreamt.
+- **Hand:** repaints the dream in the hand the main page has learnt, read from the same browser storage:
+  - colours softened toward its palette, over its ground;
+  - stroke lengths and turns from the latest moment it caught;
+  - pens running along the dream's edges;
+  - its glaze and taper.
+  
+  If nothing has been learnt yet it says so and uses a plain hand.
+- **Buttons:** Next (or the arrow keys), Hand, Sound (a tube hiss that quietens as the picture settles; off until pressed), and Hexfield, which goes back.
 
 ## Keeping it smooth
 
