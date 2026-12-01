@@ -1,18 +1,25 @@
 <title>Free Cable</title>
-<meta name="description" content="A cartoon television that dreams its channels from public-domain film, writes its shows on the fly, and records them to a tape you keep.">
+<meta name="description" content="A cartoon television in a white room that dreams a live alien game show out of static, runs its contestants' journeys as it goes, and records it to a tape you keep.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter+Tight:wght@400;600;800&display=swap">
 <style>
-/* Free Cable: a cartoon cathode-ray set in a dim room, a tape deck on top. Single theme on purpose: it is a room at night. */
-:root{color-scheme:dark;--line:#1c120c;--wood:#b9824f;--wood2:#8d5c34;--cream:#efe2c4;--cream2:#d8c59c;--glass:#07090a;--sub:#ffe27a;--osd:#9df5c4;--ink:#f3ead6;
+/* Free Cable: a cartoon cathode-ray set in a white neoclassical room with a glowing floor, a tape deck on top.
+   Single theme on purpose: the room is the room. */
+:root{color-scheme:light;--wall:#ebe7de;--wall2:#dcd5c6;--mould:#c9c0ae;--line:#1c120c;--wood:#b9824f;--wood2:#8d5c34;--cream:#efe2c4;--cream2:#d8c59c;--glass:#07090a;--sub:#ffe27a;--osd:#9df5c4;--ink:#f3ead6;
   --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;--body:"Inter Tight",system-ui,sans-serif}
 html,body{height:100%;margin:0}
-body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;
-  background:repeating-linear-gradient(90deg,#2c2338 0 18px,#30263d 18px 36px);}
-body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60% at 50% 45%,rgba(120,160,150,.16),transparent 70%),linear-gradient(transparent 70%,rgba(0,0,0,.45));pointer-events:none}
+body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linear-gradient(#f4f1ea,var(--wall) 40%,var(--wall2))}
+/* the room: panelled walls under a cornice, and a floor of tiles lit from below */
+.walls{position:fixed;inset:0 0 30vh 0;display:grid;grid-template-columns:repeat(4,1fr);gap:3vw;padding:9vh 4vw 3vh;pointer-events:none;
+  background:linear-gradient(#fbf9f4 0 3.2vh,var(--mould) 3.2vh 3.6vh,#f6f3ec 3.6vh 5vh,var(--mould) 5vh 5.25vh,transparent 5.25vh),linear-gradient(transparent calc(100% - 2.2vh),var(--mould) calc(100% - 2.2vh) calc(100% - 1.8vh),#efebe2 calc(100% - 1.8vh))}
+.walls i{border:2px solid var(--mould);box-shadow:inset 0 0 0 6px var(--wall),inset 0 0 0 7px var(--mould),inset 0 0 40px rgba(255,255,255,.6),0 1px 0 #fff;border-radius:2px}
+.floor{position:fixed;left:-40%;right:-40%;bottom:0;height:34vh;pointer-events:none;transform:perspective(34vh) rotateX(52deg);transform-origin:50% 100%;
+  background-color:#fffef9;background-image:linear-gradient(rgba(150,140,120,.55) 2px,transparent 2px),linear-gradient(90deg,rgba(150,140,120,.55) 2px,transparent 2px),radial-gradient(closest-side,rgba(255,255,255,1),rgba(255,248,230,.6));
+  background-size:9vh 9vh,9vh 9vh,100% 100%;box-shadow:0 0 12vh 4vh rgba(255,255,250,.9)}
+.floor::after{content:"";position:absolute;inset:0;background:radial-gradient(60% 80% at 50% 70%,rgba(255,255,255,.75),transparent 70%)}
 .room{position:fixed;inset:0;display:grid;place-items:center;padding:max(10px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
-.stack{position:relative;display:flex;flex-direction:column;align-items:center;width:min(calc(100vw - 24px),calc((100vh - 40px) * 0.95),760px);padding-top:34px}
+.stack{position:relative;display:flex;flex-direction:column;align-items:center;width:min(calc(100vw - 24px),calc((100vh - 80px) * 0.92),760px);padding-top:34px}
 /* the deck on top */
 .deck{position:relative;z-index:2;width:78%;margin-bottom:-6px;background:linear-gradient(#4b4f58,#33363d);border:3px solid var(--line);border-radius:14px 14px 6px 6px;padding:8px 10px;display:flex;align-items:center;gap:8px;box-shadow:0 4px 0 var(--line)}
 .cass{flex:0 0 auto;width:88px;height:40px;border:2px solid var(--line);border-radius:6px;background:#1b1d22;display:flex;align-items:center;justify-content:space-around;position:relative}
@@ -26,11 +33,20 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
 .keys button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
 .keys button[aria-pressed=true]{background:linear-gradient(#ffcf7a,#e8a548)}
 /* the set */
-.set{position:relative;width:100%;background:linear-gradient(160deg,var(--wood),var(--wood2));border:4px solid var(--line);border-radius:34px 34px 28px 28px;padding:16px;display:grid;grid-template-columns:1fr 92px;gap:14px;box-shadow:0 8px 0 var(--line),inset 0 2px 0 rgba(255,255,255,.25)}
+.set{position:relative;width:100%;border:4px solid var(--line);border-radius:34px 34px 28px 28px;padding:16px;display:grid;grid-template-columns:1fr 92px;gap:14px;box-shadow:0 8px 0 var(--line),inset 0 2px 0 rgba(255,255,255,.3),inset 0 -6px 12px rgba(40,20,5,.3),0 24px 40px -10px rgba(60,50,30,.35);
+  background:repeating-linear-gradient(94deg,rgba(60,30,10,.12) 0 1px,transparent 1px 6px),repeating-linear-gradient(87deg,rgba(255,230,200,.08) 0 2px,transparent 2px 15px),radial-gradient(120% 40% at 30% 60%,rgba(70,35,10,.18),transparent 60%),linear-gradient(160deg,var(--wood),var(--wood2))}
+/* chrome trim, a maker's plate, legs with brass feet */
+.plate{position:absolute;left:50%;bottom:-2px;transform:translate(-50%,50%);z-index:3;font:800 8px/1 var(--mono);letter-spacing:.22em;color:#2a2f3a;padding:4px 10px;border:2px solid var(--line);border-radius:4px;background:linear-gradient(#fdfdfd,#a9b0bc 48%,#5d6573 52%,#dfe3ea);white-space:nowrap}
+.legs{position:relative;width:70%;height:28px;display:flex;justify-content:space-between;margin-top:6px}
+.legs i{width:14px;height:26px;background:linear-gradient(90deg,var(--wood2),var(--wood) 50%,var(--wood2));border:3px solid var(--line);border-top:0;clip-path:polygon(0 0,100% 0,80% 100%,20% 100%);position:relative}
+.legs i::after{content:"";position:absolute;left:-3px;right:-3px;bottom:-4px;height:7px;border-radius:3px;background:linear-gradient(#ffe7a3,#b88a2b);border:2px solid var(--line)}
 .ears{position:absolute;left:50%;top:-118px;width:160px;height:70px;transform:translateX(-50%);pointer-events:none;z-index:0}
-.ears::before,.ears::after{content:"";position:absolute;bottom:0;width:4px;height:78px;background:var(--line);border-radius:2px;transform-origin:bottom center}
-.ears::before{left:44%;transform:rotate(-34deg)}.ears::after{left:54%;transform:rotate(30deg)}
-.bezel{position:relative;background:var(--cream);border:3px solid var(--line);border-radius:30px;padding:12px}
+/* the rods, each with a chrome ball on its tip */
+.ears i{position:absolute;bottom:0;width:4px;height:78px;background:var(--line);border-radius:2px;transform-origin:bottom center}
+.ears i:nth-of-type(1){left:44%;transform:rotate(-34deg)}.ears i:nth-of-type(2){left:54%;transform:rotate(30deg)}
+.ears i::after{content:"";position:absolute;left:-5px;top:-11px;width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff,#9aa4b5 60%,#4a5160);border:2px solid var(--line)}
+.ears b{position:absolute;left:50%;bottom:-6px;width:46px;height:16px;margin-left:-23px;border:3px solid var(--line);border-radius:23px 23px 4px 4px;background:linear-gradient(#e4e8ee,#8c94a3)}
+.bezel{position:relative;background:radial-gradient(120% 90% at 30% 20%,#fff8e8,var(--cream) 55%,var(--cream2));border:3px solid var(--line);border-radius:30px;padding:12px;box-shadow:0 0 0 4px #d9dde3,0 0 0 6px var(--line),inset 0 2px 6px rgba(0,0,0,.2)}
 .tube{position:relative;aspect-ratio:4/3;border:3px solid var(--line);border-radius:18%/22%;overflow:hidden;background:var(--glass)}
 .tube canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 /* curved glass: scanlines, a bulge of light, a dark rim */
@@ -39,10 +55,13 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
   radial-gradient(110% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.6) 100%),
   radial-gradient(60% 40% at 30% 18%,rgba(255,255,255,.12),transparent 70%)}
 .osd{position:absolute;left:7%;top:6%;font:700 clamp(13px,3.2vw,24px)/1 var(--mono);color:var(--osd);text-shadow:0 0 8px rgba(157,245,196,.6);letter-spacing:.06em;pointer-events:none;z-index:2}
-.title{position:absolute;right:7%;top:6%;max-width:60%;text-align:right;font:700 clamp(10px,2vw,14px)/1.2 var(--body);color:#fff;text-shadow:0 2px 0 #000,0 0 8px #000;pointer-events:none;z-index:2}
-.subs{position:absolute;left:6%;right:6%;bottom:9%;text-align:center;font:800 clamp(12px,2.9vw,21px)/1.25 var(--body);color:var(--sub);z-index:2;pointer-events:none;
+.tr{position:absolute;right:6%;top:4%;max-width:56%;display:flex;flex-direction:column;align-items:flex-end;gap:2px;pointer-events:none;z-index:2}
+.tr canvas{width:clamp(70px,22vw,150px);height:auto;opacity:.9}
+.title{text-align:right;font:700 clamp(8px,1.7vw,12px)/1.2 var(--body);color:#fff;text-shadow:0 2px 0 #000,0 0 8px #000}
+.subs{position:absolute;left:6%;right:6%;bottom:9%;text-align:center;font:800 clamp(11px,2.5vw,19px)/1.2 var(--body);color:var(--sub);z-index:2;pointer-events:none;
   text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 6px #000}
 .subs b{color:#fff;font-weight:800}
+.subs small{display:block;margin-top:2px;font:600 clamp(9px,2vw,14px)/1.2 var(--body);color:#fff;font-style:italic;opacity:.9}
 .src{position:absolute;left:7%;right:7%;bottom:2.5%;font:500 clamp(8px,1.5vw,11px)/1.2 var(--mono);color:rgba(240,235,220,.55);z-index:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .src a{color:inherit}
 /* playing along: the answers, a timer, your score, and the show's title card */
@@ -55,7 +74,8 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
 .quiz i{display:block;height:5px;width:100%;border-radius:3px;background:#ffe27a;box-shadow:0 0 0 2px var(--line);transition:width 9s linear}
 .quiz em{position:absolute;right:-4%;top:-14%;font:800 clamp(16px,4vw,30px)/1 var(--body);font-style:normal;color:#fff;text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000;transform:rotate(-8deg)}
 .score{position:absolute;left:7%;top:calc(6% + clamp(16px,3.8vw,30px));z-index:2;font:700 clamp(10px,2vw,14px)/1 var(--mono);color:#ffe27a;text-shadow:0 2px 0 #000,0 0 6px #000;pointer-events:none}
-.card{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 10%;text-align:center;pointer-events:none;background:radial-gradient(closest-side,rgba(0,0,0,.55),transparent)}
+.card{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;pointer-events:none;background:radial-gradient(closest-side,rgba(0,0,0,.6),transparent)}
+.card canvas{width:90%;height:auto}
 .card b{font:800 clamp(20px,6vw,46px)/1.05 var(--body);color:#ffe27a;text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 6px 0 #c0392b}
 .card small{font:700 clamp(10px,2.2vw,16px)/1.2 var(--mono);color:#fff;text-shadow:0 2px 0 #000}
 .card.on{animation:card 2.6s ease both}
@@ -64,12 +84,13 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
 /* the side: knobs and a speaker */
 .side{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:10px}
 .knob{position:relative;width:76px;height:96px;display:flex;flex-direction:column;align-items:center}
+.knob::before{content:"";position:absolute;left:50%;top:12px;width:68px;height:68px;margin-left:-34px;border-radius:50%;background:repeating-conic-gradient(from -120deg,var(--line) 0 2deg,transparent 2deg 24deg);-webkit-mask:radial-gradient(circle,transparent 30px,#000 31px);mask:radial-gradient(circle,transparent 30px,#000 31px);opacity:.55}
 .knob .dial{width:52px;height:52px;margin-top:20px;border-radius:50%;border:3px solid var(--line);background:radial-gradient(circle at 35% 30%,#fff7e6,var(--cream2));position:relative;cursor:pointer;transition:transform .25s}
 .knob .dial::after{content:"";position:absolute;left:50%;top:4px;width:5px;height:16px;margin-left:-2.5px;border-radius:3px;background:var(--line)}
 .knob .tab{position:absolute;font:700 8px/1 var(--mono);color:var(--cream);letter-spacing:.04em;cursor:pointer;text-transform:uppercase;white-space:nowrap;transform:translate(-50%,-50%);padding:3px;text-shadow:0 1px 0 var(--line)}
 .knob .tab[aria-pressed=true]{color:#ffe27a}
 .knob .name{position:absolute;bottom:0;font:700 8px/1 var(--mono);color:rgba(255,240,210,.7);letter-spacing:.12em}
-.grille{width:70px;flex:1 1 auto;min-height:24px;border:3px solid var(--line);border-radius:10px;background:repeating-linear-gradient(0deg,#5a3a20 0 3px,#2a1a0e 3px 6px)}
+.grille{width:70px;flex:1 1 auto;min-height:24px;border:3px solid var(--line);border-radius:10px;background:radial-gradient(circle,#1a0f08 1.6px,transparent 2.1px) 0 0/7px 7px,linear-gradient(#7a5230,#4e321b)}
 .power{width:40px;height:22px;border:3px solid var(--line);border-radius:6px;background:#d24b3c;color:#fff;font:700 8px/1 var(--mono);cursor:pointer}
 @media (max-width:620px){
   .set{grid-template-columns:1fr;padding:12px;border-radius:28px}
@@ -90,6 +111,8 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
 .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:10;background:#efe2c4;color:#1c120c;border:3px solid var(--line);border-radius:10px;padding:8px 12px;font:700 12px/1.3 var(--body);max-width:90vw;text-align:center}
 </style>
 
+<div class="walls" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="floor" aria-hidden="true"></div>
 <div class="room">
   <div class="stack">
     <div class="deck" aria-label="Tape deck">
@@ -103,40 +126,40 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
       </div>
     </div>
     <div class="set">
-      <div class="ears" aria-hidden="true"></div>
+      <div class="ears" aria-hidden="true"><i></i><i></i><b></b></div>
       <div class="bezel">
         <div class="tube" id="tube">
           <canvas id="tv" width="640" height="480"></canvas>
           <div class="osd" id="osd">CH --</div>
-          <div class="title" id="title"></div>
+          <div class="tr"><canvas id="bug" width="300" height="140" aria-hidden="true"></canvas><div class="title" id="title"></div></div>
           <div class="score" id="score" hidden></div>
-          <div class="card" id="card" hidden aria-hidden="true"></div>
+          <div class="card" id="card" hidden aria-hidden="true"><canvas id="cardLogo" width="640" height="300"></canvas></div>
           <div class="quiz" id="quiz" hidden role="group" aria-label="Your answer"></div>
           <div class="subs" id="subs" aria-live="polite"></div>
           <div class="src" id="cap">tuning…</div>
         </div>
+        <div class="plate" aria-hidden="true">HEXFIELD · FREE CABLE</div>
       </div>
       <div class="side">
-        <div class="knob" id="kCh"><div class="dial" id="dCh" role="button" tabindex="0" aria-label="Channel: turn"></div><span class="name">CHANNEL</span></div>
+        <div class="knob" id="kCh"><div class="dial" id="dCh" role="button" tabindex="0" aria-label="Camera: turn"></div><span class="name">CAMERA</span></div>
         <div class="knob" id="kPic"><div class="dial" id="dPic" role="button" tabindex="0" aria-label="Picture: turn"></div><span class="name">PICTURE</span></div>
         <div class="knob" id="kSnd"><div class="dial" id="dSnd" role="button" tabindex="0" aria-label="Sound: turn"></div><span class="name">SOUND</span></div>
         <div class="grille" aria-hidden="true"></div>
         <button class="power" id="bBack" type="button" aria-label="Back to Hexfield">HOME</button>
       </div>
     </div>
+    <div class="legs" aria-hidden="true"><i></i><i></i></div>
   </div>
 </div>
 <input type="file" id="tapeFile" accept=".tape,application/octet-stream" hidden>
 <script>
 (() => {
 "use strict";
-// ================= Channels =================
-// Every channel starts as static. Frames of a public-domain film (Prelinger Archives, archive.org) are fed to a
-// next-pixel predictor as they arrive: for each pixel it learns which colour tends to follow its neighbourhood (the
-// pixels to the left and above it, and the same spot in the frame before). The screen is then painted pixel by
-// pixel, line by line, each pixel drawn from what followed that neighbourhood in the footage, backing off to smaller
-// neighbourhoods when a large one hasn't been seen. Early on most pixels are still static; the more it has watched,
-// the more the static settles into hallucinated television. "Hand" repaints it in the hand Hexfield has learnt.
+// ================= The picture =================
+// Every shot starts as static. A next-pixel predictor learns what each kind of shot looks like: for each pixel, which
+// colour tends to follow its neighbourhood (the pixels to the left and above it, and the same spot in the frame
+// before). The screen is painted pixel by pixel, line by line, each pixel drawn from what followed that neighbourhood,
+// backing off to smaller neighbourhoods when a large one hasn't been seen. "Hand" repaints it in the hand Hexfield has learnt.
 const $ = id => document.getElementById(id);
 const GW = 80, GH = 60, N = GW * GH, BORDER = 512;
 const tv = $("tv"), tx = tv.getContext("2d");
@@ -149,7 +172,7 @@ const PAL = new Uint8Array(513 * 3); for (let i = 0; i < 512; i++) { PAL[i * 3] 
 const grey = () => { const v = (rnd() * 8) | 0; return (v << 6) | (v << 3) | v; };
 
 // ----- the predictor: reservoirs of what followed each neighbourhood, at four sizes
-function model() { return { maps: [new Map(), new Map(), new Map(), new Map(), new Map()], hist: new Uint32Array(512), frames: 0, prev: null, real: [] }; }
+function model() { return { maps: [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()], hist: new Uint32Array(512), frames: 0, prev: null, real: [] }; }
 // neighbourhoods are matched on coarse colour (64 values), so a shape seen once is recognised again; pixels are
 // still painted in full colour
 const coarse = c => c === BORDER ? 64 : ((c >> 7) << 4) | (((c >> 4) & 3) << 2) | ((c >> 1) & 3);
@@ -158,54 +181,161 @@ function keys(g, p, x, y) {
   const at = (xx, yy) => coarse(xx < 0 || yy < 0 || xx >= GW ? BORDER : g[yy * GW + xx]);
   const pat = (xx, yy) => coarse(!p || xx < 0 || yy < 0 || xx >= GW || yy >= GH ? BORDER : p[yy * GW + xx]);
   const l = at(x - 1, y), l2 = at(x - 2, y), ul = at(x - 1, y - 1), u = at(x, y - 1), ur = at(x + 1, y - 1), pv = pat(x, y), pr = pat(x + 1, y), pd = pat(x, y + 1);
-  // largest first: the frame so far around the pixel and the frame before around the same spot; then smaller
-  return [hash(1, l, l2, ul, u, ur, pv, pr, pd), hash(2, l, ul, u, ur, pv), hash(3, l, u, pv), hash(4, pv, pr, pd), hash(5, l, u)];
+  // largest first: the frame so far around the pixel and the frame before around the same spot; then the pixel's place
+  // on screen with what is left and above it (so a kind of shot learns its layout: where heads, cells or a face go);
+  // then smaller
+  const pos = (y >> 2) * 20 + (x >> 2);
+  return [hash(1, l, l2, ul, u, ur, pv, pr, pd), hash(2, l, ul, u, ur, pv), hash(6, pos, l, u), hash(3, l, u, pv), hash(4, pv, pr, pd), hash(5, l, u)];
 }
-const NEED = [1, 2, 2, 2, 1];
+const NEED = [1, 2, 2, 2, 2, 1];
 function addTo(map, k, c) {
   let r = map.get(k); if (!r) { r = new Uint16Array(17); map.set(k, r); }
   const n = r[0] + 1; if (n <= 16) r[n] = c; else { const j = (rnd() * n) | 0; if (j < 16) r[1 + j] = c; } r[0] = Math.min(65535, n);
 }
 function train(M, g) {
   const p = M.prev;
-  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const c = g[y * GW + x], ks = keys(g, p, x, y); for (let o = 0; o < 5; o++) addTo(M.maps[o], ks[o], c); M.hist[c]++; }
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const c = g[y * GW + x], ks = keys(g, p, x, y); for (let o = 0; o < ks.length; o++) addTo(M.maps[o], ks[o], c); M.hist[c]++; }
   M.prev = g; M.frames++; M.real.push(g); M.fresh = true;
 }
 function predict(M, g, p, x, y) {
   const ks = keys(g, p, x, y);
-  for (let o = 0; o < 5; o++) { const r = M.maps[o].get(ks[o]); if (r && r[0] >= NEED[o]) return r[1 + ((rnd() * Math.min(16, r[0])) | 0)]; }
+  for (let o = 0; o < ks.length; o++) { const r = M.maps[o].get(ks[o]); if (r && r[0] >= NEED[o]) return r[1 + ((rnd() * Math.min(16, r[0])) | 0)]; }
   let t = 0; for (const v of M.hist) t += v; if (!t) return grey();
   let k = rnd() * t; for (let i = 0; i < 512; i++) { k -= M.hist[i]; if (k <= 0) return i; } return 0;
 }
 
-// ----- channels
-const S = { list: [], ch: -1, models: new Map(), loading: null, g: new Uint16Array(N), p: null, cur: 0, burst: 0, hand: false, H: null, T: null };
+// ================= the cameras =================
+// One show, and the channel knob picks the camera: Live (a director cuts between shots as the show goes), Crowd,
+// Close-up, Board or Stage. Each kind of shot has its own predictor (crowd, board, stage, and close-ups of robots,
+// aliens and humans), taught from generic shots drawn in the show's own studio light: rows of audience heads,
+// head-and-shoulders close-ups, scoreboards like spreadsheets, a lit stage with podiums. Archive film is sorted into
+// the same kinds by how it looks (busy all over: a crowd; one bright mass in the middle: a close-up; otherwise the
+// stage) and tinted with the studio light, so it adds real texture and keeps the colour. Every cut starts from static
+// and the picture forms from what that kind of shot has learnt. Once there is film, the crowd is made of the people
+// in it: each audience member is cut from a frame, so the footage turns up as a style.
+const CAMS = ["live", "crowd", "close", "board", "stage"], KINDS = ["crowd", "board", "stage", "robot", "alien", "human"];
+const S = { list: [], ch: 0, shot: "stage", cutAt: 0, models: new Map(), g: new Uint16Array(N), p: null, cur: 0, burst: 0, hand: false, H: null, T: null, arch: [], fed: 0, src: null };
 function frameToGrid(img) {
   sx.drawImage(img, 0, 0, GW, GH); const d = sx.getImageData(0, 0, GW, GH).data, g = new Uint16Array(N);
   for (let i = 0; i < N; i++) g[i] = q9(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
   return g;
 }
-async function feed(ch, M) {
-  // frames arrive one by one; each is learnt as soon as it lands
-  for (let i = M.frames; i < ch.frames.length; i++) {
-    if (S.list[S.ch] !== ch) return;
+const tpl = document.createElement("canvas"); tpl.width = GW; tpl.height = GH; const tc = tpl.getContext("2d", { willReadFrequently: true });
+const hsl = (h, s, l, a = 1) => `hsla(${h % 360},${s}%,${l}%,${a})`;
+// the shots, drawn small and simple: the predictor only needs their layout and light
+function shotPaint(kind, r, W) {
+  const [h0, h1, h2] = W.lights, c = tc; c.save(); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1;
+  const bokeh = n => { for (let i = 0; i < n; i++) { c.fillStyle = hsl([h0, h1, h2][i % 3], 90, 60, 0.35); c.beginPath(); c.arc(r() * GW, r() * GH * 0.7, 2 + r() * 4, 0, 7); c.fill(); } };
+  if (kind === "stage") {
+    const g = c.createLinearGradient(0, 0, 0, GH); g.addColorStop(0, hsl(h0, 70, 12)); g.addColorStop(0.6, hsl(h1, 75, 30)); c.fillStyle = g; c.fillRect(0, 0, GW, GH);
+    // an arch of bulbs, spotlight cones, a lit floor grid, podiums and the host's desk
+    c.fillStyle = hsl(50, 100, 75); for (let i = 0; i <= 16; i++) { const a = Math.PI + i / 16 * Math.PI; c.fillRect(40 + Math.cos(a) * 34 - 0.5, 30 + Math.sin(a) * 26, 1.5, 1.5); }
+    for (let i = 0; i < 3; i++) { c.fillStyle = hsl([h1, h2, h0][i], 100, 75, 0.18); c.beginPath(); const x = 12 + i * 28 + r() * 6; c.moveTo(x, 0); c.lineTo(x - 12, 46); c.lineTo(x + 12, 46); c.fill(); }
+    c.fillStyle = hsl(h2, 60, 82); c.fillRect(0, 44, GW, GH - 44); c.strokeStyle = hsl(h2, 70, 50); c.lineWidth = 0.6;
+    for (let i = -8; i <= 8; i++) { c.beginPath(); c.moveTo(40 + i * 2, 44); c.lineTo(40 + i * 12, GH); c.stroke(); } for (const y of [47, 51, 56]) { c.beginPath(); c.moveTo(0, y); c.lineTo(GW, y); c.stroke(); }
+    for (let i = 0; i < 3; i++) { const x = 10 + i * 9 + (r() - 0.5) * 2; c.fillStyle = hsl(h1, 80, 45); c.fillRect(x, 34, 7, 11); c.fillStyle = hsl(h2, 100, 70); c.fillRect(x + 1, 36, 5, 3); }
+    c.fillStyle = hsl(h0, 70, 40); c.fillRect(54, 32, 14, 13); c.fillStyle = hsl(50, 100, 70); c.fillRect(55, 34, 12, 2);
+  } else if (kind === "crowd") {
+    c.fillStyle = hsl(h0, 60, 6); c.fillRect(0, 0, GW, GH);
+    // rows of heads and shoulders, nearer rows lower and bigger, each row in its own coloured light
+    for (let row = 0; row < 5; row++) {
+      const y = 10 + row * 11 + row * row * 0.6, s = 3 + row * 1.2, hue = [h0, h1, h2][row % 3];
+      for (let x = -(row % 2) * s; x < GW + s; x += s * 2.1 + r() * 1.5) {
+        const hx = x + (r() - 0.5) * s * 0.4, hy = y + (r() - 0.5) * 2, alien = r() < 0.35, robot = !alien && r() < 0.25;
+        const arch = S.arch.length && r() < 0.6 ? S.arch[(r() * S.arch.length) | 0] : null;
+        c.save(); c.beginPath(); c.ellipse(hx, hy + s * 1.5, s * 1.1, s * 0.9, 0, Math.PI, 0); if (robot) c.rect(hx - s * 0.7, hy - s * 0.7, s * 1.4, s * 1.4); else c.ellipse(hx, hy, s * (alien ? 0.6 : 0.7), s * (alien ? 1 : 0.8), 0, 0, 7); c.clip();
+        if (arch) {
+          // a member of the audience cut from the film: the middle of a frame (where its people tend to be), in the row's light
+          const sw = 20 + r() * 20; c.drawImage(arch, 40 - sw / 2 + (r() - 0.5) * 20, 30 - sw * 0.4, sw, sw * 0.9, hx - s * 1.2, hy - s, s * 2.4, s * 2.6);
+          c.globalCompositeOperation = "multiply"; c.fillStyle = hsl(hue, 80, 60); c.fillRect(hx - s * 1.3, hy - s * 1.3, s * 2.6, s * 3); c.globalCompositeOperation = "source-over";
+        } else { c.fillStyle = hsl(hue, alien ? 60 : 25, 22 + row * 5); c.fillRect(hx - s * 1.3, hy - s * 1.3, s * 2.6, s * 3); }
+        c.fillStyle = hsl(hue, 90, 70, 0.7); c.fillRect(hx - s, hy - s, s * 2, s * 0.35); c.restore();
+        if (alien) { c.strokeStyle = hsl(hue, 80, 60); c.lineWidth = 0.5; c.beginPath(); c.moveTo(hx - 1, hy - s); c.lineTo(hx - 2, hy - s - 3); c.moveTo(hx + 1, hy - s); c.lineTo(hx + 2, hy - s - 3); c.stroke(); }
+        if (r() < 0.12) { c.fillStyle = hsl(hue, 30, 30 + row * 6); c.fillRect(hx + s * 0.6, hy - s * 2.2, s * 0.45, s * 2); }
+      }
+    }
+  } else if (kind === "board") {
+    // the board: a spreadsheet of glowing cells, a header row, one cell lit
+    c.fillStyle = hsl(h0 + 200, 70, 10); c.fillRect(0, 0, GW, GH);
+    const cols = 4 + ((r() * 3) | 0), rows = 4 + ((r() * 2) | 0), cw = (GW - 6) / cols, ch = (GH - 6) / rows, lit = (r() * cols * rows) | 0;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = 3 + i * cw, y = 3 + j * ch, head = j === 0, on = j * cols + i === lit;
+      c.fillStyle = head ? hsl(h1, 80, 40) : on ? hsl(h2, 100, 60) : hsl(225, 80, 28); c.fillRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
+      c.fillStyle = head ? "#fff" : on ? hsl(h2, 100, 15) : hsl(48, 100, 65);
+      const n = head ? 3 : 2 + ((r() * 3) | 0); for (let k = 0; k < n; k++) { const gx = x + 2 + k * 3, gy = y + ch / 2 - 2; for (let b = 0; b < 15; b++) if (r() < 0.55) c.fillRect(gx + (b % 3) * 0.7, gy + ((b / 3) | 0) * 0.8, 0.7, 0.8); }
+    }
+  } else {
+    // a close-up: head and shoulders against the studio's lights, out of focus
+    const g = c.createLinearGradient(0, 0, GW, GH); g.addColorStop(0, hsl(h0, 70, 18)); g.addColorStop(1, hsl(h1, 70, 28)); c.fillStyle = g; c.fillRect(0, 0, GW, GH); bokeh(9);
+    const cx = 40 + (r() - 0.5) * 6, cy = 27 + (r() - 0.5) * 3, look = r(), skin = kind === "alien" ? hsl(90 + look * 200, 55, 48) : kind === "robot" ? hsl(210, 12, 58) : hsl(20 + look * 20, 45, 30 + look * 40);
+    c.fillStyle = kind === "robot" ? hsl(220, 15, 30) : hsl(h2 + 180, 50, 25); c.beginPath(); c.ellipse(cx, GH + 4, 30, 22, 0, Math.PI, 0); c.fill();
+    if (kind === "human") { c.fillStyle = "#eee"; c.beginPath(); c.moveTo(cx - 5, GH - 17); c.lineTo(cx, GH - 8); c.lineTo(cx + 5, GH - 17); c.fill(); c.fillStyle = hsl(h1, 80, 45); c.fillRect(cx - 1, GH - 15, 2, 10); }
+    c.fillStyle = skin;
+    if (kind === "robot") { c.fillRect(cx - 12, cy - 15, 24, 28); c.fillStyle = hsl(h2, 100, 60); c.fillRect(cx - 9, cy - 5, 18, 5); c.fillStyle = hsl(210, 10, 35); for (let i = 0; i < 4; i++) c.fillRect(cx - 6, cy + 4 + i * 2, 12, 0.8); c.fillStyle = skin; c.fillRect(cx - 0.6, cy - 22, 1.2, 7); c.fillStyle = hsl(0, 100, 60); c.fillRect(cx - 1.5, cy - 24, 3, 3); }
+    else if (kind === "alien") { c.beginPath(); c.ellipse(cx, cy - 2, 12, 17, 0, 0, 7); c.fill(); c.fillStyle = "#050508"; c.beginPath(); c.ellipse(cx - 5, cy - 2, 4, 6, -0.4, 0, 7); c.ellipse(cx + 5, cy - 2, 4, 6, 0.4, 0, 7); c.fill(); c.fillStyle = "#fff"; c.fillRect(cx - 6, cy - 5, 1.2, 1.2); c.fillRect(cx + 4, cy - 5, 1.2, 1.2); c.fillStyle = hsl(330, 60, 30); c.fillRect(cx - 2, cy + 9, 4, 1); }
+    else { c.beginPath(); c.ellipse(cx, cy, 11, 14, 0, 0, 7); c.fill(); c.fillStyle = hsl(look * 40, 40, 12 + look * 20); c.beginPath(); c.ellipse(cx, cy - 9, 12, 7, 0, Math.PI, 0); c.fill(); c.fillStyle = "#111"; c.fillRect(cx - 5, cy - 2, 2.4, 1.6); c.fillRect(cx + 3, cy - 2, 2.4, 1.6); c.fillStyle = hsl(0, 50, 35); c.fillRect(cx - 3, cy + 6, 6, 1.2); }
+    // rim light from the studio
+    c.globalCompositeOperation = "lighter"; c.strokeStyle = hsl(h2, 100, 60, 0.6); c.lineWidth = 1.2; c.beginPath(); c.ellipse(cx + 1.5, cy - 1, kind === "robot" ? 13 : 12, kind === "alien" ? 17 : 14.5, 0, -1.4, 0.6); c.stroke();
+  }
+  c.restore();
+  return frameToGrid(tpl);
+}
+// film sorted by how it looks, and tinted in the studio light (a gradient from shadow to light through the show's hues)
+function sortFrame(g) {
+  let edge = 0, mid = 0, nm = 0, rim = 0, nr = 0; const L = i => PAL[g[i] * 3] * 0.3 + PAL[g[i] * 3 + 1] * 0.59 + PAL[g[i] * 3 + 2] * 0.11;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const i = y * GW + x, l = L(i); if (x && Math.abs(l - L(i - 1)) > 40) edge++; const c = Math.abs(x - 40) < 16 && Math.abs(y - 28) < 16; if (c) { mid += l; nm++; } else { rim += l; nr++; } }
+  return edge / N > 0.16 ? "crowd" : mid / nm - rim / nr > 28 ? "human" : "stage";
+}
+function tint(g, W) {
+  const [h0, h1, h2] = W.lights, o = new Uint16Array(N), stops = [fromOk([0.18, 0.08 * Math.cos(h0 / 57.3), 0.08 * Math.sin(h0 / 57.3)]), fromOk([0.55, 0.14 * Math.cos(h1 / 57.3), 0.14 * Math.sin(h1 / 57.3)]), fromOk([0.92, 0.06 * Math.cos(h2 / 57.3), 0.06 * Math.sin(h2 / 57.3)])];
+  for (let i = 0; i < N; i++) { const l = (PAL[g[i] * 3] * 0.3 + PAL[g[i] * 3 + 1] * 0.59 + PAL[g[i] * 3 + 2] * 0.11) / 255, a = l < 0.5 ? stops[0] : stops[1], b = l < 0.5 ? stops[1] : stops[2], u = l < 0.5 ? l * 2 : l * 2 - 1; o[i] = q9(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u); }
+  return o;
+}
+const modelOf = k => { if (!S.models.has(k)) S.models.set(k, model()); return S.models.get(k); };
+// teaching: a few of every shot at once, then one at a time in the background, and film as it arrives
+let teachN = 0;
+function teachOne(kind) { const W = world(), M = modelOf(kind); const g = shotPaint(kind, mul(strHash(kind + ":" + (teachN++) + ":" + Date.now())), W); train(M, g); if (M.real.length > 24) M.real.shift(); }
+async function teach() {
+  for (let k = 0; k < 12; k++) for (const kind of KINDS) { if (modelOf(kind).frames < 12) teachOne(kind); await new Promise(r => setTimeout(r, 0)); }
+  setInterval(() => { const kind = KINDS[teachN % KINDS.length]; if (modelOf(kind).frames < 60) teachOne(kind); }, 900);
+}
+async function feedFilm() {
+  // every channel's frames in turn, one at a time
+  for (let pass = 0; pass < 40 && S.list.length; pass++) for (const ch of S.list) {
+    const f = ch.frames[pass]; if (!f) continue;
     try {
-      const img = new Image(); img.src = `/tv/img?id=${encodeURIComponent(ch.id)}&f=${encodeURIComponent(ch.frames[i])}`; await img.decode();
-      train(M, frameToGrid(img));
+      const img = new Image(); img.src = `/tv/img?id=${encodeURIComponent(ch.id)}&f=${encodeURIComponent(f)}`; await img.decode();
+      const raw = frameToGrid(img), kind = sortFrame(raw), M = modelOf(kind); train(M, tint(raw, world())); if (M.real.length > 24) M.real.shift();
+      const cv = document.createElement("canvas"); cv.width = GW; cv.height = GH; cv.getContext("2d").drawImage(img, 0, 0, GW, GH); S.arch.push(cv); if (S.arch.length > 24) S.arch.shift();
+      S.fed++; S.src = ch; srcSync();
     } catch (e) {}
-    await new Promise(r => setTimeout(r, 250));
+    await new Promise(r => setTimeout(r, 700));
   }
 }
+function srcSync() {
+  const ch = S.src; $("cap").textContent = ""; if (!ch) { $("cap").textContent = "studio cameras"; return; }
+  const a = document.createElement("a"); a.href = `https://archive.org/details/${encodeURIComponent(ch.id)}`; a.target = "_blank"; a.rel = "noopener"; a.textContent = `${ch.title}${ch.year ? " (" + ch.year + ")" : ""}`;
+  const st = document.createElement("span"); st.id = "stat"; $("cap").append(document.createTextNode("learning from "), a, document.createTextNode(" · Prelinger Archives, public domain"), st);
+}
+// the director: which shot a line calls for
+function shotFor(ln, W) {
+  const sp = W && [W.host, ...W.cast].find(c => c.name === ln.who);
+  if (ln.quiz || /^The answer is|leads with/.test(ln.text)) return "board";
+  if (ln.cue) return /applause|laugh|gasps|bells|beeps|silence/.test(ln.text) ? "crowd" : /theme|title|studio|jingle|road/.test(ln.text) ? "stage" : null;
+  if (sp) return sp.kind; if (/Announcer/.test(ln.who)) return "stage"; if (W_.alien.includes(ln.who)) return "alien";
+  return null;
+}
+function cut(kind, now) { if (!kind || kind === S.shot) return; S.shot = kind; S.cutAt = now; S.p = null; S.cur = 0; }
+function camShot(ln, now) {
+  const cam = CAMS[S.ch], W = SUB.bible, want = ln ? shotFor(ln, W) : null;
+  if (cam === "live") { if (want && now - S.cutAt > 900) cut(want, now); return; }
+  if (cam === "close") { if (want && ["robot", "alien", "human"].includes(want)) cut(want, now); else if (!["robot", "alien", "human"].includes(S.shot)) cut(W ? W.host.kind : "robot", now); return; }
+  cut(cam, now);
+}
 function tune(k) {
-  if (!S.list.length) return;
-  S.ch = (k + S.list.length) % S.list.length; const ch = S.list[S.ch];
-  if (!S.models.has(ch.id)) S.models.set(ch.id, model());
-  const M = S.models.get(ch.id); S.burst = performance.now() + 450; S.p = null; S.cur = 0;
-  $("osd").textContent = `CH ${String(S.ch + 2).padStart(2, "0")}`; if (SUB.playing) stopTape();
-  $("cap").innerHTML = ""; const a = document.createElement("a"); a.href = `https://archive.org/details/${encodeURIComponent(ch.id)}`; a.target = "_blank"; a.rel = "noopener";
-  a.textContent = `${ch.title}${ch.year ? " (" + ch.year + ")" : ""}`; const st = document.createElement("span"); st.id = "stat";
-  $("cap").append(a, document.createTextNode(" · Prelinger Archives, public domain"), st);
-  dialTo("ch", S.ch); feed(ch, M); onTune(ch);
+  S.ch = ((k % CAMS.length) + CAMS.length) % CAMS.length; S.burst = performance.now() + 300; if (SUB.playing) stopTape();
+  $("osd").textContent = S.ch ? `CAM ${S.ch} ${CAMS[S.ch].toUpperCase()}` : "● LIVE"; dialTo("ch", S.ch);
+  camShot(null, performance.now());
 }
 
 // ----- the hand Hexfield has learnt (same site, same browser storage)
@@ -337,28 +467,23 @@ function penStep(g, now) {
 }
 
 // ----- colour: the three primaries each come from their own buffer, refreshed at its own rate: red every frame, green
-// every second frame, blue every third. Where the dream holds still the three agree, and the channel's own colour grade
-// shows; where it moves they fall out of step and split into fringes. The dream is painted a slice of lines a frame,
-// so the scan beats against the three rates and rolling bars drift through the picture, in and out of sync.
-const COL = { r: new Float32Array(N), g: new Float32Array(N), b: new Float32Array(N), f: 0, grade: null, gid: "" };
-function colourFrame(g, ch) {
-  if (ch && COL.gid !== ch.id) {
-    // each channel's grade: three colours from shadow to light, worked out from the channel
-    const r = mul(strHash("grade:" + ch.id)), h0 = r() * Math.PI * 2, okc = (L, C, h) => fromOk([L, C * Math.cos(h), C * Math.sin(h)]);
-    COL.grade = [okc(0.22, 0.09, h0), okc(0.58, 0.13, h0 + 2.1 + r()), okc(0.9, 0.07, h0 + 4.2 + r() * 0.6)]; COL.gid = ch.id;
-  }
-  const f = ++COL.f, upd = [true, f % 2 === 0, f % 3 === 0], G = COL.grade || [[30, 20, 40], [140, 120, 100], [230, 225, 210]];
+// every second frame, blue every third. Where the dream holds still they agree and its own colour shows, lifted a
+// little toward the studio light; where it moves they fall out of step and split into fringes. The dream is painted
+// a slice of lines a frame, so the scan beats against the three rates and rolling bars drift through the picture.
+const COL = { r: new Float32Array(N), g: new Float32Array(N), b: new Float32Array(N), f: 0 };
+function colourFrame(g) {
+  const f = ++COL.f, upd = [true, f % 2 === 0, f % 3 === 0], B = [COL.r, COL.g, COL.b];
   for (let i = 0; i < N; i++) {
-    const c = g[i], l = (PAL[c * 3] * 0.3 + PAL[c * 3 + 1] * 0.59 + PAL[c * 3 + 2] * 0.11) / 255;
-    if (upd[0]) COL.r[i] = l; if (upd[1]) COL.g[i] = l; if (upd[2]) COL.b[i] = l;
-    const m = (COL.r[i] + COL.g[i] + COL.b[i]) / 3, t = Math.min(1, m * 1.15), lo = t < 0.5 ? G[0] : G[1], hi = t < 0.5 ? G[1] : G[2], u = t < 0.5 ? t * 2 : (t - 0.5) * 2;
-    for (let q = 0; q < 3; q++) { const base = lo[q] + (hi[q] - lo[q]) * u, split = ([COL.r, COL.g, COL.b][q][i] - m) * 420; img.data[i * 4 + q] = Math.max(0, Math.min(255, base + split)); }
+    const c = g[i]; for (let q = 0; q < 3; q++) if (upd[q]) B[q][i] = PAL[c * 3 + q];
+    const m = (COL.r[i] + COL.g[i] + COL.b[i]) / 3;
+    // saturate around the pixel's own grey, so the studio colours come up
+    for (let q = 0; q < 3; q++) img.data[i * 4 + q] = Math.max(0, Math.min(255, m + (B[q][i] - m) * 1.6));
     img.data[i * 4 + 3] = 255;
   }
 }
 // ----- the picture
 const img = sx.createImageData(GW, GH);
-function staticAmount(M) { return M ? 0.75 / (1 + M.frames / 1.5) + 0.008 : 1; }
+function staticAmount(M) { return M ? 0.6 / (1 + M.frames) + 0.006 : 1; }
 function step(now) {
   try { draw(now); } catch (e) {} requestAnimationFrame(step);
 }
@@ -372,8 +497,9 @@ function draw(now) {
     const y = ((now / 9) % 520) - 20; tx.fillStyle = "rgba(255,255,255,0.08)"; tx.fillRect(0, y, 640, 6);
     return;
   }
-  const ch = S.list[S.ch], M = ch ? S.models.get(ch.id) : null, burst = now < S.burst;
-  const eps = burst ? 1 : staticAmount(M);
+  const M = S.models.get(S.shot), burst = now < S.burst;
+  // every cut starts from static, and the shot forms out of it from what that kind of shot has learnt
+  const eps = burst ? 1 : Math.max(staticAmount(M), 0.95 * Math.exp(-(now - S.cutAt) / 650));
   // a slice of scanlines a frame, each pixel predicted from what is already on screen and the frame before
   const per = Math.ceil(N / 14), g = S.g;
   for (let k = 0; k < per; k++) {
@@ -382,10 +508,10 @@ function draw(now) {
     if (++S.cur >= N) {
       S.cur = 0; S.p = g.slice(); S.gen = (S.gen || 0) + 1;
       // now and then a frame begins from footage it has really watched, so the dream keeps returning to the channel
-      if (M && M.real.length && (M.fresh || S.gen % 7 === 0)) { M.fresh = false; S.p = M.real[(rnd() * M.real.length) | 0].slice(); }
+      if (M && M.real.length && now - S.cutAt > 2500 && S.gen % 9 === 0) S.p = M.real[(rnd() * M.real.length) | 0].slice();
     }
   }
-  if (S.colour && !burst) colourFrame(g, ch); else
+  if (S.colour && !burst) colourFrame(g); else
   for (let i = 0; i < N; i++) { const c = g[i]; img.data[i * 4] = PAL[c * 3]; img.data[i * 4 + 1] = PAL[c * 3 + 1]; img.data[i * 4 + 2] = PAL[c * 3 + 2]; img.data[i * 4 + 3] = 255; }
   sx.putImageData(img, 0, 0);
   if (S.hand && !burst && TURN) {
@@ -395,7 +521,7 @@ function draw(now) {
   } else { tx.imageSmoothingEnabled = !burst; tx.drawImage(small, 0, 0, 640, 480); }
   // grain and a slow rolling bar, so even a settled picture breathes like a tube
   const bar = ((now / 18) % 560) - 40; tx.fillStyle = "rgba(255,255,255,0.035)"; tx.fillRect(0, bar, 640, 26);
-  if (M && now - (S.stAt || 0) > 500) { S.stAt = now; $("stat").textContent = ` · ${M.frames}/${ch.frames.length} frames watched · ${Math.round((1 - eps) * 100)}% dreamt${S.hand ? handLabel() : ""}`; }
+  if (M && $("stat") && now - (S.stAt || 0) > 500) { S.stAt = now; $("stat").textContent = ` · ${S.fed} film frames · ${M.frames} ${S.shot} shots learnt · ${Math.round((1 - eps) * 100)}% dreamt${S.hand ? handLabel() : ""}`; }
   hiss(eps);
 }
 function handLabel() { const H = S.H; return H && typeof H.A === "number" ? ` · hand ${Math.round(H.A * 100)}% learnt` : " · no hand learnt yet"; }
@@ -498,10 +624,12 @@ function setSound(mode) {
   if (mode !== "voice" && window.speechSynthesis) speechSynthesis.cancel();
 }
 
-// ================= the shows =================
-// Each channel carries a show of its own, worked out from the channel itself, so the same channel shows the same show to
-// everyone. Shows are played as subtitles, read aloud if the sound is on Voice; game shows, sport and the last part of a
-// mystery stop for your answer, and your score is kept on the tape.
+// ================= the show =================
+// One show, live: an alien game show. Three contestants are on a journey: each wants something (to go home, to win the
+// prize for someone, to prove robots can feel), and between the rounds the show follows them, scene by scene. What
+// happens there is run, not written: who is in the room, how they feel about each other, how tense things are and the
+// world's rule decide it, and it carries on from episode to episode and season to season. The rounds then quiz you on
+// what you just saw. They speak their own language, with the translation underneath.
 const mul = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const strHash = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
 // ----- the shows are simulations. Each channel invents a world (a setting, a rule the world runs on, an object
@@ -511,41 +639,26 @@ const strHash = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h 
 // news reads what happened on the other shows, sermons preach from it, game shows quiz you on it.
 const W_ = {
   first: ["Marjorie", "Dale", "Vern", "Lorna", "Hank", "Bev", "Otis", "Mavis", "Clyde", "Dot", "Earl", "Pearl", "Walt", "June", "Gus", "Irma"],
-  robot: ["Unit 7", "KR-4", "Bolt", "Mr Gearhart", "ELIZA-9", "Toaster", "DX-12", "Servo", "Chrome", "Ratchet", "Ohm", "Vacuubot", "Sprocket", "Model T-1000000"],
-  alien: ["Zib", "Quorra", "Mlem", "Throx", "Vexa", "Glub", "Orrin", "Sss", "Plarg", "Yuu", "Kelvox", "Nim", "Bleep-Bloop", "Xandra"],
+  robot: ["Unit 7", "KR-4", "Bolt", "Gearhart", "ELIZA-9", "Toaster", "DX-12", "Servo", "Chrome", "Ratchet", "Ohm", "Vacuubot", "Sprocket"],
+  alien: ["Zib", "Quorra", "Mlem", "Throx", "Vexa", "Glub", "Orrin", "Sss", "Plarg", "Yuu", "Kelvox", "Nim", "Xandra", "Bloop"],
   traits: ["curious", "paranoid", "vain", "loyal", "scheming", "gentle", "literal", "dramatic"],
+  // where the contestants live between shows: the journey segments are filmed there
   settings: [
     ["a laundromat orbiting a dying star", "the Laundromat", ["the spin cycle", "the change machine", "the airlock"]],
     ["the last diner at the edge of the universe", "the Last Diner", ["the counter", "the kitchen", "the parking orbit"]],
     ["a robot retirement home on the moon", "Moonview Rest Home", ["the oil lounge", "the garden of bolts", "the charging dormitory"]],
     ["a spaceship whose captain is a houseplant", "the Good Ship Fern", ["the bridge", "the greenhouse", "the escape pod"]],
-    ["a suburb where every house is the same robot", "Robot Street", ["the front lawn", "the kitchen", "the garage"]],
-    ["an embassy for a planet nobody has discovered yet", "the Embassy", ["the waiting room", "the ambassador's office", "the gift shop"]],
-    ["a repair shop for broken time machines", "Time Repair", ["the workbench", "the waiting room", "last Tuesday"]],
-    ["a high school for alien exchange students", "Exchange High", ["the cafeteria", "the gym", "the principal's office"]],
-    ["a submarine full of clocks", "the Clock Sub", ["the engine room", "the periscope", "the clock room"]],
     ["a motel for comets", "the Comet Motel", ["the front desk", "room 9", "the ice machine"]],
-    ["a car wash for flying saucers", "the Saucer Wash", ["the foam tunnel", "the vacuum bay", "the waiting lounge"]],
-    ["a lighthouse on an asteroid", "the Lighthouse", ["the lamp room", "the stairs", "the rocks"]],
     ["a hospital for sad satellites", "Orbit General", ["the ward", "the operating room", "the vending machine"]],
-    ["a cruise ship sailing through a nebula", "the Nebula Queen", ["the buffet", "the pool deck", "the captain's table"]],
-    ["a post office that delivers to the past", "the Post Office", ["the counter", "the sorting room", "1953"]],
-    ["a talent agency for the ghosts of old computers", "the Agency", ["the lobby", "the audition room", "the recycling bin"]],
   ],
   rules: ["gravity reverses every Tuesday", "every lie makes the lights flicker", "nobody may say the word blue", "time runs backwards in the kitchen", "the sun only shows during commercials", "everyone swaps voices at midnight", "the walls can hear, and they gossip"],
-  artifacts: ["the Infinite Toaster", "a box that hums in C minor", "the last banana in the galaxy", "a remote control for the sun", "the Captain's memory chip", "a jar of tomorrow", "the golden wrench", "a map of somewhere that isn't there"],
-  goals: ["escape {place}", "be loved by {other}", "become human", "find out what {art} does", "take over {place}", "go home to the Ninth Moon", "win the talent show", "fix {art}"],
-  secrets: ["replaced the original {self} last spring", "broke {art}", "read everyone's mail", "came here as three smaller aliens in a coat", "was built yesterday", "left a twin on another channel", "wrote the rule"],
-  sports: ["Zero-G Croquet", "Competitive Napping", "Asteroid Curling", "Synchronised Malfunctioning", "Moon Polo", "Extreme Orbital Ironing", "Reverse Tennis", "Black Hole Bowling"],
-  balls: ["the croquet comet", "a sleeping bag", "the curling asteroid", "a spare motherboard", "the moon puck", "a scorching iron", "the anti-ball", "the event pin"],
-  mascots: ["Moths", "Toasters", "Comets", "Sprockets", "Elbows", "Jellies", "Vacuums", "Thursdays"],
-  faiths: ["the Church of the Infinite Toaster", "the Congregation of the Spin Cycle", "the Temple of Tuesday", "the Fellowship of the Ninth Moon", "the Order of the Golden Wrench"],
-  music: [["Gravity Polka", 7, 5, "square"], ["Nebula Doo-wop", 9, 6, "sine"], ["Krill-hop", 13, 7, "sawtooth"], ["Zero-G Gospel", 5, 9, "sine"], ["Toaster Funk", 17, 7, "square"], ["Comet Waltz", 9, 3, "triangle"]],
+  prizes: ["the Infinite Toaster", "a box that hums in C minor", "the last banana in the galaxy", "a remote control for the sun", "a jar of tomorrow", "the golden wrench", "a map of somewhere that isn't there"],
+  goals: ["go home to the Ninth Moon", "win {art} for {other}", "prove that robots can feel", "pay off the spaceship", "be loved by {other}", "become human", "find out what {art} does", "beat {other}, just once"],
+  secrets: ["replaced the original {self} last spring", "broke {art}", "read everyone's mail", "came here as three smaller aliens in a coat", "was built yesterday", "rigged the buzzer", "wrote the rule"],
+  shows: ["Spin That Planet!", "Memory Melt", "Guess Which Toaster Is Lying", "Wheel of Elbows", "Who Wants to Be a Moon?", "Beat the Static", "The Price Is Light-Years"],
   products: ["Moonbrite", "Krinkle Flakes", "Static-B-Gone", "Orbit Cola", "Neverwrinkle", "Rocket Mop", "Dream-O-Vision", "Canned Tuesday"],
   problems: ["dull, lifeless static", "rings around your orbit", "socks that vanish into other dimensions", "neighbours from next year", "a robot who won't stop singing"],
   features: ["twice the sparkle", "new improved gravity", "real artificial flavour", "a free decoder ring", "fewer side effects than last year"],
-  weather: ["meteor showers with a chance of jelly", "a warm front of forgotten birthdays", "heavy gravity until noon", "clear skies, but the sky is plaid", "scattered Thursdays"],
-  genres: ["gameshow", "gameshow", "gameshow", "sports", "sports", "music", "music", "sitcom", "sitcom", "drama", "anthology", "news", "investigation", "sermon"],
 };
 const TALK = {
   robot: { yes: ["AFFIRMATIVE.", "Yes. Beep.", "CONFIRMED."], no: ["NEGATIVE.", "Error: no.", "That does not compute."], feel: ["I am running an unfamiliar subroutine.", "My fan is spinning faster. Is this joy?", "I have logged a feeling. Filing it."], hi: ["GREETINGS, {o}.", "Hello, {o}. Scanning complete."] },
@@ -553,192 +666,192 @@ const TALK = {
   human: { yes: ["Sure thing.", "You bet."], no: ["No way.", "Absolutely not."], feel: ["I don't know how I feel about this.", "Is it hot in here, or is it the star?"], hi: ["Morning, {o}.", "Oh. It's you, {o}."] },
 };
 const cap1 = t => t ? t[0].toUpperCase() + t.slice(1) : t;
-function invent(ch, salt = 0) {
-  const r = mul(strHash("world:" + ch.id + (salt ? ":" + salt : ""))), pick = a => a[(r() * a.length) | 0];
-  const [place, short, rooms] = pick(W_.settings), rule = pick(W_.rules), art = pick(W_.artifacts), genre = pick(W_.genres), used = new Set();
-  const cast = [0, 1, 2].map(() => {
-    const kind = pick(["robot", "robot", "alien", "alien", "human"]); let name; do name = kind === "human" ? pick(W_.first) : pick(W_[kind]); while (used.has(name)); used.add(name);
-    const voice = kind === "robot" ? { pitch: r() < 0.5 ? 0.15 + r() * 0.3 : 1.6 + r() * 0.4, rate: 0.82 + r() * 0.08 } : kind === "alien" ? { pitch: r() < 0.5 ? 1.35 + r() * 0.5 : 0.35 + r() * 0.3, rate: 1.08 + r() * 0.15 } : { pitch: 0.9 + r() * 0.25, rate: 0.95 + r() * 0.1 };
-    return { name, kind, trait: pick(W_.traits), goal: "", progress: 0, secret: r() < 0.6 ? pick(W_.secrets) : "", known: false, voice: { ...voice, idx: (r() * 64) | 0 }, score: 0 };
-  });
-  const fill = (t, c) => t.replace("{place}", place).replace("{art}", art).replace("{self}", c.name).replace("{other}", cast[(cast.indexOf(c) + 1) % 3].name);
-  cast.forEach(c => { c.goal = fill(pick(W_.goals), c); c.secret = c.secret ? fill(c.secret, c) : ""; });
-  const W = { id: ch.id, genre, place, rooms, rule, art, holder: -1, cast, rel: cast.map(() => cast.map(() => (r() - 0.5) * 0.6)), tension: 0.2, ep: 0, season: 1, log: [] };
-  if (genre === "gameshow") W.name = pick(["Guess Which Toaster Is Lying", "Memory Melt", "Who Did It on Channel 9?", "Name That Hum", "Spin That Planet!", "The Price Is Light-Years"]);
-  else if (genre === "sports") { W.sport = pick(W_.sports); W.ball = W_.balls[W_.sports.indexOf(W.sport)]; W.teams = [`${short.replace(/^the /, "").split(" ").slice(-1)[0]} ${pick(W_.mascots)}`, `Ninth Moon ${pick(W_.mascots)}`]; if (W.teams[0].split(" ")[1] === W.teams[1].split(" ")[2]) W.teams[1] = "Ninth Moon Elbows"; W.table = [0, 0]; W.name = `${W.sport} Tonight`; }
-  else if (genre === "music") { const m = pick(W_.music); W.music = { genre: m[0], edo: m[1], meter: m[2], wave: m[3] }; W.band = `${cast[0].name} and the ${pick(W_.mascots)}`; W.name = `Live from ${short}`; }
-  else if (genre === "news") W.name = `Channel ${2 + ((r() * 11) | 0)} Galactic News`;
-  else if (genre === "investigation") { W.name = `The ${short.replace(/^the /, "")} Files`; W.case = null; }
-  else if (genre === "sermon") { W.faith = pick(W_.faiths); W.name = `Sermons from ${W.faith}`; }
-  else if (genre === "anthology") W.name = `Tales from ${short}`;
-  else W.name = `${pick(["Life on", "Welcome to", "Meanwhile, on", "Somewhere Near", "Return to"])} ${short}`;
+function person(r, kind, used) {
+  const pick = a => a[(r() * a.length) | 0]; let name; do name = kind === "human" ? pick(W_.first) : pick(W_[kind]); while (used.has(name)); used.add(name);
+  const voice = kind === "robot" ? { pitch: r() < 0.5 ? 0.15 + r() * 0.3 : 1.6 + r() * 0.4, rate: 0.82 + r() * 0.08 } : kind === "alien" ? { pitch: r() < 0.5 ? 1.35 + r() * 0.5 : 0.35 + r() * 0.3, rate: 1.08 + r() * 0.15 } : { pitch: 0.9 + r() * 0.25, rate: 0.95 + r() * 0.1 };
+  return { name, kind, trait: pick(W_.traits), voice: { ...voice, idx: (r() * 64) | 0 }, look: r() };
+}
+// a contestant: a journey (what they want), maybe a secret, a score for the season
+function contestant(W, r, used) {
+  const pick = a => a[(r() * a.length) | 0], c = person(r, pick(["robot", "robot", "alien", "alien", "human"]), used);
+  return Object.assign(c, { goal: "", progress: 0, secret: r() < 0.6 ? pick(W_.secrets) : "", known: false, score: 0, wins: 0 });
+}
+function journeyFill(W, c) {
+  const fill = t => t.replace("{place}", W.place).replace("{art}", W.art).replace("{self}", c.name).replace("{other}", (W.cast.find(x => x !== c) || W.host).name);
+  if (!c.goal) c.goal = fill(W_.goals[(strHash(c.name + W.season) % W_.goals.length)]); if (c.secret) c.secret = fill(c.secret);
+}
+function invent() {
+  const r = mul(strHash("the show")), pick = a => a[(r() * a.length) | 0], used = new Set();
+  const [place, short, rooms] = pick(W_.settings);
+  const W = { id: "show", name: pick(W_.shows), place, short, rooms, rule: pick(W_.rules), art: pick(W_.prizes), holder: -1, tension: 0.2, ep: 0, season: 1, log: [], alumni: [],
+    host: person(r, pick(["robot", "alien"]), used), font: (r() * 1e9) | 0, lang: (r() * 1e9) | 0, lights: [r() * 360, r() * 360, r() * 360] };
+  W.cast = [0, 1, 2].map(() => contestant(W, r, used)); W.cast.forEach(c => journeyFill(W, c));
+  W.rel = W.cast.map(() => W.cast.map(() => (r() - 0.5) * 0.6));
   return W;
 }
-const TV = { worlds: new Map() };
-function world(ch) {
-  if (!TV.worlds.has(ch.id)) {
-    const all = [...TV.worlds.values()], taken = new Set(all.map(o => o.name)), places = new Set(all.map(o => o.place));
-    // each channel its own world where it can: a different setting and a different name from the shows already on
-    let W = TAPE.shows[ch.id]; if (!W) { for (let k = 0; k < 12; k++) { W = invent(ch, k); if (!taken.has(W.name) && !places.has(W.place)) break; } }
-    if (taken.has(W.name)) { const base = W.name; for (const x of ["Returns", "Jr.", "Deluxe", "After Dark", "Extra", "Again", "Plus", "Gold"]) { W.name = `${base} ${x}`; if (!taken.has(W.name)) break; } }
-    TV.worlds.set(ch.id, W);
-  }
-  return TV.worlds.get(ch.id);
+const TV = { W: null };
+function world() { if (!TV.W) TV.W = TAPE.shows.show && TAPE.shows.show.host ? TAPE.shows.show : invent(); return TV.W; }
+// ----- their language: every English word has one alien word, the same every time, so it can be learnt. Names stay.
+function alienWord(w, W) {
+  const k = w.toLowerCase(), h = strHash(k + ":" + W.lang), r = mul(h), C = "kzvrthglmnpqxsbd", V = "aeiouy", n = k.length <= 2 ? 1 : k.length <= 5 ? 2 : 3;
+  let o = ""; for (let i = 0; i < n; i++) o += C[(r() * C.length) | 0] + V[(r() * V.length) | 0] + (r() < 0.3 ? C[(r() * C.length) | 0] : "");
+  if (n > 1 && r() < 0.1) o = o.replace(/^(.)(.)/, "$1'$2");
+  return w[0] === w[0].toUpperCase() && w[0] !== w[0].toLowerCase() ? cap1(o) : o;
 }
-// the other channels: what just happened on them, as stories with a who
-function storiesFrom(others) { return others.filter(o => o.log && o.log.length).map(o => ({ show: o.name, text: o.log[o.log.length - 1], cast: o.cast.map(c => c.name), who: (o.cast.find(c => o.log[o.log.length - 1].startsWith(c.name)) || {}).name })); }
-function runEpisode(W, others) {
-  const n = W.ep, r = mul(strHash(W.id + ":" + n + ":" + W.season)), pick = a => a[(r() * a.length) | 0], L = [], C = W.cast;
-  const say = (c, text) => L.push({ who: c.name || c, text }), nar = text => L.push({ who: "Narrator", text }), cue = t => L.push({ who: "", text: t, cue: true });
+function alienLine(text, W) {
+  if (!W || !W.cast) return text;
+  const names = new Set([W.host, ...W.cast, ...(W.alumni || [])].map(c => c.name).concat(W_.products).flatMap(x => x.split(/[\s-]/)));
+  return text.replace(/[A-Za-z][A-Za-z']*/g, m => names.has(m) || /^[A-Z]{1,3}$/.test(m) ? m : alienWord(m, W));
+}
+// ----- an episode is run, not written. The host opens, then for each contestant: a segment following their journey
+// (scenes run from who is there, how they feel and the world's rule), back to the studio, and a round that asks you
+// about what you just saw. Every fifth episode is a finale: the leader wins the prize, the last goes home, and a new
+// contestant arrives with a journey of their own.
+function runEpisode(W) {
+  const n = W.ep, r = mul(strHash(`ep:${n}:${W.season}:${W.cast.map(c => c.name).join()}`)), pick = a => a[(r() * a.length) | 0], L = [], C = W.cast, Hh = W.host;
+  const say = (c, text) => L.push({ who: c.name || c, text }), nar = text => L.push({ who: "Narrator", text }), cue = (t, x) => L.push({ who: "", text: t, cue: true, ...x });
   const t = (c, k, o) => pick(TALK[c.kind][k]).replace("{o}", o ? o.name : "friend");
-  const feel = (a, b, d) => { const i = C.indexOf(a), j = C.indexOf(b); W.rel[i][j] = Math.max(-1, Math.min(1, W.rel[i][j] + d)); W.rel[j][i] = Math.max(-1, Math.min(1, W.rel[j][i] + d * 0.6)); };
-  const rel = (a, b) => W.rel[C.indexOf(a)][C.indexOf(b)];
-  const quiz = (q, right, wrong, pts, who = "Host") => { const opts = [right, ...[...new Set(wrong)].filter(w => w !== right).slice(0, 2)].sort(() => r() - 0.5); L.push({ who, text: q, quiz: { opts, a: right, pts } }); };
-  const stories = storiesFrom(others);
-  const end = (title, log) => { if (log) { W.log.push(log); if (W.log.length > 12) W.log.shift(); } W.ep++; return { title, lines: L }; };
-  // ----- game shows: a game you play along with. The answers are true: about this world, about what the host just
-  // told you, or about what happened on the other channels
-  if (W.genre === "gameshow") {
-    L.push({ who: "Host", text: `Live from ${W.place}, it's ${W.name}! I'm your host, and these are tonight's contestants: ${C.map(c => c.name).join(", ")}!` }); cue("[theme music]"); cue("[applause]");
-    const fact = (q, opts) => { const a = pick(opts); return [q, a, opts.filter(x => x !== a).sort(() => r() - 0.5)]; };
-    const facts = [fact(`a ${pick(W_.alien)} has`, ["3 elbows", "5 elbows", "8 elbows", "11 elbows", "no elbows"]), fact("the sky on the Ninth Moon is", ["plaid", "lukewarm", "mostly Tuesday", "on fire, politely"]), fact(`the national food of ${W.place} is`, ["canned Tuesday", "toast", "a single grape", "moon gravy"])].sort(() => r() - 0.5);
-    L.push({ who: "Host", text: `First, three facts. Remember them. ${facts.map(f => `${cap1(f[0])} ${f[1]}.`).join(" ")}` });
-    const rounds = [];
-    const f = pick(facts); rounds.push(() => quiz(`Memory Melt! ${cap1(f[0])}…?`, f[1], f[2], 100));
-    const told = stories.filter(st => st.who); if (told.length) { const st = pick(told), rest = st.text.slice(st.who.length).trim(); rounds.push(() => quiz(`Who did it on another channel? On ${st.show}, who ${rest}?`, st.who, st.cast.filter(x => x !== st.who).concat(C.map(c => c.name)), 200)); }
-    rounds.push(() => quiz(`Which rule holds on ${W.place}?`, cap1(W.rule), W_.rules.filter(x => x !== W.rule).map(cap1).sort(() => r() - 0.5), 100));
-    const seen = new Set([W.name]), others2 = others.filter(o => o.name && !seen.has(o.name) && seen.add(o.name)); if (others2.length) { const o = pick(others2); rounds.push(() => { L.push({ who: "", text: "[a familiar hum]", cue: true, hum: o.id }); quiz(`Name That Hum! Which show's theme was that?`, o.name, others2.filter(x => x !== o).map(x => x.name).concat(["The Weather on Mars", "Toaster Funk Hour"]), 150); }); }
-    rounds.sort(() => r() - 0.5).slice(0, 3).forEach((go, k) => {
-      go(); const q = L[L.length - 1].quiz;
-      // the contestants answer after you
-      C.forEach(c => { const right = r() < 0.35 + 0.25 * (c.trait === "curious") - 0.15 * (c.kind === "robot" && c.trait === "literal"); const ans = right ? q.a : pick(q.opts.filter(x => x !== q.a)); say(c, c.kind === "robot" ? `ANSWER: ${String(ans).toUpperCase()}.` : `${pick(["Is it", "I'll say", "Definitely"])} ${ans}${c.kind === "alien" ? ", with the mouths" : ""}?`); if (right) c.score += q.pts; });
-      L.push({ who: "Host", text: `The answer is… ${q.a}!` }); cue(k % 2 ? "[applause]" : "[bells]");
-    });
-    const lead = C.slice().sort((a, b) => b.score - a.score)[0];
-    L.push({ who: "Host", text: `${lead.name} leads the season with ${lead.score} points. And at home, you have the score in the corner. We'll be right back!` });
-    return end(`Round ${n + 1}`, `${lead.name} leads the season on ${W.name}`);
-  }
-  // ----- sport: two commentators call a simulated match; the table carries over, and you pick the winner at kickoff
-  if (W.genre === "sports") {
-    const [A, B] = W.teams, P = ["Play-by-play", "Colour"], pl = [C[0], C[1], C[2]], score = [0, 0], plays = [];
-    for (let k = 0; k < 7; k++) {
-      const side = r() < 0.5 ? 0 : 1, star = pick(pl), ev = r();
-      if (ev < 0.4) { score[side] += 1 + ((r() * 3) | 0); plays.push([P[0], `${star.name} takes ${W.ball} the length of the field… and ${W.teams[side]} score${pick(["!", " with a backwards lunge!", " from orbit!"])}`, "[applause]"]); }
-      else if (ev < 0.55) plays.push([P[0], `Play is halted: ${W.rule}.`, "[the crowd gasps]"]);
-      else if (ev < 0.7 && star.kind === "robot") plays.push([P[1], `Oh no, ${star.name} has malfunctioned on the field. They're ${pick(["doing the waltz", "reciting tax law", "asleep"])}.`, "[sparks]"]);
-      else if (ev < 0.85) plays.push([P[1], `A beautiful ${pick(["triple elbow", "reverse nap", "quantum dribble", "polite tackle"])} by ${star.name} there.`, null]);
-      else plays.push([P[0], `${pick(["Penalty", "Foul", "Replay review"])}: ${star.name} ${pick(["touched the moon", "said the word blue", "slept in the wrong direction"])}.`, "[buzzer]"]);
-    }
-    const win = score[0] === score[1] ? "A draw" : W.teams[score[0] > score[1] ? 0 : 1];
-    L.push({ who: P[0], text: `Welcome to ${W.name}! It's the ${A} against the ${B}, live from ${W.place}.` }); cue("[theme music]");
-    quiz(`Kickoff! Who wins tonight: the ${A}, the ${B}, or a draw?`, win, [A, B, "A draw"], 150, P[0]);
-    for (const [who, text, c] of plays) { L.push({ who, text }); if (c) cue(c); }
-    L.push({ who: P[0], text: `Final score: ${A} ${score[0]}, ${B} ${score[1]}. ${win === "A draw" ? "A draw!" : `The ${win} win it!`}` });
-    if (win !== "A draw") W.table[win === A ? 0 : 1]++;
-    L.push({ who: P[1], text: `That puts the season at ${A} ${W.table[0]}, ${B} ${W.table[1]}.` });
-    return end(`Match ${n + 1}`, win === "A draw" ? `${A} and ${B} drew in ${W.sport}` : `the ${win} won at ${W.sport}`);
-  }
-  // ----- music: a band from somewhere else plays a song in its own tuning and time, lyrics as subtitles
-  if (W.genre === "music") {
-    const M = W.music, theme = pick(stories.length ? stories.map(s => s.text) : [W.rule, `the day ${W.art} went missing`]);
-    L.push({ who: "Host", text: `Live from ${W.place}: ${W.band}! Tonight they play ${M.genre}, in ${M.edo} notes to the octave and ${M.meter} beats to the bar.` }); cue("[applause]");
-    L.push({ who: "", text: `[♪ ${M.genre} ♪]`, cue: true, song: { seed: strHash(W.id + n), edo: M.edo, meter: M.meter, wave: M.wave } });
-    const words = theme.split(" "), bits = []; for (let k = 0; k < words.length; k += 3) bits.push(words.slice(k, k + 4).join(" "));
-    for (let k = 0; k < 6; k++) L.push({ who: C[0].name, text: `♪ ${pick(["Oh", "Ooh", "Beep", "Glorp", "Hey"])}, ${k === 4 ? `${M.genre.toLowerCase()} all night` : bits[k % bits.length]}${pick([", baby", ", tonight", " in the dark", ", my elbow", ""])} ♪`, lyric: true });
-    cue("[applause]"); L.push({ who: "Host", text: `${W.band}, everybody!` });
-    return end(`"${cap1(words.slice(0, 3).join(" "))}"`, `${W.band} played ${M.genre} live`);
-  }
-  // ----- the news: real events from the other channels, sport results, a field report, the weather
-  if (W.genre === "news") {
-    L.push({ who: "Anchor", text: `Good evening. This is ${W.name}.` }); cue("[theme music]");
-    (stories.length ? stories.slice(0, 3) : [{ show: W.name, text: `${W.rule} again on ${W.place}` }]).forEach((st, i) => L.push({ who: i % 2 ? "Co-anchor" : "Anchor", text: `${i ? "In other news" : "Tonight"}: ${st.text}${st.text.includes(st.show) ? "" : `, on ${st.show}`}.` }));
-    const rep = pick(C); L.push({ who: "Anchor", text: `We go live to ${rep.name} at ${W.place}.` }); say(rep, `Thanks. Behind me you can see ${W.art}. Officials say ${pick(["it is fine", "it is not fine", "it has asked for a lawyer"])}.`);
-    const sports = others.filter(o => o.genre === "sports" && o.table); if (sports.length) { const s = pick(sports); L.push({ who: "Co-anchor", text: `Sport: in ${s.sport}, it's ${s.teams[0]} ${s.table[0]}, ${s.teams[1]} ${s.table[1]} for the season.` }); }
-    L.push({ who: "Co-anchor", text: `And the weather: ${pick(W_.weather)}. Back to you.` });
-    return end(`the ${["Six", "Eight", "Ten", "Midnight"][n % 4]} O'Clock News`, `${rep.name} reported live from ${W.place} for ${W.name}`);
-  }
-  // ----- investigation: one case across episodes; clues build up, and the finale asks you who did it before the reveal
-  if (W.genre === "investigation") {
-    if (!W.case) { const culprit = (r() * 3) | 0; W.case = { q: pick([`who took ${W.art}`, `what is humming in the walls`, `who wrote the rule that ${W.rule}`]), culprit, clues: 0, n: 1 }; }
-    const K = W.case, det = C[(K.culprit + 1) % 3], cul = C[K.culprit];
-    nar(`${W.place}. ${pick(["Night.", "Rain, or something like it.", "The ice machine was the only witness."])} ${det.name} still wanted to know ${K.q}.`); cue("[ominous hum]");
-    for (const wit of C.filter(c => c !== det)) {
-      say(det, `Where were you on the night of the incident, ${wit.name}?`);
-      const truth = wit === cul ? pick([`I was in ${pick(W.rooms)}. Alone. Why?`, "I don't remember. My memory chip was out for cleaning."]) : pick([`I saw ${cul.name} near ${pick(W.rooms)}.`, `${cul.name} has been acting strange. Stranger than usual.`, `Ask ${cul.name} about the noise.`]);
-      say(wit, truth); if (wit !== cul) K.clues++;
-    }
-    if (K.clues >= 4) {
-      quiz(`The case is closed tonight. Before the reveal: who do you think it was?`, cul.name, C.filter(c => c !== cul).map(c => c.name), 300, "Narrator");
-      say(det, `It was you, ${cul.name}. It was always you.`); say(cul, cul.secret ? `Fine. And while we're here: I ${cul.secret}.` : t(cul, "no")); cue("[a long silence]");
-      nar(`Case ${K.n} closed.`); const done = K.n; W.case = { q: pick([`who took ${W.art}`, `what is humming in the walls`, `who left the airlock open`]), culprit: (K.culprit + 1 + ((r() * 2) | 0)) % 3, clues: 0, n: done + 1 };
-      return end(`"Case ${done}: Closed"`, `${cul.name} was unmasked`);
-    }
-    nar(`${K.clues} clues so far. The case remains open.`);
-    return end(`"Case ${K.n}, Part ${n + 1}"`, `${det.name} questioned everyone again`);
-  }
-  // ----- a sermon from an invented faith: a reading of the world's rule, a parable from another channel, a blessing
-  if (W.genre === "sermon") {
-    const rev = C[0], st = stories.length ? pick(stories) : null;
-    say(rev, `Welcome, friends, to ${W.name}.`); cue("[the choir hums]");
-    say(rev, `A reading. And lo, ${W.rule}. And it was good, mostly.`);
-    if (st) say(rev, `As it came to pass on ${st.show}: ${st.text}. And what does this teach us?`); else say(rev, `As it came to pass with ${W.art}. And what does this teach us?`);
-    say(rev, `It teaches us that ${pick(["every toaster deserves a second slice", "the spin cycle always comes back around", "Tuesday is a state of mind", "even a golden wrench must one day loosen"])}.`);
-    L.push({ who: "Congregation", text: pick(["Beep.", "So it spins.", "Toast be with you."]) }); cue("[the congregation beeps]");
-    say(rev, `Go in peace, and ${pick(["may your orbit be gentle", "may your batteries never leak", "may your Thursdays be plural"])}.`);
-    return end(`"On ${cap1(pick(["Toast", "Tuesdays", "Orbits", "Wrenches"]))}"`, `${rev.name} preached on ${W.faith.replace(/^the /, "")}`);
-  }
-  // ----- stories (sitcom, drama, anthology): run scene by scene
-  if (W.log.length) nar(`Previously on ${W.name}: ${W.log.slice(-2).join(". ")}.`);
-  else nar(`On ${W.place}, where ${W.rule}, ${C.map(c => `${c.name} the ${c.kind}`).join(", ")} want different things.`);
-  cue("[title card]"); cue("[theme music]");
-  let headline = ""; const done = {};
-  const scenes = 5 + ((r() * 3) | 0);
-  for (let k = 0; k < scenes; k++) {
-    const room = pick(W.rooms), here = C.slice().sort(() => r() - 0.5).slice(0, 2 + (r() < 0.4 ? 1 : 0)), [a, b] = here;
-    cue(`[${room}]`);
+  const feel = (a, b, d) => { const i = C.indexOf(a), j = C.indexOf(b); if (i < 0 || j < 0) return; W.rel[i][j] = Math.max(-1, Math.min(1, W.rel[i][j] + d)); W.rel[j][i] = Math.max(-1, Math.min(1, W.rel[j][i] + d * 0.6)); };
+  const rel = (a, b) => { const i = C.indexOf(a), j = C.indexOf(b); return i < 0 || j < 0 ? 0 : W.rel[i][j]; };
+  const quiz = (q, right, wrong, pts) => { const opts = [right, ...[...new Set(wrong)].filter(w => w !== right).slice(0, 2)].sort(() => r() - 0.5); L.push({ who: Hh.name, text: q, quiz: { opts, a: right, pts } }); };
+  // one scene of a contestant's journey; what happened, as who and the rest, for the quiz
+  const done = {};
+  function scene(a) {
+    const room = pick(W.rooms), b = pick(C.filter(c => c !== a)), here = r() < 0.35 ? C.slice() : [a, b];
+    cue(`[${room}]`, { room: true });
     const w = {
-      banter: 1.2, scheme: here.some(c => c.trait === "scheming" || /take over|escape/.test(c.goal)) ? 1.4 + W.tension : 0.3,
+      banter: 1, scheme: a.trait === "scheming" || /beat|pay off/.test(a.goal) ? 1.3 + W.tension : 0.3,
       malfunction: here.some(c => c.kind === "robot") ? 0.9 : 0, accuse: rel(a, b) < -0.1 || a.trait === "paranoid" ? 1.2 + W.tension : 0.3,
-      confess: a.secret && !a.known && rel(a, b) > 0.15 ? 1.5 : 0, rule: 0.6, artifact: 0.8, help: a.trait === "loyal" || a.trait === "gentle" ? 1 : 0.4, watched: 0.15,
+      confess: a.secret && !a.known && rel(a, b) > 0.1 ? 1.6 : 0, rule: 0.6, prize: 0.8, help: 1, watched: 0.2,
     };
     for (const kk in done) w[kk] *= Math.pow(0.35, done[kk]);
     let x = r() * Object.values(w).reduce((p, q) => p + q, 0), ev = "banter"; for (const [kk, v] of Object.entries(w)) { x -= v; if (x <= 0) { ev = kk; break; } } done[ev] = (done[ev] || 0) + 1;
-    if (ev === "banter") { say(a, t(a, "hi", b)); say(b, pick([`Did you know ${W.rule}?`, `Have you seen ${W.art}?`, `I'm thinking about how to ${b.goal}.`])); say(a, t(a, "yes")); feel(a, b, 0.06); W.tension = Math.max(0, W.tension - 0.04); if (W.genre === "sitcom") cue("[laughter]"); }
-    else if (ev === "scheme") { const s2 = here.find(c => c.trait === "scheming" || /take over|escape/.test(c.goal)) || a; s2.progress += 1; say(s2, pick([`Phase ${s2.progress} of my plan is complete.`, `Soon I will ${s2.goal}. Nobody suspects a thing.`, `Step ${s2.progress}: ${pick(["borrow", "reprogram", "befriend", "hide"])} ${pick([W.art, "the others", "the ice machine"])}.`])); const o = here.find(c => c !== s2); if (o) say(o, o.trait === "paranoid" ? "I heard that." : "Did you say something?"); W.tension += 0.12; headline = headline || `${s2.name} moved closer to their plan to ${s2.goal}`; }
-    else if (ev === "malfunction") { const bot = here.find(c => c.kind === "robot"); const o = here.find(c => c !== bot) || b; cue("[sparks]"); say(bot, pick([`ERROR. ERROR. I LOVE YOU, ${o.name.toUpperCase()}.`, `REBOOTING. Hello. Who am I. Who are you.`, `MY ${pick(["TOASTER", "EMOTION", "TUESDAY"])} DRIVER HAS CRASHED.`])); say(o, t(o, "feel")); feel(bot, o, r() < 0.5 ? 0.15 : -0.1); headline = headline || `${bot.name} malfunctioned in front of ${o.name}`; if (W.genre === "sitcom") cue("[laughter]"); }
-    else if (ev === "accuse") { say(a, `Someone ${W.holder >= 0 ? "has" : "took"} ${W.art}. It was you, ${b.name}.`); const guilty = W.holder === C.indexOf(b) || /broke/.test(b.secret); say(b, guilty ? pick(["...How did you know?", "Fine. FINE. It was me."]) : t(b, "no")); feel(a, b, guilty ? -0.1 : -0.25); W.tension += 0.1; if (W.genre === "drama") cue("[ominous hum]"); headline = headline || `${a.name} accused ${b.name}`; }
-    else if (ev === "confess") { say(a, `${b.name}, I have to tell you something. I ${a.secret}.`); a.known = true; const ok = rel(b, a) > 0 || b.trait === "gentle"; say(b, ok ? t(b, "feel") : pick(["I can never trust you again.", "I KNEW IT."])); feel(a, b, ok ? 0.2 : -0.3); W.tension += ok ? -0.1 : 0.15; cue(ok ? "[applause]" : "[a long silence]"); headline = headline || `${a.name} confessed that they ${a.secret}`; }
-    else if (ev === "rule") { nar(`Just then, ${W.rule}.`); cue(pick(["[everything floats]", "[the lights flicker]", "[a clock runs backwards]"])); say(a, t(a, "feel")); say(b, pick(["Not again.", "Hold on to something.", t(b, "no")])); W.tension += 0.05; }
-    else if (ev === "artifact") { const i = C.indexOf(pick(here)); if (W.holder === i) { say(C[i], `${cap1(W.art)} is... glowing.`); cue("[a low hum]"); C[i].progress += /find out|fix/.test(C[i].goal) ? 1 : 0; headline = headline || `${W.art} began to glow`; } else { const from = W.holder; W.holder = i; say(C[i], from >= 0 ? `I have ${W.art} now, ${C[from].name}.` : `Look what I found: ${W.art}!`); if (from >= 0) feel(C[from], C[i], -0.2); W.tension += 0.08; headline = headline || `${C[i].name} got hold of ${W.art}`; } }
-    else if (ev === "help") { say(a, `${b.name}, let me help you ${b.goal}.`); say(b, t(b, "feel")); b.progress += 1; feel(a, b, 0.2); W.tension = Math.max(0, W.tension - 0.06); }
-    else { say(a, "Does anyone else feel like we're being watched?"); say(b, `${t(b, "no")} ...Probably.`); cue("[static]"); headline = headline || `${a.name} felt watched`; }
+    if (ev === "banter") { say(a, t(a, "hi", b)); say(b, pick([`Did you know ${W.rule}?`, `Do you really think you can win ${W.art}?`, `Why do you want to ${a.goal}?`])); say(a, `Because I have to ${a.goal}.`); feel(a, b, 0.06); W.tension = Math.max(0, W.tension - 0.03); return { who: a.name, rest: `said they have to ${a.goal}` }; }
+    if (ev === "scheme") { a.progress = Math.floor(a.progress) + 1; say(a, pick([`Phase ${a.progress} of my plan is complete.`, `Soon I will ${a.goal}. Nobody suspects a thing.`, `Step ${a.progress}: ${pick(["borrow", "reprogram", "befriend", "hide"])} ${pick([W.art, "the buzzer", "the host's cue cards"])}.`])); say(b, b.trait === "paranoid" ? "I heard that." : "Did you say something?"); W.tension += 0.12; return { who: a.name, rest: "had a plan" }; }
+    if (ev === "malfunction") { const bot = here.find(c => c.kind === "robot"), o = here.find(c => c !== bot) || b; cue("[sparks]"); say(bot, pick([`ERROR. ERROR. I LOVE YOU, ${o.name.toUpperCase()}.`, "REBOOTING. Hello. Who am I. Who are you.", `MY ${pick(["TOASTER", "EMOTION", "TUESDAY"])} DRIVER HAS CRASHED.`])); say(o, t(o, "feel")); feel(bot, o, r() < 0.5 ? 0.15 : -0.1); return { who: bot.name, rest: `malfunctioned in front of ${o.name}` }; }
+    if (ev === "accuse") { say(a, `Somebody rigged the buzzer. It was you, ${b.name}.`); const guilty = /rigged|broke/.test(b.secret); say(b, guilty ? pick(["...How did you know?", "Fine. FINE. It was me."]) : t(b, "no")); feel(a, b, guilty ? -0.1 : -0.25); W.tension += 0.1; cue("[ominous hum]"); return { who: a.name, rest: `accused ${b.name}` }; }
+    if (ev === "confess") { say(a, `${b.name}, I have to tell you something. I ${a.secret}.`); a.known = true; const ok = rel(b, a) > 0 || b.trait === "gentle"; say(b, ok ? t(b, "feel") : pick(["I can never trust you again.", "I KNEW IT."])); feel(a, b, ok ? 0.2 : -0.3); W.tension += ok ? -0.1 : 0.15; cue(ok ? "[applause]" : "[a long silence]"); return { who: a.name, rest: `confessed that they ${a.secret}` }; }
+    if (ev === "rule") { nar(`Just then, ${W.rule}.`); cue(pick(["[everything floats]", "[the lights flicker]", "[a clock runs backwards]"])); say(a, t(a, "feel")); say(b, pick(["Not again.", "Hold on to something.", t(b, "no")])); W.tension += 0.05; return { who: a.name, rest: "said that while the rule struck" }; }
+    if (ev === "prize") { say(a, `When I win ${W.art}, I will ${a.goal}.`); say(b, pick(["You won't win.", "I believe in you.", t(b, "no")])); a.progress += 0.5; return { who: a.name, rest: `promised what they would do with ${W.art}` }; }
+    if (ev === "help") { say(b, `${a.name}, let me help you practise.`); say(a, t(a, "feel")); a.progress++; feel(b, a, 0.2); W.tension = Math.max(0, W.tension - 0.05); return { who: b.name, rest: `helped ${a.name} practise` }; }
+    say(a, "Does anyone else feel like we're being watched?"); say(b, `${t(b, "no")} ...Probably.`); cue("[static]"); return { who: a.name, rest: "felt watched" };
   }
-  let title;
-  if (W.tension > 0.85) {
-    const c = C.slice().sort((p, q) => q.progress - p.progress)[0], won = c.progress >= 2 && r() < 0.7;
-    nar(won ? `And so, at last, ${c.name} did ${c.goal}.` : `${c.name} tried to ${c.goal}, and failed, magnificently.`); cue("[theme music]");
-    c.goal = pick(W_.goals).replace("{place}", W.place).replace("{art}", W.art).replace("{other}", pick(C.filter(x => x !== c)).name); c.progress = 0;
-    W.tension = 0.25; W.season++; title = `"Season ${W.season - 1} Finale"`; headline = `${c.name} ${won ? "finally did it" : "failed"}, and the season ended`;
-  } else {
-    nar(W.tension > 0.6 ? pick([`Will ${C[0].name} find out? Find out next time.`, "To be continued."]) : `Next week, on ${W.name}.`);
-    title = `"${headline ? cap1(headline.split(" ").slice(0, 4).join(" ")) + "…" : "A Quiet Day"}"`;
-  }
-  return end(title, headline || `nothing much happened on ${W.place}`);
+  if (W.log.length) nar(`Previously on ${W.name}: ${W.log.slice(-2).join(". ")}.`);
+  cue("[title card]"); cue("[theme music]"); cue("[applause]");
+  say(Hh, `Welcome to ${W.name}! Tonight's prize: ${W.art}!`);
+  for (const c of C) say(Hh, `Contestant ${C.indexOf(c) + 1}: ${c.name}, who wants to ${c.goal}. ${c.score ? `${c.score} points so far.` : "New this season!"}`);
+  cue("[applause]");
+  const facts = [[`the national food of the Ninth Moon is`, pick(["canned Tuesday", "toast", "a single grape", "moon gravy"]), ["canned Tuesday", "toast", "a single grape", "moon gravy"]], [`a ${pick(W_.alien)} has`, pick(["3 elbows", "8 elbows", "11 elbows", "no elbows"]), ["3 elbows", "8 elbows", "11 elbows", "no elbows"]]];
+  say(Hh, `First, remember this. ${facts.map(f => `${cap1(f[0])} ${f[1]}.`).join(" ")}`);
+  const order = C.slice().sort(() => r() - 0.5); let headline = "";
+  order.forEach((c, k) => {
+    cue(`[on the road with ${c.name}]`, { journey: c.name });
+    const evs = [scene(c), scene(c)]; const e = evs.find(x => x.who) || evs[0]; headline = headline || `${e.who} ${e.rest}`;
+    cue("[back in the studio]"); cue("[applause]");
+    if (k === 1) { const f = pick(facts); quiz(`Memory Melt! ${cap1(f[0])}…?`, f[1], f[2].filter(x => x !== f[1]).sort(() => r() - 0.5), 100); }
+    else quiz(`In ${c.name}'s journey, who ${e.rest}?`, e.who, [...C.map(x => x.name), Hh.name].filter(x => x !== e.who).sort(() => r() - 0.5), 200);
+    const q = L[L.length - 1].quiz;
+    for (const p of C) { const right = r() < 0.38 + 0.2 * (p.trait === "curious") + 0.1 * (p === c); const ans = right ? q.a : pick(q.opts.filter(x => x !== q.a)); say(p, p.kind === "robot" ? `ANSWER: ${String(ans).toUpperCase()}.` : `${pick(["Is it", "I'll say", "Definitely"])} ${ans}?`); if (right) p.score += q.pts; }
+    say(Hh, `The answer is… ${q.a}!`); cue(k % 2 ? "[applause]" : "[bells]");
+  });
+  const rank = C.slice().sort((a, b) => b.score - a.score), lead = rank[0];
+  say(Hh, `${lead.name} leads with ${lead.score} points. And at home, your score is in the corner.`);
+  let title = `"${cap1(headline.split(" ").slice(0, 5).join(" "))}…"`;
+  if (n % 5 === 4) {
+    // the finale: the leader wins the prize, and the journey ends one way or the other
+    const last = rank[rank.length - 1]; lead.wins++; cue("[theme music]");
+    say(Hh, `And that's the season! ${lead.name}, you win ${W.art}!`); cue("[applause]");
+    nar(/prize|win|home|pay/.test(lead.goal) || lead.progress >= 2 ? `And so ${lead.name} could ${lead.goal}, at last.` : `${lead.name} won, but still could not ${lead.goal}. Not yet.`);
+    say(Hh, `${last.name}, your journey ends here. You go home with a lovely parting gift.`); say(last, t(last, "feel")); cue("[a long silence]");
+    W.alumni.push(last); if (W.alumni.length > 8) W.alumni.shift();
+    const used = new Set([W.host, ...C].map(c => c.name)), nr = mul(strHash(`new:${W.season}`)), nc = contestant(W, nr, used);
+    C[C.indexOf(last)] = nc; nc.goal = ""; journeyFill(W, nc); for (const p of C) p.score = 0; lead.goal = ""; journeyFill(W, lead);
+    W.season++; W.tension = 0.25; W.art = W_.prizes[(W_.prizes.indexOf(W.art) + 1) % W_.prizes.length];
+    title = `"Season ${W.season - 1} Finale"`; headline = `${lead.name} won the season, and ${last.name} went home`;
+  } else { say(Hh, pick(["Stay tuned!", "Don't touch that dial!", "See you next time, in your dimension!"])); }
+  W.log.push(headline); if (W.log.length > 12) W.log.shift(); W.ep++;
+  return { title, lines: L };
 }
-// the break: a commercial for something that doesn't exist
+// the break: a commercial for something that doesn't exist, with its own logo
 function advert(seed) {
   const r = mul(seed), pick = a => a[(r() * a.length) | 0], p = pick(W_.products), L = [];
+  L.push({ who: "", text: "[jingle]", cue: true, logo: p });
   L.push({ who: "Announcer", text: `Are you tired of ${pick(W_.problems)}?` });
   L.push({ who: pick(W_.alien), text: pick(["I sure am!", "Every single Thursday!", "Glorp. Yes."]) });
-  L.push({ who: "Announcer", text: `Try new ${p}, now with ${pick(W_.features)}!` }); L.push({ who: "", text: "[jingle]", cue: true });
+  L.push({ who: "Announcer", text: `Try new ${p}, now with ${pick(W_.features)}!` });
   L.push({ who: "Announcer", text: `${p}. Ask for it by name. Side effects may include ${pick(["mild time travel", "feelings", "a second shadow", "becoming a toaster"])}.` });
   return { title: p, lines: L, ad: true };
+}
+// ================= logos =================
+// Titles are drawn in a typeface invented from a seed: every letter is a skeleton of strokes on a 4 × 6 grid, and the
+// seed decides the weight, slant, width, caps and joins, an extruded block shadow, an outline, a two-colour or chrome
+// fill, an inline highlight and how far the baseline arches. A logo puts the title over an emblem (a starburst, a ring,
+// a planet or a bolt). The show's logo comes from the show's seed; each product in the breaks gets its own.
+const GLYPH = {
+  A: "0,6 2,0 4,6|1,4 3,4", B: "0,6 0,0 3,0 4,1 4,2 3,3 0,3|3,3 4,4 4,5 3,6 0,6", C: "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5", D: "0,0 0,6 3,6 4,5 4,1 3,0 0,0",
+  E: "4,0 0,0 0,6 4,6|0,3 3,3", F: "4,0 0,0 0,6|0,3 3,3", G: "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,3 2,3", H: "0,0 0,6|4,0 4,6|0,3 4,3",
+  I: "1,0 3,0|2,0 2,6|1,6 3,6", J: "4,0 4,5 3,6 1,6 0,5", K: "0,0 0,6|4,0 0,4|1,3 4,6", L: "0,0 0,6 4,6", M: "0,6 0,0 2,3 4,0 4,6",
+  N: "0,6 0,0 4,6 4,0", O: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0", P: "0,6 0,0 3,0 4,1 4,2 3,3 0,3", Q: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0|2,4 4,6",
+  R: "0,6 0,0 3,0 4,1 4,2 3,3 0,3|2,3 4,6", S: "4,1 3,0 1,0 0,1 0,2 1,3 3,3 4,4 4,5 3,6 1,6 0,5", T: "0,0 4,0|2,0 2,6", U: "0,0 0,5 1,6 3,6 4,5 4,0",
+  V: "0,0 2,6 4,0", W: "0,0 1,6 2,3 3,6 4,0", X: "0,0 4,6|4,0 0,6", Y: "0,0 2,3 4,0|2,3 2,6", Z: "0,0 4,0 0,6 4,6",
+  0: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0|1,5 3,1", 1: "1,1 2,0 2,6|1,6 3,6", 2: "0,1 1,0 3,0 4,1 4,2 0,6 4,6", 3: "0,0 4,0 2,2 3,2 4,3 4,5 3,6 1,6 0,5",
+  4: "3,6 3,0 0,4 4,4", 5: "4,0 0,0 0,3 3,3 4,4 4,5 3,6 0,6", 6: "3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,4 3,3 0,3", 7: "0,0 4,0 1,6",
+  8: "1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3 1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3", 9: "4,3 1,3 0,2 0,1 1,0 3,0 4,1 4,5 3,6 1,6",
+  "?": "0,1 1,0 3,0 4,1 4,2 2,3 2,4|2,6 2,6.05", "!": "2,0 2,4|2,6 2,6.05", ".": "2,6 2,6.05", ",": "2,5.6 1.5,6.8", "'": "2,0 2,1.5", "-": "1,3 3,3", ":": "2,2 2,2.05|2,5 2,5.05", "+": "2,1 2,5|0,3 4,3",
+};
+const GL = {}; for (const k in GLYPH) GL[k] = GLYPH[k].split("|").map(s => s.split(" ").map(p => p.split(",").map(Number)));
+function fontStyle(seed) {
+  const r = mul(seed), h = r() * 360;
+  return { weight: 0.55 + r() * 0.85, slant: (r() - 0.35) * 0.45, wide: 0.75 + r() * 0.55, cap: r() < 0.5 ? "round" : "square", join: r() < 0.5 ? "round" : "miter",
+    extrude: r() < 0.65 ? 0.18 + r() * 0.35 : 0, exA: r() < 0.5 ? 1 : -1, outline: r() < 0.75, inline: r() < 0.45, chrome: r() < 0.3,
+    arc: r() < 0.55 ? 0.12 + r() * 0.25 : 0, track: 0.45 + r() * 0.5, hue: h, hue2: h + 25 + r() * 70, emblem: ["burst", "ring", "planet", "bolt", "none"][(r() * 5) | 0] };
+}
+// lay a line of text out in the style: each letter's strokes as screen points, fitted inside a box
+function titlePaths(text, st, cx, cy, maxW, maxH) {
+  const chars = [...text.toUpperCase()].map(c => GL[c] ? c : c === " " ? " " : null).filter(c => c !== null);
+  const adv = c => c === " " ? 2.4 : 4 * st.wide + st.track + st.weight, total = chars.reduce((s, c) => s + adv(c), 0) - st.track;
+  const u = Math.min(maxW / (total + 1.5), maxH / (7.5 + st.extrude * 6)); let x = cx - total * u / 2; const out = [];
+  for (const c of chars) {
+    if (c !== " ") { const mid = (x + 2 * st.wide * u - cx) / (maxW / 2), lift = st.arc * mid * mid * maxH * 0.55;
+      out.push(GL[c].map(pl => pl.map(([gx, gy]) => [x + (gx * st.wide + (6 - gy) * st.slant) * u, cy - 3 * u + gy * u + lift - st.arc * maxH * 0.18]))); }
+    x += adv(c) * u;
+  }
+  return { paths: out, u };
+}
+function strokeAll(ctx, paths) { ctx.beginPath(); for (const g of paths) for (const pl of g) { ctx.moveTo(pl[0][0], pl[0][1]); for (const p of pl.slice(1)) ctx.lineTo(p[0], p[1]); } ctx.stroke(); }
+function drawTitle(ctx, text, st, cx, cy, maxW, maxH) {
+  const { paths, u } = titlePaths(text, st, cx, cy, maxW, maxH), w = st.weight * u; ctx.lineCap = st.cap; ctx.lineJoin = st.join; ctx.miterLimit = 3;
+  if (st.extrude) { const d = st.extrude * u * 2.2, steps = Math.max(2, Math.round(d)); ctx.strokeStyle = `hsl(${st.hue2},55%,18%)`; ctx.lineWidth = w + (st.outline ? u * 0.5 : 0);
+    for (let k = steps; k >= 1; k--) { ctx.save(); ctx.translate(st.exA * d * k / steps * 0.6, d * k / steps); strokeAll(ctx, paths); ctx.restore(); } }
+  if (st.outline) { ctx.strokeStyle = st.chrome ? "#111" : `hsl(${st.hue2},70%,${st.extrude ? 92 : 12}%)`; ctx.lineWidth = w + u * 0.5; strokeAll(ctx, paths); }
+  const top = cy - 3 * u - st.arc * maxH * 0.2, bot = cy + 3 * u + st.arc * maxH * 0.5, g = ctx.createLinearGradient(0, top, 0, bot);
+  if (st.chrome) { g.addColorStop(0, "#fff"); g.addColorStop(0.45, "#9aa4b5"); g.addColorStop(0.5, "#2a2f3a"); g.addColorStop(0.62, "#c8d0dc"); g.addColorStop(1, "#fff"); }
+  else { g.addColorStop(0, `hsl(${st.hue},95%,72%)`); g.addColorStop(1, `hsl(${st.hue2},90%,52%)`); }
+  ctx.strokeStyle = g; ctx.lineWidth = w; ctx.shadowColor = `hsla(${st.hue},100%,60%,0.6)`; ctx.shadowBlur = u * 0.8; strokeAll(ctx, paths); ctx.shadowBlur = 0;
+  if (st.inline) { ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = Math.max(1, w * 0.22); ctx.save(); ctx.translate(-w * 0.12, -w * 0.12); strokeAll(ctx, paths); ctx.restore(); }
+}
+function drawEmblem(ctx, st, cx, cy, R) {
+  ctx.save(); ctx.lineWidth = Math.max(2, R * 0.05);
+  if (st.emblem === "burst") { ctx.fillStyle = `hsl(${st.hue2},85%,45%)`; ctx.beginPath(); for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2, rr = i % 2 ? R * 0.62 : R; ctx.lineTo(cx + Math.cos(a) * rr * 1.5, cy + Math.sin(a) * rr * 0.75); } ctx.fill(); }
+  else if (st.emblem === "ring") { ctx.strokeStyle = `hsl(${st.hue2},80%,60%)`; ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.45, R * 0.62, 0, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.3, R * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); }
+  else if (st.emblem === "planet") { const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.1, cx, cy, R * 0.8); g.addColorStop(0, `hsl(${st.hue2},80%,65%)`); g.addColorStop(1, `hsl(${st.hue2},70%,20%)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 0.8, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsl(${st.hue},90%,70%)`; ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.6, R * 0.32, -0.18, 0, Math.PI * 2); ctx.stroke(); }
+  else if (st.emblem === "bolt") { ctx.fillStyle = `hsl(${st.hue2},90%,55%)`; ctx.beginPath(); [[0.2, -1], [-0.5, 0.1], [0, 0.1], [-0.25, 1], [0.55, -0.2], [0.05, -0.2], [0.35, -1]].forEach(([x, y]) => ctx.lineTo(cx + x * R, cy + y * R)); ctx.fill(); }
+  ctx.restore();
+}
+function drawLogo(cv, text, seed, sub) {
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, st = fontStyle(seed); ctx.clearRect(0, 0, W, H);
+  drawEmblem(ctx, st, W / 2, H * 0.48, H * 0.36);
+  const words = text.split(" "), two = text.length > 13 && words.length > 1, half = Math.ceil(words.length / 2);
+  if (two) { drawTitle(ctx, words.slice(0, half).join(" "), st, W / 2, H * 0.33, W * 0.9, H * 0.32); drawTitle(ctx, words.slice(half).join(" "), st, W / 2, H * 0.62, W * 0.9, H * 0.32); }
+  else drawTitle(ctx, text, st, W / 2, H * 0.47, W * 0.92, H * 0.5);
+  if (sub) { ctx.font = `700 ${Math.round(H * 0.07)}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.shadowColor = "#000"; ctx.shadowBlur = 4; ctx.fillText(sub, W / 2, H * 0.9); ctx.shadowBlur = 0; }
 }
 // ----- subtitles, and voices from the browser's own speech when the sound is on Voice
 const SUB = { ep: null, i: 0, next: 0, frames: [], playing: null };
 function voiceFor(B, who) {
   const vs = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)) : [];
-  const c = B && B.cast && B.cast.find(x => x.name === who), h = strHash(who || "");
+  const c = B && B.cast && [B.host, ...B.cast].find(x => x && x.name === who), h = strHash(who || "");
   const base = c ? { pitch: c.voice.pitch, rate: c.voice.rate, voice: c.voice.idx }
     : /Narrator|Announcer/.test(who) ? { pitch: 0.75, rate: 0.92, voice: 1 } : /Host|Anchor|Play-by-play/.test(who) ? { pitch: 1.1, rate: 1.08, voice: 2 }
     : W_.robot.includes(who) ? { pitch: 0.2, rate: 0.85, voice: h } : W_.alien.includes(who) ? { pitch: 1.7, rate: 1.15, voice: h } : { pitch: 0.9 + (h % 5) / 20, rate: 1, voice: h };
@@ -747,30 +860,33 @@ function voiceFor(B, who) {
 function showLine(ln) {
   const el = $("subs"); el.textContent = ""; if (!ln) return;
   if (ln.who) { const b = document.createElement("b"); b.textContent = `${ln.who.toUpperCase()}: `; el.append(b); }
-  el.append(document.createTextNode(ln.text));
+  if (ln.cue || !SUB.bible) { el.append(document.createTextNode(ln.text)); return; }
+  el.append(document.createTextNode(alienLine(ln.text, SUB.bible)));
+  const tr = document.createElement("small"); tr.textContent = ln.text; el.append(tr);
 }
 function subsTick(now) {
   const E = SUB.ep; if (!E || now < SUB.next || SUB.speaking || SUB.quiz) return;
   // keep a few frames of the dream for the tape while the episode plays
   if (!SUB.playing && SUB.i % 3 === 0 && SUB.frames.length < 4) SUB.frames.push(packFrame(S.g));
   if (SUB.i >= E.lines.length) { epDone(); return; }
-  const ln = E.lines[SUB.i++]; showLine(ln);
+  const ln = E.lines[SUB.i++]; showLine(ln); camShot(ln, now);
   if (ln.song) SUB.bar = 60000 / (88 + (ln.song.seed % 40)) * ln.song.meter;
   if (ln.cue) cueSound(ln.text, SUB.bible, ln);
-  if (/title card/.test(ln.text)) titleCard();
+  if (/title card/.test(ln.text)) titleCard(); if (ln.logo) titleCard(ln.logo);
   if (ln.quiz) askQuiz(ln.quiz);
   const words = ln.text.split(/\s+/).length, dur = ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
   SUB.next = now + dur;
   if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric) {
-    const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(ln.text);
+    const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(alienLine(ln.text, B));
     if (vv.v) u.voice = vv.v; u.pitch = vv.pitch; u.rate = vv.rate; SUB.speaking = true;
     u.onend = u.onerror = () => { SUB.speaking = false; SUB.next = performance.now() + 350; };
     speechSynthesis.speak(u);
   }
 }
 // the title card: the show's name across the screen
-function titleCard() {
-  const W = SUB.bible, c = $("card"); if (!W) return; c.textContent = ""; const h = document.createElement("b"); h.textContent = W.name; const sm = document.createElement("small"); sm.textContent = SUB.ep ? SUB.ep.title : ""; c.append(h, sm);
+function titleCard(product) {
+  const W = SUB.bible, c = $("card"); if (!W) return;
+  drawLogo($("cardLogo"), product || W.name, product ? strHash(product) : W.font, product ? "" : SUB.ep ? `${alienLine("Season", W)} ${W.season} · ${SUB.ep.title}` : "");
   c.hidden = false; c.classList.remove("on"); void c.offsetWidth; c.classList.add("on"); clearTimeout(c.t); c.t = setTimeout(() => { c.hidden = true; }, 2600);
 }
 // ----- playing along: a quiz line puts its answers on the screen for nine seconds. The show waits for you.
@@ -791,36 +907,28 @@ function askQuiz(q) {
 }
 function closeQuiz() { const Q = SUB.quiz; if (Q) clearTimeout(Q.timer); SUB.quiz = null; $("quiz").hidden = true; }
 function scoreSync() { const P = TAPE.player, el = $("score"); el.hidden = !P.played; el.textContent = `YOU ★ ${P.score}`; el.title = `${P.right} right of ${P.played}`; }
-// ----- the sim runs on every channel at once: tuning in starts the next episode of this one, and while you watch,
-// another channel carries on without you (its shows happen whether or not anyone is watching)
-function othersOf(ch) { return S.list.filter(c => c !== ch).map(world); }
-function offAir(ch) { const W = world(ch); runEpisode(W, othersOf(ch)); TAPE.shows[ch.id] = W; TAPE.progress[ch.id] = W.ep; }
-function onTune(ch) {
-  if (SUB.playing) return;
-  // the first time: every other channel has aired its pilot, so there is news to read and gossip to quiz you on
-  if (!TV.piloted) { TV.piloted = true; for (const c of S.list) if (c !== ch && !world(c).log.length) offAir(c); }
-  startEpisode(ch);
-}
-function startEpisode(ch) {
+// ----- the show runs on: an episode, a break with an advert, the next episode
+function onTune() { if (!SUB.playing && !SUB.ep) startEpisode(); }
+function bugSync() { const W = world(); drawLogo($("bug"), W.name, W.font, ""); }
+function startEpisode() {
   closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
-  const W = world(ch); SUB.bible = W; SUB.ch = ch; const E = runEpisode(W, othersOf(ch)); TAPE.shows[ch.id] = W; TAPE.progress[ch.id] = W.ep; TAPE.save();
-  SUB.ep = { show: W.name, fmt: W.genre, ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
-  $("title").textContent = `${W.name} · ${/\d/.test(E.title) ? E.title : `Ep ${W.ep}: ${E.title}`}`;
+  const W = world(); SUB.bible = W; const E = runEpisode(W); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
+  SUB.ep = { show: W.name, fmt: "gameshow", ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
+  $("title").textContent = `S${W.season} · Ep ${W.ep}: ${E.title}`; bugSync();
 }
 function epDone() {
-  const W = SUB.bible, ch = SUB.ch;
+  const W = SUB.bible;
   if (SUB.playing) { tapePlayNext(); return; }
-  if (SUB.ep.ad) { startEpisode(ch); return; }
-  // the finished episode goes on the tape: the script, when it aired, and a few frames of what the channel dreamt
-  TAPE.history.push({ at: new Date().toISOString(), ch: ch.id, chTitle: ch.title, show: W.name, fmt: W.genre, ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
+  if (SUB.ep.ad) { startEpisode(); return; }
+  // the finished episode goes on the tape: the script, when it aired, and a few frames of what the cameras dreamt
+  TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Live", show: W.name, fmt: "gameshow", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
   if (TAPE.history.length > 400) TAPE.history.shift();
-  const away = S.list.filter(c => c !== ch); if (away.length) offAir(away[(Math.random() * away.length) | 0]);
   TAPE.save(); counterSync();
   showLine({ who: "", text: "[We'll be right back]" }); cueSound("[We'll be right back]", W); SUB.ep = null;
   setTimeout(() => {
-    if (S.list[S.ch] !== ch || SUB.playing) return;
+    if (SUB.playing) return;
     // the break: an advert for something that doesn't exist
-    const A = advert(strHash(ch.id + W.ep + Date.now())); SUB.ep = { show: "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
+    const A = advert(strHash(W.ep + ":" + Date.now())); SUB.ep = { show: "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
     $("title").textContent = `Commercial break · ${A.title}`;
   }, 2500);
 }
@@ -832,7 +940,7 @@ function epDone() {
 // shows carry on where they left off. Nothing is kept on the server.
 const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, pos: -1,
   async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player }); } catch (e) {} },
-  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; TV.worlds.clear(); TV.piloted = false; scoreSync(); },
+  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; TV.W = null; scoreSync(); },
 };
 const kv = {
   db: null,
@@ -873,7 +981,7 @@ async function eject() {
   // erased here: the tape is the only copy now
   await kv.clear(); TAPE.load({}); TAPE.pos = -1; S.models.clear(); stopTape(); counterSync();
   toast(`Tape ejected (${(blob.size / 1048576).toFixed(1)} MB). Everything here is erased; insert the tape to carry on.`);
-  if (S.list.length) tune(S.ch);
+  SUB.ep = null; teach(); startEpisode();
 }
 async function insert(file) {
   try {
@@ -881,8 +989,8 @@ async function insert(file) {
     if (t.kind !== "hexfield free cable tape") throw new Error("not a tape");
     TAPE.load(t); S.models.clear();
     for (const id in t.models || {}) S.models.set(id, unpackModel(t.models[id]));
-    await TAPE.save(); counterSync(); toast(`Tape inserted: ${TAPE.history.length} episodes. Your shows carry on.`);
-    if (S.list.length) tune(S.ch);
+    await TAPE.save(); counterSync(); toast(`Tape inserted: ${TAPE.history.length} episodes. Your show carries on.`);
+    SUB.ep = null; startEpisode();
   } catch (e) { toast("That isn't a Free Cable tape."); }
 }
 $("tapeFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) insert(f); });
@@ -896,12 +1004,12 @@ function counterSync() {
 // playback: the tape's frames fade one to the next under the episode's subtitles
 function playTape(i) {
   if (!TAPE.history.length) return; TAPE.pos = Math.max(0, Math.min(TAPE.history.length - 1, i)); const h = TAPE.history[TAPE.pos];
-  SUB.playing = { frames: h.frames.map(unpackFrame), t0: performance.now() }; closeQuiz(); SUB.bible = TV.worlds.get(h.ch) || TAPE.shows[h.ch] || { id: h.ch, name: h.show, cast: [] };
+  SUB.playing = { frames: h.frames.map(unpackFrame), t0: performance.now() }; closeQuiz(); SUB.bible = h.ch === "show" ? world() : { id: h.ch, name: h.show, cast: [] };
   SUB.ep = { show: h.show, ep: h.ep, title: h.title, lines: h.lines }; SUB.i = 0; SUB.next = performance.now() + 600; SUB.frames = [];
   $("title").textContent = `▶ ${h.show} · Ep ${h.ep}: ${h.title} · ${new Date(h.at).toLocaleString()}`; counterSync();
 }
 function tapePlayNext() { if (TAPE.pos + 1 < TAPE.history.length) playTape(TAPE.pos + 1); else stopTape(); }
-function stopTape() { if (!SUB.playing) return; closeQuiz(); SUB.playing = null; SUB.ep = null; showLine(null); if (window.speechSynthesis) speechSynthesis.cancel(); counterSync(); const ch = S.list[S.ch]; if (ch) startEpisode(ch); }
+function stopTape() { if (!SUB.playing) return; closeQuiz(); SUB.playing = null; SUB.ep = null; showLine(null); if (window.speechSynthesis) speechSynthesis.cancel(); counterSync(); startEpisode(); }
 $("kPlay").addEventListener("click", () => SUB.playing ? stopTape() : playTape(TAPE.pos >= 0 ? TAPE.pos : TAPE.history.length - 1));
 $("kRew").addEventListener("click", () => playTape((SUB.playing ? TAPE.pos : TAPE.history.length) - 1));
 $("kFwd").addEventListener("click", () => SUB.playing ? playTape(TAPE.pos + 1) : null);
@@ -911,7 +1019,7 @@ $("counter").addEventListener("click", () => {
   const box = document.createElement("div"); box.className = "index"; box.innerHTML = `<div class="box" role="dialog" aria-label="The tape's index"><div class="row"><b>On this tape</b><button type="button">Close</button></div><input type="search" placeholder="Search shows, titles, lines…" aria-label="Search the tape"><ul></ul></div>`;
   const ul = box.querySelector("ul"), q = box.querySelector("input");
   const draw = () => { ul.innerHTML = ""; const t = q.value.trim().toLowerCase(); TAPE.history.map((h, i) => [h, i]).reverse().filter(([h]) => !t || `${h.show} ${h.title} ${h.chTitle} ${h.lines.map(l => l.text).join(" ")}`.toLowerCase().includes(t)).slice(0, 200).forEach(([h, i]) => {
-    const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.textContent = `${h.show} · Ep ${h.ep}: ${h.title}`; const sm = document.createElement("small"); sm.textContent = `${new Date(h.at).toLocaleString()} · ${h.chTitle}`; b.append(sm);
+    const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.textContent = `${h.show} · Ep ${h.ep}: ${h.title}`; const sm = document.createElement("small"); sm.textContent = new Date(h.at).toLocaleString(); b.append(sm);
     b.addEventListener("click", () => { box.remove(); playTape(i); }); li.append(b); ul.append(li); });
     if (!ul.children.length) { const li = document.createElement("li"); li.textContent = TAPE.history.length ? "Nothing on the tape matches." : "The tape is blank: watch a show and it records."; ul.append(li); } };
   q.addEventListener("input", draw); box.querySelector(".row button").addEventListener("click", () => box.remove()); box.addEventListener("click", e => { if (e.target === box) box.remove(); });
@@ -930,16 +1038,13 @@ requestAnimationFrame(step);
   try { const t = await kv.get("tape"); if (t) TAPE.load(t); } catch (e) {}
   counterSync();
   try {
-    const l = await (await fetch("/tv/list")).json();
-    if (Array.isArray(l) && l.length) {
-      S.list = l; KN.ch.tabs = l.map((_, i) => String(i + 2)); knobTabs("ch");
-      for (const ch of l) { try { const m = await kv.get("m:" + ch.id); if (m) { const M = unpackModel(m); M.dirty = M.frames; S.models.set(ch.id, M); } } catch (e) {} }
-      tune((Math.random() * l.length) | 0);
-    } else $("cap").textContent = "no signal";
-  } catch (e) { $("cap").textContent = "no signal"; }
+    for (const k of KINDS) { try { const m = await kv.get("m:" + k); if (m) { const M = unpackModel(m); M.dirty = M.frames; S.models.set(k, M); } } catch (e) {} }
+  } catch (e) {}
+  KN.ch.tabs = CAMS.slice(); knobTabs("ch"); srcSync(); tune(0); teach(); onTune();
+  try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => { const ch = S.list[S.ch]; return ch && JSON.parse(JSON.stringify(world(ch))); }, worlds: () => S.list.map(c => { const W = world(c); return { id: c.id, genre: W.genre, name: W.name, ep: W.ep, log: W.log.slice() }; }),
-  run: (k, genre) => { const ch = S.list.find(c => !genre || world(c).genre === genre); if (!ch) return null; const W = world(ch), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W, othersOf(ch))); return { name: W.name, genre: W.genre, eps: out }; },
-  quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const ch = S.list[S.ch], M = ch && S.models.get(ch.id); return { channels: S.list.length, ch: S.ch, id: ch && ch.id, frames: M ? M.frames : 0, of: ch ? ch.frames.length : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
+window.__tv = { cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+  run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
+  quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();
 </script>

@@ -436,55 +436,72 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
 
 ## Free Cable (hexfield.org/tv)
 
-A cartoon television in a dim room, with a tape deck on top. It dreams its channels from public-domain film, writes its shows as it goes, and records them to a tape you keep. It's in More, under Channels.
+A cartoon television in a white room, with a tape deck on top. It dreams a live alien game show out of static, runs its contestants' journeys as it goes, and records it all to a tape you keep. It's in More, under Channels.
 
-- **The set:** an original cartoon cathode-ray set: wooden cabinet, cream bezel, curved glass with scanlines, rabbit ears, a speaker grille and three knobs. Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
-  - **Channel:** the channels, by number.
+- **The room and the set:**
+  - **The room:** an original white neoclassical room: panelled walls under a cornice, and a floor of square tiles lit from below.
+  - **The set:** a cartoon cathode-ray set on tapered legs with brass feet. It has a grained wooden cabinet and a cream bezel in a chrome ring, with a maker's plate. The glass is curved, with scanlines, and the rabbit ears have chrome tips. There's a speaker grille and three knobs ringed with ticks.
+  
+  Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
+  - **Camera:** Live, where a director cuts between shots as the show goes, or one camera: Crowd, Close-up, Board or Stage.
   - **Picture:** Dream (the predictor's picture), Colour, or Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt).
-  - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the shows read aloud).
+  - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the show spoken in its own language).
   
   Home goes back to Hexfield. It fits a phone screen without scrolling.
-- **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows, robots, automation, computers, space flight and films about the future, where the collection has them; no tobacco ads), at least 12 frames from archive.org's own thumbnails, fetched through hexfield.org. The film's title links to it.
-- **Dreaming:** a next-pixel predictor learns each frame as it arrives, at 80 × 60. For each pixel it keeps a small sample of the colours that followed its neighbourhood: the pixels to the left and above, and the same spot in the frame before, matched on coarse colour. The screen is painted line by line from what it learnt, backing off to smaller neighbourhoods; now and then a frame begins from footage it really watched. The static fades as it watches.
-- **Colour:** the three primaries each come from their own buffer, refreshed at its own rate: red every frame, green every second frame, blue every third. Where the dream holds still they agree, and the channel's own colour grade shows (three colours from shadow to light, worked out from the channel). Where it moves they fall out of step and split into fringes. The dream is painted a slice of lines a frame, so the scan beats against the three rates, and rolling bands drift through the picture, in and out of sync.
+- **Dreaming:** a next-pixel predictor works at 80 × 60. For each pixel it keeps a small sample of the colours that followed its neighbourhood: the pixels to the left and above, the same spot in the frame before, and the pixel's place on screen, matched on coarse colour. The place on screen lets each kind of shot learn its layout. The screen is painted line by line from what it learnt, backing off to smaller neighbourhoods.
+- **Shots from static:** each kind of shot has its own predictor: crowd, board, stage, and close-ups of robots, aliens and humans. They're taught from generic shots drawn in the show's own studio light, small and simple:
+  - **Crowd:** rows of audience heads and shoulders, nearer rows bigger, each row in its own coloured light, some with antennae.
+  - **Close-up:** head and shoulders against out-of-focus studio lights, with a rim light. A robot has a visor and a grille, an alien big dark eyes, a human a suit and tie.
+  - **Board:** a scoreboard like a spreadsheet: glowing cells of glyphs, a header row and one lit cell.
+  - **Stage:** an arch of bulbs, spotlight cones, a lit floor grid, three podiums and the host's desk.
+  
+  Every cut starts from static, and the shot forms out of it from what that kind of shot has learnt. In a test, after 15 seconds a crowd, the board and the stage could be told apart within three seconds of a cut. Close-ups were still loose.
+- **Film as style:** public-domain films from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows, robots, computers, space flight and films about the future; no tobacco ads) arrive a frame at a time. Each frame is sorted by how it looks:
+  - busy all over: a crowd;
+  - one bright mass in the middle: a close-up;
+  - otherwise: the stage.
+  
+  It's tinted from shadow to light through the studio's three hues, so the colour holds, and taught to that kind of shot. Once there is film, the crowd is made of the people in it: each audience member is cut from the middle of a frame and lit in its row's colour. The film being learnt from is credited and linked under the picture.
+- **The director:** on Live, the show's lines call for shots: a question, an answer or the standings cut to the board; applause, bells and gasps to the crowd; the theme, the title, the studio and the journey segments to the stage; each speaker to a close-up of their kind (robot, alien or human). The Close-up camera follows whoever is speaking.
+- **Colour:** the dream is in colour from the start. On Colour, the three primaries each come from their own buffer, refreshed at its own rate: red every frame, green every second frame, blue every third. Where the dream holds still they agree, its own colour shows, and it's lifted a little; where it moves they fall out of step and split into fringes. The dream is painted a slice of lines a frame, so the scan beats against the three rates.
 - **Hand, as penmanship:** the Hand picture draws a little each frame, and every few seconds starts a fresh drawing from the latest dream over the last one as it fades. A drawing is built in this order:
   1. a soft glaze of the dream's own colours;
   2. contour lines round its light and dark masses (marching squares on the dream's grid);
   3. loose cross-hatching laid along the edges in the picture, with stroke lengths and turns from the learnt hand, and one layer more for each step of tone.
   
   The hatches carry the pen's habits: flat-ended straights carried past their joints, a thin gap of ground cut into the strokes behind, darks first and lights last, and toward eye level from above and below.
-- **The shows are simulations.** Each channel invents a world: a setting (a laundromat orbiting a dying star, a hospital for sad satellites…), a rule the world runs on ("every lie makes the lights flicker"), an object everyone is after, and a cast of three robots, aliens or humans. Each one has a nature, a goal, maybe a secret, and feelings about the others. Episodes aren't written ahead: they are run. Who is in the room, how they feel about each other, how tense things are and the world's rule decide what happens next, and it all carries over from one episode to the next. All the lines are original; no real show's characters or catchphrases.
-  - **The channels know about each other.** Every channel's show keeps running, whether or not you're watching. While you watch one episode, another channel airs one without you. The news reads out what happened on the other shows, sermons preach from it, and game shows quiz you on it.
-  - **Game shows** (the most common): the host gives three facts to remember, then asks three rounds:
-    - Memory Melt, on those facts;
-    - Who Did It, on what happened on another channel;
-    - the world's rule;
-    - Name That Hum, which plays another show's theme.
-    
-    The three contestants answer after you, and their season scores carry on.
-  - **Sport:** absurd sports (Zero-G Croquet, Competitive Napping, Asteroid Curling, Synchronised Malfunctioning…) called by play-by-play and colour commentators. You pick the winner at kickoff. Robots malfunction on the field, and the world's rule halts play. A season table carries over, and the news reads it out.
-  - **Music:** bands from somewhere else play alien genres, each in its own tuning (5 to 17 equal notes to the octave) and time (3 to 9 beats to the bar), with lyrics as subtitles. The drums group the bar in twos and threes, with bass on each group and a lead in the genre's own wave.
-  - **News:** real events from the other channels, a reporter live at the scene, the sport table and the weather.
-  - **Investigations:** one case runs across episodes. A detective questions the cast, and clues build up. At the finale you name the culprit before the reveal.
-  - **Sermons:** an invented faith (the Church of the Infinite Toaster…) reads its world's rule, takes a parable from another channel and gives a blessing.
-  - **Sitcoms, dramas and anthologies:** run scene by scene, with these events: banter, schemes, robot malfunctions, accusations, confessions of secrets, the rule striking, the object changing hands, help, and the feeling of being watched. Each opens with "Previously on…" and a title card. When tension peaks there's a season finale: someone wins or fails at their goal and gets a new one.
-  - **Adverts:** every break plays a commercial for something that doesn't exist ("Try new Canned Tuesday, now with real artificial flavour!").
-- **Playing along:** when a show asks a question, the answers come up on the screen with a nine-second timer, and the show waits for you. A right answer scores the question's points (100 to 300). Your score shows in the corner and is kept on the tape.
-- **Voices** (on Voice): the browser's own speech, a voice for each character. Robots are low and slow or high and thin, aliens are quick and pitched, and hosts, anchors and the narrator each have their own.
-- **The shows' sounds** (on Hiss or Voice): each show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. There are also:
+- **The show:** one alien game show, the same for everyone. It has a host (a robot or an alien), a prize, and three contestants (robots, aliens or humans). Each contestant has a nature, a journey (to go home to the Ninth Moon, to win the prize for someone, to prove robots can feel…), maybe a secret, and feelings about the others.
+- **An episode:**
+  1. It opens with "Previously on…", the title card and the theme. The host introduces the prize and the contestants, and gives you two facts to remember.
+  2. For each contestant there's a segment following their journey: two scenes where they live, run from who is there, how they feel, how tense things are, and the world's rule. Events are banter, schemes, robot malfunctions, accusations, confessions of secrets, the rule striking, promises about the prize, help, and the feeling of being watched.
+  3. Back in the studio, a round asks about what you just saw ("In Lorna's journey, who helped Lorna practise?"), or one of the facts. The contestants answer after you.
+  
+  It all carries on from episode to episode. Every fifth episode is a finale: the leader wins the prize, the narrator says whether their journey is done, and the last place goes home. A new contestant arrives with a journey of their own, and there's a new prize. All the lines are original; no real show's characters or catchphrases.
+- **Their own language:** every English word has one alien word, the same every time, so you can learn it over the seasons. Names stay as they are. Lines are shown and spoken in it, with the English translation in small type underneath.
+- **Logos and title fonts, made on the fly:** titles are drawn in a typeface invented from a seed. Every letter is a skeleton of strokes on a 4 × 6 grid. The seed decides:
+  - the weight, slant and width, and round or square caps and joins;
+  - an extruded block shadow and an outline;
+  - a two-colour or chrome fill and an inline highlight;
+  - how far the baseline arches.
+  
+  A logo sets the title over an emblem: a starburst, a ring, a planet or a bolt. The show's logo comes from the show's seed. It sits in the corner of the screen like a station logo and fills the screen as the title card. Each product in the breaks gets its own logo and typeface.
+- **Playing along:** when the show asks a question, the answers come up on the screen with a nine-second timer, and the show waits for you. A right answer scores the question's points. Your score shows in the corner and is kept on the tape.
+- **Voices** (on Voice): the browser's own speech, a voice for each character. Robots are low and slow or high and thin, aliens are quick and pitched, and the host and the narrator each have their own.
+- **The shows' sounds** (on Hiss or Voice): the show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. There are also:
   - applause, laughter, bells, a buzzer, a jingle and a break sting;
-  - sparks, static, an ominous hum, a choir, a congregation of beeps, a gasping crowd, floating and a clock running backwards.
-- **The tape deck:** it records every episode you watch: the script, when it aired, and four frames of what the channel dreamt.
+  - sparks, static, an ominous hum, floating and a clock running backwards.
+- **Adverts:** every break plays a commercial, with its own logo, for something that doesn't exist ("Try new Canned Tuesday, now with real artificial flavour!").
+- **The tape deck:** it records every episode you watch: the script, when it aired, and four frames of what the cameras dreamt.
   - **◀◀ and ▶▶** step through the tape.
   - **▶** plays it back, with the recorded frames fading one into the next under the subtitles (and the voices), and ■ stops.
-  - **The counter** opens the tape's index, searchable by show, title, channel or any line.
+  - **The counter** opens the tape's index, searchable by title or any line.
 - **The tape is the key:** ⏏ saves the whole tape as a `.tape` file and erases it from the browser:
-  - each channel's learnt picture (its neighbourhood samples, colour counts and last real frames);
-  - every show's world: its cast, how they feel, its log, scores and tables, and where it's up to;
+  - each kind of shot's learnt picture (its neighbourhood samples, colour counts and last real frames);
+  - the show: its host, contestants, journeys, feelings, log, scores and season;
   - your score;
   - the full history.
   
-  With a blank tape, ⏏ takes one instead: insert a `.tape` file and everything comes back, and the shows carry on from the next episode. Nothing is kept on the server. Until you eject, the browser keeps the tape and the learnt pictures between visits. In a test, a tape with one channel and one episode was 219 KB.
+  With a blank tape, ⏏ takes one instead: insert a `.tape` file and everything comes back, and the show carries on from the next episode. Nothing is kept on the server. Until you eject, the browser keeps the tape and the learnt pictures between visits.
 
 ## Keeping it smooth
 
