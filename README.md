@@ -6,7 +6,7 @@ Open `index.html` in a browser to run it solo. No build step.
 
 ## Controls
 
-The field fills the screen, nothing scrolls, and there are four buttons:
+The field fills the screen, nothing scrolls, and there are four buttons. The sim starts at 32× (it was 8×).
 
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
@@ -281,6 +281,14 @@ The skin lab turns a look into a weapon skin that runs the Munker-White illusion
   - every line is shaded as a tube, with a light side, a shadow side and a highlight, lit from the upper left.
   
   It tiles without seams, as Valve's style guide asks.
+- **Procedural finishes:** Style also cycles through five finishes generated on the GPU, sharp at 2048 px and seamless (every noise and cell pattern repeats exactly across the tile). New gives a new seed.
+  - **Crystal:** faceted gems (amethyst, sapphire, emerald, ruby), each cell its own stone, with bevelled bright edges, smaller facets inside, and sparkle points.
+  - **Fire:** domain-warped flames from deep red through orange to white heat, with embers.
+  - **Ice:** deep blue cells under frost, bright cracks and finer ones, streaks, and bubbles.
+  - **Munker:** Munker-White that works. Magenta and green stripes, and shards of one yellow test colour. Each shard is about eight rows (four stripe pairs) tall, the three-to-five crossings the effect needs. Half the shards are laid over the magenta stripes and half over the green, so the same yellow reads two ways.
+  - **Flesh:** skin with blotches and colour under it, rolls of fat with creases between them, wrinkles running with the surface, faint veins, pores, and fine hairs.
+  
+  The preview animates: crystal glints and an oil-slick sheen as it turns, fire glowing from within and wavering with heat shimmer, ice shimmering with a cold rim, and skin with light scattering under it, slowly breathing. The finish you export is the still pattern.
 - **How it's lit:** physically based (GGX), in a studio.
   - **Paint:** lacquered, with a clear coat.
   - **Steel:** shows wherever the paint has worn. The bevelled edges wear first, more as the wear float rises, and chips step down to the metal.
@@ -413,7 +421,8 @@ In More. The scene is drawn as grey mass, and its colour comes from a grid of ra
   With a song playing instead, the rows move to the song's beat.
 - **What you see is what you hear:** twice a second, the part of each body that no nearer body hides sets how loud that layer's voice plays in the band (from a quarter to full).
 - **Depth mode** keeps all its light in one buffer, so it gets one body and one array, drawn in its final pass. Its bend comes from every layer's particles together, and with the band it shows the chord's root. There, a region's colour is read from the blurred light, so a whole region agrees on one colour.
-- The rows are fine (112 across the flat view, about 120 in depth mode) so they blend at viewing distance; the effect is stronger the further away the screen is. Particles and outlines are hidden while it's on, and recordings capture what's on screen.
+- **Every layer from the start:** when Illusion or Pulse comes on in the flat view, each layer is redrawn from its own saved geometry onto its own canvas, so the back bodies are in the picture at once rather than only what they draw from then on.
+- **Stripe spacing:** Munker-White needs a line to cross three to five stripe pairs. So the stripes (in Illusion and Pulse) are spaced from the strokes themselves: each layer measures how tall its strokes are as it draws, a stroke is taken as a pen's run between turns (the run the hand learnt, or five segments), and the rows are set so a typical stroke crosses about four stripe pairs (16 to 160 rows across the view). Particles and outlines are hidden while it's on, and recordings capture what's on screen.
 
 ## Free Cable (hexfield.org/tv)
 
@@ -421,12 +430,13 @@ A cartoon television in a dim room, with a tape deck on top. It dreams its chann
 
 - **The set:** an original cartoon cathode-ray set: wooden cabinet, cream bezel, curved glass with scanlines, rabbit ears, a speaker grille and three knobs. Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
   - **Channel:** the channels, by number.
-  - **Picture:** Dream (the predictor's picture) or Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt).
+  - **Picture:** Dream (the predictor's picture), Colour, or Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt).
   - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the shows read aloud).
   
   Home goes back to Hexfield. It fits a phone screen without scrolling.
 - **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows where the collection has them; no tobacco ads), at least 12 frames from archive.org's own thumbnails, fetched through hexfield.org. The film's title links to it.
 - **Dreaming:** a next-pixel predictor learns each frame as it arrives, at 80 × 60. For each pixel it keeps a small sample of the colours that followed its neighbourhood: the pixels to the left and above, and the same spot in the frame before, matched on coarse colour. The screen is painted line by line from what it learnt, backing off to smaller neighbourhoods; now and then a frame begins from footage it really watched. The static fades as it watches.
+- **Colour:** the three primaries each come from their own buffer, refreshed at its own rate: red every frame, green every second frame, blue every third. Where the dream holds still they agree, and the channel's own colour grade shows (three colours from shadow to light, worked out from the channel). Where it moves they fall out of step and split into fringes. The dream is painted a slice of lines a frame, so the scan beats against the three rates, and rolling bands drift through the picture, in and out of sync.
 - **Hand, as penmanship:** the Hand picture draws a little each frame, and every few seconds starts a fresh drawing from the latest dream over the last one as it fades. A drawing is built in this order:
   1. a soft glaze of the dream's own colours;
   2. contour lines round its light and dark masses (marching squares on the dream's grid);
