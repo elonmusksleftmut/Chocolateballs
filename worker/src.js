@@ -181,7 +181,7 @@ export class Arena {
 let tvCache = null;
 async function tvChannels() {
   if (tvCache && Date.now() - tvCache.at < 6 * 3600000) return tvCache.list;
-  const q = 'collection:prelinger AND mediatype:movies AND (subject:television OR subject:"game shows" OR subject:quiz OR subject:quizzes OR subject:contests OR subject:commercials OR title:quiz OR title:contest OR title:television OR title:"game")';
+  const q = 'collection:prelinger AND mediatype:movies AND (subject:television OR subject:"game shows" OR subject:quiz OR subject:quizzes OR subject:contests OR subject:commercials OR subject:robots OR subject:automation OR subject:computers OR subject:"outer space" OR subject:"space flight" OR subject:future OR subject:"science fiction" OR title:quiz OR title:contest OR title:television OR title:"game" OR title:robot OR title:space OR title:future OR title:tomorrow)';
   const r = await fetch("https://archive.org/advancedsearch.php?q=" + encodeURIComponent(q) + "&fl[]=identifier&fl[]=title&fl[]=year&fl[]=licenseurl&rows=80&sort[]=downloads+desc&output=json");
   const docs = ((await r.json()).response || {}).docs || [];
   const list = [];

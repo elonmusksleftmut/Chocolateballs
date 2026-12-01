@@ -45,6 +45,22 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
 .subs b{color:#fff;font-weight:800}
 .src{position:absolute;left:7%;right:7%;bottom:2.5%;font:500 clamp(8px,1.5vw,11px)/1.2 var(--mono);color:rgba(240,235,220,.55);z-index:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .src a{color:inherit}
+/* playing along: the answers, a timer, your score, and the show's title card */
+.quiz{position:absolute;left:9%;right:9%;top:17%;z-index:3;display:flex;flex-direction:column;gap:5px}
+.quiz button{font:800 clamp(11px,2.6vw,16px)/1.15 var(--body);padding:clamp(5px,1.2vw,9px) 10px;border:2px solid var(--line);border-radius:9px;background:linear-gradient(#fff3d0,#f0d27a);color:var(--line);cursor:pointer;box-shadow:0 3px 0 var(--line);text-align:center}
+.quiz button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
+.quiz button.right{background:linear-gradient(#c6ffd7,#5fd98a)}
+.quiz button.wrong{background:linear-gradient(#ffd0c8,#e86a5a)}
+.quiz button:disabled{cursor:default}
+.quiz i{display:block;height:5px;width:100%;border-radius:3px;background:#ffe27a;box-shadow:0 0 0 2px var(--line);transition:width 9s linear}
+.quiz em{position:absolute;right:-4%;top:-14%;font:800 clamp(16px,4vw,30px)/1 var(--body);font-style:normal;color:#fff;text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000;transform:rotate(-8deg)}
+.score{position:absolute;left:7%;top:calc(6% + clamp(16px,3.8vw,30px));z-index:2;font:700 clamp(10px,2vw,14px)/1 var(--mono);color:#ffe27a;text-shadow:0 2px 0 #000,0 0 6px #000;pointer-events:none}
+.card{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 10%;text-align:center;pointer-events:none;background:radial-gradient(closest-side,rgba(0,0,0,.55),transparent)}
+.card b{font:800 clamp(20px,6vw,46px)/1.05 var(--body);color:#ffe27a;text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 6px 0 #c0392b}
+.card small{font:700 clamp(10px,2.2vw,16px)/1.2 var(--mono);color:#fff;text-shadow:0 2px 0 #000}
+.card.on{animation:card 2.6s ease both}
+@keyframes card{0%{opacity:0;transform:scale(.6)}15%{opacity:1;transform:scale(1.04)}25%{transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.card.on{animation:none}}
 /* the side: knobs and a speaker */
 .side{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:10px}
 .knob{position:relative;width:76px;height:96px;display:flex;flex-direction:column;align-items:center}
@@ -93,6 +109,9 @@ body::before{content:"";position:fixed;inset:0;background:radial-gradient(70% 60
           <canvas id="tv" width="640" height="480"></canvas>
           <div class="osd" id="osd">CH --</div>
           <div class="title" id="title"></div>
+          <div class="score" id="score" hidden></div>
+          <div class="card" id="card" hidden aria-hidden="true"></div>
+          <div class="quiz" id="quiz" hidden role="group" aria-label="Your answer"></div>
           <div class="subs" id="subs" aria-live="polite"></div>
           <div class="src" id="cap">tuning…</div>
         </div>
@@ -390,16 +409,46 @@ function fxBus() { if (!ac) return null; if (!fx) { fx = ac.createGain(); fx.gai
 function note(t, f, d, type, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.value = f; v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + 0.01); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
 function noiseHit(t, d, f, q, g, out) { const n = Math.ceil(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (rnd() * 2 - 1) * Math.pow(1 - i / n, 2);
   const s = ac.createBufferSource(), bp = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = q; v.gain.value = g; s.connect(bp); bp.connect(v); v.connect(out); s.start(t); }
-function cueSound(text, B) {
-  const out = fxBus(); if (!out || S.sound === "mute") return; const t = ac.currentTime + 0.05, r = mul(strHash((B && B.id || "") + text));
-  if (/theme/.test(text)) {
-    // a theme: the show's own key and tune over one-six-four-five, bass, stabs and a bright lead
-    const root = 196 * Math.pow(2, ((strHash(B.id) % 7) * 2) / 12), maj = [0, 2, 4, 5, 7, 9, 11], beat = 60 / (118 + (strHash(B.id) % 24));
-    const prog = [0, 5, 3, 4], hz = d => root * Math.pow(2, (maj[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12);
-    prog.forEach((c, i) => { const ti = t + i * beat * 2; note(ti, hz(c) / 2, beat * 1.8, "triangle", 0.12, out); for (const k of [0, 2, 4]) note(ti + beat, hz(c + k), beat * 0.4, "square", 0.025, out); });
-    let d = 7 + ((r() * 3) | 0); for (let i = 0; i < 8; i++) { d += [-2, -1, 1, 2, 0, 3][(r() * 6) | 0]; note(t + i * beat, hz(d), beat * 0.9, "square", 0.04, out); }
-    note(t + 8 * beat, hz(7), beat * 2, "square", 0.05, out);
-  } else if (/applause/.test(text)) { for (let i = 0; i < 160; i++) noiseHit(t + rnd() * 1.8, 0.03 + rnd() * 0.03, 1500 + rnd() * 2500, 1.2, 0.18 * (1 - i / 220), out); }
+function glide(t, f0, f1, d, type, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + d * 0.3); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
+function pad(t, f, d, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = "sine"; o.frequency.value = f; v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + d * 0.4); v.gain.linearRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
+// a theme: the show's own key and tune over one-six-four-five, bass, stabs and a bright lead
+function theme(id, t, out) {
+  const r = mul(strHash(id + "theme")), root = 196 * Math.pow(2, ((strHash(id) % 7) * 2) / 12), maj = [0, 2, 4, 5, 7, 9, 11], beat = 60 / (118 + (strHash(id) % 24));
+  const prog = [0, 5, 3, 4], hz = d => root * Math.pow(2, (maj[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12);
+  prog.forEach((c, i) => { const ti = t + i * beat * 2; note(ti, hz(c) / 2, beat * 1.8, "triangle", 0.12, out); for (const k of [0, 2, 4]) note(ti + beat, hz(c + k), beat * 0.4, "square", 0.025, out); });
+  let d = 7 + ((r() * 3) | 0); for (let i = 0; i < 8; i++) { d += [-2, -1, 1, 2, 0, 3][(r() * 6) | 0]; note(t + i * beat, hz(d), beat * 0.9, "square", 0.04, out); }
+  note(t + 8 * beat, hz(7), beat * 2, "square", 0.05, out);
+}
+// a song from somewhere else: its own tuning (so many equal steps to the octave), its own beats to the bar, its own wave.
+// The scale is a handful of steps of that tuning; drums group the bar in twos and threes; bass on each group, a lead on top.
+function song(s, out, bar) {
+  const r = mul(s.seed), t0 = ac.currentTime + 0.1, beat = bar / s.meter, root = 110 * Math.pow(2, (s.seed % 12) / 12), scale = [0];
+  while (true) { const n = scale[scale.length - 1] + 1 + ((r() * Math.max(2, s.edo / 4)) | 0); if (n >= s.edo) break; scale.push(n); }
+  const hz = d => { const n = scale.length, o = Math.floor(d / n); return root * Math.pow(2, (scale[((d % n) + n) % n] + o * s.edo) / s.edo); };
+  const groups = []; for (let m = s.meter; m > 0;) { const g = m === 3 || m === 1 ? m : m === 4 ? 2 : r() < 0.5 ? 2 : 3; groups.push(Math.min(g, m)); m -= g; }
+  const prog = [0, 3, 4, 0, 5, 3, 1, 4].map(x => x % scale.length); let mel = scale.length + 2;
+  for (let b = 0; b < 13; b++) {
+    const tb = t0 + b * bar, ch = prog[b % prog.length]; let k = 0;
+    groups.forEach((g, gi) => { const tg = tb + k * beat; noiseHit(tg, 0.12, gi ? 900 : 120, gi ? 2 : 1, gi ? 0.25 : 0.6, out); note(tg, hz(ch) / 2, beat * g * 0.9, "triangle", 0.11, out); k += g; });
+    for (let i = 0; i < s.meter; i++) noiseHit(tb + i * beat + beat / 2, 0.03, 7000, 1, 0.07, out);
+    if (b) for (let i = 0; i < s.meter; i++) { if (r() < 0.25) continue; mel += [-2, -1, -1, 1, 1, 2, 0][(r() * 7) | 0]; mel = Math.max(scale.length, Math.min(scale.length * 3, mel)); note(tb + i * beat, hz(mel), beat * (r() < 0.3 ? 1.8 : 0.85), s.wave, 0.035, out); }
+  }
+}
+function cueSound(text, B, ln) {
+  const out = fxBus(); if (!out || S.sound === "mute") return; const t = ac.currentTime + 0.05, id = (B && B.id) || "show";
+  if (ln && ln.song) { if (SUB.band) SUB.band.gain.setTargetAtTime(0, t, 0.1); SUB.band = ac.createGain(); SUB.band.connect(out); song(ln.song, SUB.band, SUB.bar / 1000); }
+  else if (ln && ln.hum) theme(ln.hum, t, out);
+  else if (/theme/.test(text)) theme(id, t, out);
+  else if (/jingle/.test(text)) { [784, 988, 1175, 1568].forEach((f, i) => note(t + i * 0.11, f, 0.35, "triangle", 0.1, out)); note(t + 0.5, 2093, 0.9, "sine", 0.08, out); }
+  else if (/sparks|flicker/.test(text)) { for (let i = 0; i < 26; i++) noiseHit(t + rnd() * 0.7, 0.015, 3000 + rnd() * 5000, 3, 0.3, out); }
+  else if (/static/.test(text)) noiseHit(t, 0.9, 3000, 0.5, 0.35, out);
+  else if (/hum/.test(text) && !/choir/.test(text)) { pad(t, 55, 2.6, 0.18, out); pad(t, 82.6, 2.6, 0.1, out); pad(t, 110.7, 2.6, 0.05, out); }
+  else if (/choir/.test(text)) { for (const f of [262, 330, 392, 523]) pad(t, f, 2.4, 0.06, out); }
+  else if (/beeps/.test(text)) { for (let i = 0; i < 9; i++) note(t + rnd() * 0.9, 600 + ((rnd() * 8) | 0) * 110, 0.12, "square", 0.04, out); }
+  else if (/gasps/.test(text)) { for (let i = 0; i < 40; i++) noiseHit(t + rnd() * 0.25, 0.35, 700 + rnd() * 700, 2, 0.12, out); }
+  else if (/floats/.test(text)) glide(t, 220, 880, 1.6, "sine", 0.1, out);
+  else if (/backwards/.test(text)) { for (let i = 0; i < 6; i++) noiseHit(t + i * 0.25, 0.02, 2500 - i * 200, 6, 0.4, out); }
+  else if (/applause/.test(text)) { for (let i = 0; i < 160; i++) noiseHit(t + rnd() * 1.8, 0.03 + rnd() * 0.03, 1500 + rnd() * 2500, 1.2, 0.18 * (1 - i / 220), out); }
   else if (/laugh/.test(text)) { for (let p = 0; p < 6; p++) for (let i = 0; i < 4; i++) noiseHit(t + p * 0.09 + i * 0.19 + rnd() * 0.04, 0.12, 600 + p * 140 + rnd() * 200, 4, 0.22, out); }
   else if (/bells/.test(text)) { for (let i = 0; i < 3; i++) note(t + i * 0.12, 1318 * Math.pow(2, i * 4 / 12), 1.2, "sine", 0.12, out); }
   else if (/buzzer/.test(text)) note(t, 110, 0.7, "sawtooth", 0.12, out);
@@ -450,88 +499,249 @@ function setSound(mode) {
 }
 
 // ================= the shows =================
-// Each channel carries a show of its own: a name, a format, a cast and a catchphrase, worked out from the channel itself,
-// so the same channel shows the same show to everyone, episode after episode. Episodes are written on the fly from the
-// format's formula (sitcom, anthology with a twist, game show, commercial, late news), filled from the show's bible and
-// what the channel is showing, and played as subtitles, read aloud if the sound is on Voice.
+// Each channel carries a show of its own, worked out from the channel itself, so the same channel shows the same show to
+// everyone. Shows are played as subtitles, read aloud if the sound is on Voice; game shows, sport and the last part of a
+// mystery stop for your answer, and your score is kept on the tape.
 const mul = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const strHash = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+// ----- the shows are simulations. Each channel invents a world (a setting, a rule the world runs on, an object
+// everyone is after) and a cast of three: robots, aliens or humans, each with a nature, a goal, maybe a secret, and
+// feelings about the others. Every episode is run, not written: who is in the room, how they feel, how tense things
+// are and the world's rule decide what happens next, and it all carries over. The channels know about each other: the
+// news reads what happened on the other shows, sermons preach from it, game shows quiz you on it.
 const W_ = {
-  first: ["Marjorie", "Dale", "Vern", "Lorna", "Hank", "Bev", "Otis", "Mavis", "Clyde", "Dot", "Earl", "Pearl", "Walt", "June", "Gus", "Irma", "Roy", "Fay", "Lyle", "Opal", "Chet", "Nell", "Rudy", "Wanda"],
-  last: ["Pemberton", "Krupke", "Halloway", "Moonbeam", "Fitch", "Delacroix", "Vance", "Puddle", "Orbison", "Tidwell", "Zanzibar", "Featherstone"],
-  role: ["a retired astronaut", "a nervous dentist", "a robot butler with opinions", "a lighthouse keeper on Neptune", "a door-to-door encyclopedia salesman", "a substitute teacher from the future", "a grandmother who runs a pirate radio station", "a talking refrigerator", "a weather forecaster who is always right", "a mail carrier for the outer planets", "a magician who forgot the last trick", "a dog who reads the evening paper", "a bowling champion of three galaxies", "the night clerk at a motel for comets"],
-  premise: ["just inherited a motel at the edge of the galaxy", "can't stop winning raffles", "shares a duplex with their own clone", "has been elected mayor by mistake", "opened a diner on a moving train", "found a door in the basement that wasn't there yesterday", "promised to fix the town clock by Sunday", "is the only one who remembers last Tuesday", "keeps receiving letters addressed to next year", "bought the last television set on the moon"],
-  place: ["Elm Street", "Cosmo Heights", "the 5:15 to Neptune", "a laundromat on Saturn's third ring", "Unit 4B", "the bowling alley", "Grandma's attic", "the Rocket Burger drive-in", "a town that is always Thursday", "the studio audience"],
-  prop: ["a casserole", "a coupon", "the spare key", "a brand-new television set", "a parrot named Duke", "the promotion", "a jello mould", "a mail-order rocket", "a lucky bowling pin", "a box of unlabelled tapes", "the good china", "a time-share brochure"],
-  adj: ["perfectly normal", "absolutely fine", "under control", "a surprise", "completely legal", "the old one", "for a friend"],
-  show1: ["Life with", "Leave It to", "Meet the", "Here Come the", "Father Knows", "The Adventures of", "My Neighbour", "Just Call Me", "The Amazing", "All About"],
-  show2: ["Tomorrow's Neighbours", "Station Seven", "Out There", "The Long Commute", "Grandma's Satellite", "Unit Four-B", "Rocket Burger", "Thursday Forever", "The Other Side of the Dial", "Static & Sons"],
-  twist: ["the town had been inside the television all along", "every guest was the same person, one day apart", "the letters were in their own handwriting", "the motel was the only thing still on the map", "the audience had been watching them for years", "the clock had never been broken; it was counting down", "they were the rerun"],
-  product: ["Moonbrite", "Krinkle Flakes", "Static-B-Gone", "Orbit Cola", "Neverwrinkle", "Rocket Mop", "Dream-O-Vision"],
-  problem: ["dull, lifeless static", "rings around your orbit", "the Monday blues on Tuesday", "socks that vanish into other dimensions", "neighbours from next year"],
-  feature: ["twice the sparkle", "new improved gravity", "real artificial flavour", "a free decoder ring", "fewer side effects than last year"],
-  news: ["a cloud has been elected to the school board", "the moon is closed for repairs until further notice", "local man finds a door that wasn't there yesterday", "every clock in town agreed on the time for the first time in history", "a parade of televisions marched down Elm Street", "scientists confirm that Thursday will continue"],
-  laugh: ["[laughter]", "[applause]", "[studio laughs]", "[audience gasps]"],
+  first: ["Marjorie", "Dale", "Vern", "Lorna", "Hank", "Bev", "Otis", "Mavis", "Clyde", "Dot", "Earl", "Pearl", "Walt", "June", "Gus", "Irma"],
+  robot: ["Unit 7", "KR-4", "Bolt", "Mr Gearhart", "ELIZA-9", "Toaster", "DX-12", "Servo", "Chrome", "Ratchet", "Ohm", "Vacuubot", "Sprocket", "Model T-1000000"],
+  alien: ["Zib", "Quorra", "Mlem", "Throx", "Vexa", "Glub", "Orrin", "Sss", "Plarg", "Yuu", "Kelvox", "Nim", "Bleep-Bloop", "Xandra"],
+  traits: ["curious", "paranoid", "vain", "loyal", "scheming", "gentle", "literal", "dramatic"],
+  settings: [
+    ["a laundromat orbiting a dying star", "the Laundromat", ["the spin cycle", "the change machine", "the airlock"]],
+    ["the last diner at the edge of the universe", "the Last Diner", ["the counter", "the kitchen", "the parking orbit"]],
+    ["a robot retirement home on the moon", "Moonview Rest Home", ["the oil lounge", "the garden of bolts", "the charging dormitory"]],
+    ["a spaceship whose captain is a houseplant", "the Good Ship Fern", ["the bridge", "the greenhouse", "the escape pod"]],
+    ["a suburb where every house is the same robot", "Robot Street", ["the front lawn", "the kitchen", "the garage"]],
+    ["an embassy for a planet nobody has discovered yet", "the Embassy", ["the waiting room", "the ambassador's office", "the gift shop"]],
+    ["a repair shop for broken time machines", "Time Repair", ["the workbench", "the waiting room", "last Tuesday"]],
+    ["a high school for alien exchange students", "Exchange High", ["the cafeteria", "the gym", "the principal's office"]],
+    ["a submarine full of clocks", "the Clock Sub", ["the engine room", "the periscope", "the clock room"]],
+    ["a motel for comets", "the Comet Motel", ["the front desk", "room 9", "the ice machine"]],
+    ["a car wash for flying saucers", "the Saucer Wash", ["the foam tunnel", "the vacuum bay", "the waiting lounge"]],
+    ["a lighthouse on an asteroid", "the Lighthouse", ["the lamp room", "the stairs", "the rocks"]],
+    ["a hospital for sad satellites", "Orbit General", ["the ward", "the operating room", "the vending machine"]],
+    ["a cruise ship sailing through a nebula", "the Nebula Queen", ["the buffet", "the pool deck", "the captain's table"]],
+    ["a post office that delivers to the past", "the Post Office", ["the counter", "the sorting room", "1953"]],
+    ["a talent agency for the ghosts of old computers", "the Agency", ["the lobby", "the audition room", "the recycling bin"]],
+  ],
+  rules: ["gravity reverses every Tuesday", "every lie makes the lights flicker", "nobody may say the word blue", "time runs backwards in the kitchen", "the sun only shows during commercials", "everyone swaps voices at midnight", "the walls can hear, and they gossip"],
+  artifacts: ["the Infinite Toaster", "a box that hums in C minor", "the last banana in the galaxy", "a remote control for the sun", "the Captain's memory chip", "a jar of tomorrow", "the golden wrench", "a map of somewhere that isn't there"],
+  goals: ["escape {place}", "be loved by {other}", "become human", "find out what {art} does", "take over {place}", "go home to the Ninth Moon", "win the talent show", "fix {art}"],
+  secrets: ["replaced the original {self} last spring", "broke {art}", "read everyone's mail", "came here as three smaller aliens in a coat", "was built yesterday", "left a twin on another channel", "wrote the rule"],
+  sports: ["Zero-G Croquet", "Competitive Napping", "Asteroid Curling", "Synchronised Malfunctioning", "Moon Polo", "Extreme Orbital Ironing", "Reverse Tennis", "Black Hole Bowling"],
+  balls: ["the croquet comet", "a sleeping bag", "the curling asteroid", "a spare motherboard", "the moon puck", "a scorching iron", "the anti-ball", "the event pin"],
+  mascots: ["Moths", "Toasters", "Comets", "Sprockets", "Elbows", "Jellies", "Vacuums", "Thursdays"],
+  faiths: ["the Church of the Infinite Toaster", "the Congregation of the Spin Cycle", "the Temple of Tuesday", "the Fellowship of the Ninth Moon", "the Order of the Golden Wrench"],
+  music: [["Gravity Polka", 7, 5, "square"], ["Nebula Doo-wop", 9, 6, "sine"], ["Krill-hop", 13, 7, "sawtooth"], ["Zero-G Gospel", 5, 9, "sine"], ["Toaster Funk", 17, 7, "square"], ["Comet Waltz", 9, 3, "triangle"]],
+  products: ["Moonbrite", "Krinkle Flakes", "Static-B-Gone", "Orbit Cola", "Neverwrinkle", "Rocket Mop", "Dream-O-Vision", "Canned Tuesday"],
+  problems: ["dull, lifeless static", "rings around your orbit", "socks that vanish into other dimensions", "neighbours from next year", "a robot who won't stop singing"],
+  features: ["twice the sparkle", "new improved gravity", "real artificial flavour", "a free decoder ring", "fewer side effects than last year"],
+  weather: ["meteor showers with a chance of jelly", "a warm front of forgotten birthdays", "heavy gravity until noon", "clear skies, but the sky is plaid", "scattered Thursdays"],
+  genres: ["gameshow", "gameshow", "gameshow", "sports", "sports", "music", "music", "sitcom", "sitcom", "drama", "anthology", "news", "investigation", "sermon"],
 };
-const FORMATS = ["sitcom", "sitcom", "anthology", "anthology", "gameshow", "commercial", "news"];
-function bible(ch) {
-  const r = mul(strHash(ch.id)), pick = a => a[(r() * a.length) | 0];
-  const fmt = pick(FORMATS), cast = [0, 1, 2].map(() => ({ name: `${pick(W_.first)} ${pick(W_.last)}`, role: pick(W_.role), pitch: 0.75 + r() * 0.6, rate: 0.9 + r() * 0.2, voice: (r() * 64) | 0 }));
-  const lead = cast[0].name.split(" ");
-  const name = fmt === "sitcom" ? (r() < 0.5 ? `${pick(W_.show1)} ${lead[1]}s` : `${pick(W_.show1)} ${lead[0]}`) : fmt === "anthology" ? `Tales from ${pick(W_.show2)}` : fmt === "gameshow" ? `${pick(["Spin", "Guess", "Beat", "Name"])} That ${pick(["Planet", "Tune", "Clock", "Casserole"])}!` : fmt === "news" ? `Channel ${2 + ((r() * 11) | 0)} Late News` : `${pick(W_.product)} Presents`;
-  return { id: ch.id, fmt, name, cast, catch: pick(["Well, I'll be a monkey's moon!", "Not on my watch!", "Holy casserole!", "That's showbiz, baby!", "Stay tuned!", "Oh, for crying out loud!"]), premise: pick(W_.premise), place: pick(W_.place), ep: 0 };
+const TALK = {
+  robot: { yes: ["AFFIRMATIVE.", "Yes. Beep.", "CONFIRMED."], no: ["NEGATIVE.", "Error: no.", "That does not compute."], feel: ["I am running an unfamiliar subroutine.", "My fan is spinning faster. Is this joy?", "I have logged a feeling. Filing it."], hi: ["GREETINGS, {o}.", "Hello, {o}. Scanning complete."] },
+  alien: { yes: ["Yes yes, with all the mouths!", "It is so, by the Ninth Moon."], no: ["This is a no, Earth-style.", "Glorp. Never."], feel: ["My third heart is confused.", "I feel it in all my elbows.", "This is the feeling you call Wednesday."], hi: ["Greetings, {o}, small and squishy.", "{o}! I have brought you a gift. It is a rock."] },
+  human: { yes: ["Sure thing.", "You bet."], no: ["No way.", "Absolutely not."], feel: ["I don't know how I feel about this.", "Is it hot in here, or is it the star?"], hi: ["Morning, {o}.", "Oh. It's you, {o}."] },
+};
+const cap1 = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+function invent(ch, salt = 0) {
+  const r = mul(strHash("world:" + ch.id + (salt ? ":" + salt : ""))), pick = a => a[(r() * a.length) | 0];
+  const [place, short, rooms] = pick(W_.settings), rule = pick(W_.rules), art = pick(W_.artifacts), genre = pick(W_.genres), used = new Set();
+  const cast = [0, 1, 2].map(() => {
+    const kind = pick(["robot", "robot", "alien", "alien", "human"]); let name; do name = kind === "human" ? pick(W_.first) : pick(W_[kind]); while (used.has(name)); used.add(name);
+    const voice = kind === "robot" ? { pitch: r() < 0.5 ? 0.15 + r() * 0.3 : 1.6 + r() * 0.4, rate: 0.82 + r() * 0.08 } : kind === "alien" ? { pitch: r() < 0.5 ? 1.35 + r() * 0.5 : 0.35 + r() * 0.3, rate: 1.08 + r() * 0.15 } : { pitch: 0.9 + r() * 0.25, rate: 0.95 + r() * 0.1 };
+    return { name, kind, trait: pick(W_.traits), goal: "", progress: 0, secret: r() < 0.6 ? pick(W_.secrets) : "", known: false, voice: { ...voice, idx: (r() * 64) | 0 }, score: 0 };
+  });
+  const fill = (t, c) => t.replace("{place}", place).replace("{art}", art).replace("{self}", c.name).replace("{other}", cast[(cast.indexOf(c) + 1) % 3].name);
+  cast.forEach(c => { c.goal = fill(pick(W_.goals), c); c.secret = c.secret ? fill(c.secret, c) : ""; });
+  const W = { id: ch.id, genre, place, rooms, rule, art, holder: -1, cast, rel: cast.map(() => cast.map(() => (r() - 0.5) * 0.6)), tension: 0.2, ep: 0, season: 1, log: [] };
+  if (genre === "gameshow") W.name = pick(["Guess Which Toaster Is Lying", "Memory Melt", "Who Did It on Channel 9?", "Name That Hum", "Spin That Planet!", "The Price Is Light-Years"]);
+  else if (genre === "sports") { W.sport = pick(W_.sports); W.ball = W_.balls[W_.sports.indexOf(W.sport)]; W.teams = [`${short.replace(/^the /, "").split(" ").slice(-1)[0]} ${pick(W_.mascots)}`, `Ninth Moon ${pick(W_.mascots)}`]; if (W.teams[0].split(" ")[1] === W.teams[1].split(" ")[2]) W.teams[1] = "Ninth Moon Elbows"; W.table = [0, 0]; W.name = `${W.sport} Tonight`; }
+  else if (genre === "music") { const m = pick(W_.music); W.music = { genre: m[0], edo: m[1], meter: m[2], wave: m[3] }; W.band = `${cast[0].name} and the ${pick(W_.mascots)}`; W.name = `Live from ${short}`; }
+  else if (genre === "news") W.name = `Channel ${2 + ((r() * 11) | 0)} Galactic News`;
+  else if (genre === "investigation") { W.name = `The ${short.replace(/^the /, "")} Files`; W.case = null; }
+  else if (genre === "sermon") { W.faith = pick(W_.faiths); W.name = `Sermons from ${W.faith}`; }
+  else if (genre === "anthology") W.name = `Tales from ${short}`;
+  else W.name = `${pick(["Life on", "Welcome to", "Meanwhile, on", "Somewhere Near", "Return to"])} ${short}`;
+  return W;
 }
-// the colour the channel is showing right now, as a word, so an episode leans on what's on screen
-function screenWord() {
-  let r = 0, g = 0, b = 0; for (let i = 0; i < N; i += 7) { const c = S.g[i]; r += PAL[c * 3]; g += PAL[c * 3 + 1]; b += PAL[c * 3 + 2]; }
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx - mn < mx * 0.12) return mx / (N / 7) > 140 ? "silver" : "grey";
-  return mx === r ? (g > b ? "golden" : "red") : mx === g ? (b > r ? "teal" : "green") : (r > g ? "violet" : "blue");
-}
-function episode(B, n) {
-  const r = mul(strHash(B.id + ":" + n)), pick = a => a[(r() * a.length) | 0], [A, Bc, C] = B.cast, fn = c => c.name.split(" ")[0];
-  const prop = pick(W_.prop), place = pick(W_.place), col = screenWord(), L = [];
-  const say = (who, text) => L.push({ who, text }), cue = t => L.push({ who: "", text: t, cue: true });
-  let title;
-  if (B.fmt === "sitcom") {
-    title = `"The ${col[0].toUpperCase() + col.slice(1)} ${pick(["Casserole", "Coupon", "Key", "Parrot", "Promotion", "Rocket"])}"`;
-    say("Narrator", `Meet ${A.name}, ${A.role}. Meet ${Bc.name}, ${Bc.role}.`);
-    say("Narrator", `One of them ${B.premise}, and the other one has to live with it. It's ${B.name}!`); cue("[theme music]");
-    say(fn(A), `Who left ${prop} in ${place}?`); say(fn(Bc), `Don't look at me. I was at ${pick(W_.place)} all afternoon.`);
-    say(fn(C), `It's ${pick(W_.adj)}, I swear.`); cue(pick(W_.laugh));
-    say(fn(A), B.catch); cue(pick(W_.laugh));
-    say(fn(Bc), `Next time, we tell ${fn(C)} everything.`); say(fn(C), `You say that every week.`); cue("[applause]");
-  } else if (B.fmt === "anthology") {
-    title = `"${pick(["The Door on", "Letters from", "The Last Night at", "Nobody Lives at", "Return to"])} ${place}"`;
-    say("Narrator", `Picture ${A.name}, ${A.role}, who ${pick(W_.premise)}.`);
-    say("Narrator", `A ${col} evening, an ordinary street, and ${prop} that should not be there.`);
-    say(fn(A), `${fn(Bc)}, did you move ${prop}?`); say(fn(Bc), `I've never seen it before in my life.`);
-    say(fn(A), `Then why does it have my name on it?`); cue("[a long silence]");
-    say("Narrator", `What ${fn(A)} doesn't know is that ${pick(W_.twist)}.`);
-    say("Narrator", `Goodnight, from ${B.name}.`);
-  } else if (B.fmt === "gameshow") {
-    title = `Round ${n + 1}`;
-    say("Host", `It's time for ${B.name}! Our contestant tonight: ${A.name}, ${A.role}!`); cue("[applause]");
-    say("Host", `For ${prop}: what colour is the sky on ${place}?`); say(fn(A), `Is it… ${col}?`);
-    if (r() < 0.6) { say("Host", `That's correct!`); cue("[bells]"); } else { cue("[buzzer]"); say("Host", `Oh, so close! It was always ${pick(["plaid", "Thursday", "a secret"])}.`); }
-    say("Host", `${B.catch} We'll be right back.`);
-  } else if (B.fmt === "commercial") {
-    const pr = pick(W_.product); title = `${pr}`;
-    say("Announcer", `Are you tired of ${pick(W_.problem)}?`); say(fn(A), `I sure am!`);
-    say("Announcer", `Try new ${pr}, now with ${pick(W_.feature)}!`); say(fn(Bc), `It's ${col}, and it's ${pick(W_.adj)}!`);
-    say("Announcer", `${pr}. Ask for it by name, wherever ${place} is sold.`);
-  } else {
-    title = `${new Date().toLocaleDateString(undefined, { weekday: "long" })} night`;
-    say("Anchor", `Good evening. I'm ${A.name}. Tonight: ${pick(W_.news)}.`);
-    say("Anchor", `In other news, ${pick(W_.news)}.`); say(fn(Bc), `Back to you, ${fn(A)}.`);
-    say("Anchor", `And the forecast: ${col} skies over ${place}. ${B.catch}`);
+const TV = { worlds: new Map() };
+function world(ch) {
+  if (!TV.worlds.has(ch.id)) {
+    const all = [...TV.worlds.values()], taken = new Set(all.map(o => o.name)), places = new Set(all.map(o => o.place));
+    // each channel its own world where it can: a different setting and a different name from the shows already on
+    let W = TAPE.shows[ch.id]; if (!W) { for (let k = 0; k < 12; k++) { W = invent(ch, k); if (!taken.has(W.name) && !places.has(W.place)) break; } }
+    if (taken.has(W.name)) { const base = W.name; for (const x of ["Returns", "Jr.", "Deluxe", "After Dark", "Extra", "Again", "Plus", "Gold"]) { W.name = `${base} ${x}`; if (!taken.has(W.name)) break; } }
+    TV.worlds.set(ch.id, W);
   }
-  return { show: B.name, fmt: B.fmt, ep: n + 1, title, lines: L };
+  return TV.worlds.get(ch.id);
+}
+// the other channels: what just happened on them, as stories with a who
+function storiesFrom(others) { return others.filter(o => o.log && o.log.length).map(o => ({ show: o.name, text: o.log[o.log.length - 1], cast: o.cast.map(c => c.name), who: (o.cast.find(c => o.log[o.log.length - 1].startsWith(c.name)) || {}).name })); }
+function runEpisode(W, others) {
+  const n = W.ep, r = mul(strHash(W.id + ":" + n + ":" + W.season)), pick = a => a[(r() * a.length) | 0], L = [], C = W.cast;
+  const say = (c, text) => L.push({ who: c.name || c, text }), nar = text => L.push({ who: "Narrator", text }), cue = t => L.push({ who: "", text: t, cue: true });
+  const t = (c, k, o) => pick(TALK[c.kind][k]).replace("{o}", o ? o.name : "friend");
+  const feel = (a, b, d) => { const i = C.indexOf(a), j = C.indexOf(b); W.rel[i][j] = Math.max(-1, Math.min(1, W.rel[i][j] + d)); W.rel[j][i] = Math.max(-1, Math.min(1, W.rel[j][i] + d * 0.6)); };
+  const rel = (a, b) => W.rel[C.indexOf(a)][C.indexOf(b)];
+  const quiz = (q, right, wrong, pts, who = "Host") => { const opts = [right, ...[...new Set(wrong)].filter(w => w !== right).slice(0, 2)].sort(() => r() - 0.5); L.push({ who, text: q, quiz: { opts, a: right, pts } }); };
+  const stories = storiesFrom(others);
+  const end = (title, log) => { if (log) { W.log.push(log); if (W.log.length > 12) W.log.shift(); } W.ep++; return { title, lines: L }; };
+  // ----- game shows: a game you play along with. The answers are true: about this world, about what the host just
+  // told you, or about what happened on the other channels
+  if (W.genre === "gameshow") {
+    L.push({ who: "Host", text: `Live from ${W.place}, it's ${W.name}! I'm your host, and these are tonight's contestants: ${C.map(c => c.name).join(", ")}!` }); cue("[theme music]"); cue("[applause]");
+    const fact = (q, opts) => { const a = pick(opts); return [q, a, opts.filter(x => x !== a).sort(() => r() - 0.5)]; };
+    const facts = [fact(`a ${pick(W_.alien)} has`, ["3 elbows", "5 elbows", "8 elbows", "11 elbows", "no elbows"]), fact("the sky on the Ninth Moon is", ["plaid", "lukewarm", "mostly Tuesday", "on fire, politely"]), fact(`the national food of ${W.place} is`, ["canned Tuesday", "toast", "a single grape", "moon gravy"])].sort(() => r() - 0.5);
+    L.push({ who: "Host", text: `First, three facts. Remember them. ${facts.map(f => `${cap1(f[0])} ${f[1]}.`).join(" ")}` });
+    const rounds = [];
+    const f = pick(facts); rounds.push(() => quiz(`Memory Melt! ${cap1(f[0])}…?`, f[1], f[2], 100));
+    const told = stories.filter(st => st.who); if (told.length) { const st = pick(told), rest = st.text.slice(st.who.length).trim(); rounds.push(() => quiz(`Who did it on another channel? On ${st.show}, who ${rest}?`, st.who, st.cast.filter(x => x !== st.who).concat(C.map(c => c.name)), 200)); }
+    rounds.push(() => quiz(`Which rule holds on ${W.place}?`, cap1(W.rule), W_.rules.filter(x => x !== W.rule).map(cap1).sort(() => r() - 0.5), 100));
+    const seen = new Set([W.name]), others2 = others.filter(o => o.name && !seen.has(o.name) && seen.add(o.name)); if (others2.length) { const o = pick(others2); rounds.push(() => { L.push({ who: "", text: "[a familiar hum]", cue: true, hum: o.id }); quiz(`Name That Hum! Which show's theme was that?`, o.name, others2.filter(x => x !== o).map(x => x.name).concat(["The Weather on Mars", "Toaster Funk Hour"]), 150); }); }
+    rounds.sort(() => r() - 0.5).slice(0, 3).forEach((go, k) => {
+      go(); const q = L[L.length - 1].quiz;
+      // the contestants answer after you
+      C.forEach(c => { const right = r() < 0.35 + 0.25 * (c.trait === "curious") - 0.15 * (c.kind === "robot" && c.trait === "literal"); const ans = right ? q.a : pick(q.opts.filter(x => x !== q.a)); say(c, c.kind === "robot" ? `ANSWER: ${String(ans).toUpperCase()}.` : `${pick(["Is it", "I'll say", "Definitely"])} ${ans}${c.kind === "alien" ? ", with the mouths" : ""}?`); if (right) c.score += q.pts; });
+      L.push({ who: "Host", text: `The answer is… ${q.a}!` }); cue(k % 2 ? "[applause]" : "[bells]");
+    });
+    const lead = C.slice().sort((a, b) => b.score - a.score)[0];
+    L.push({ who: "Host", text: `${lead.name} leads the season with ${lead.score} points. And at home, you have the score in the corner. We'll be right back!` });
+    return end(`Round ${n + 1}`, `${lead.name} leads the season on ${W.name}`);
+  }
+  // ----- sport: two commentators call a simulated match; the table carries over, and you pick the winner at kickoff
+  if (W.genre === "sports") {
+    const [A, B] = W.teams, P = ["Play-by-play", "Colour"], pl = [C[0], C[1], C[2]], score = [0, 0], plays = [];
+    for (let k = 0; k < 7; k++) {
+      const side = r() < 0.5 ? 0 : 1, star = pick(pl), ev = r();
+      if (ev < 0.4) { score[side] += 1 + ((r() * 3) | 0); plays.push([P[0], `${star.name} takes ${W.ball} the length of the field… and ${W.teams[side]} score${pick(["!", " with a backwards lunge!", " from orbit!"])}`, "[applause]"]); }
+      else if (ev < 0.55) plays.push([P[0], `Play is halted: ${W.rule}.`, "[the crowd gasps]"]);
+      else if (ev < 0.7 && star.kind === "robot") plays.push([P[1], `Oh no, ${star.name} has malfunctioned on the field. They're ${pick(["doing the waltz", "reciting tax law", "asleep"])}.`, "[sparks]"]);
+      else if (ev < 0.85) plays.push([P[1], `A beautiful ${pick(["triple elbow", "reverse nap", "quantum dribble", "polite tackle"])} by ${star.name} there.`, null]);
+      else plays.push([P[0], `${pick(["Penalty", "Foul", "Replay review"])}: ${star.name} ${pick(["touched the moon", "said the word blue", "slept in the wrong direction"])}.`, "[buzzer]"]);
+    }
+    const win = score[0] === score[1] ? "A draw" : W.teams[score[0] > score[1] ? 0 : 1];
+    L.push({ who: P[0], text: `Welcome to ${W.name}! It's the ${A} against the ${B}, live from ${W.place}.` }); cue("[theme music]");
+    quiz(`Kickoff! Who wins tonight: the ${A}, the ${B}, or a draw?`, win, [A, B, "A draw"], 150, P[0]);
+    for (const [who, text, c] of plays) { L.push({ who, text }); if (c) cue(c); }
+    L.push({ who: P[0], text: `Final score: ${A} ${score[0]}, ${B} ${score[1]}. ${win === "A draw" ? "A draw!" : `The ${win} win it!`}` });
+    if (win !== "A draw") W.table[win === A ? 0 : 1]++;
+    L.push({ who: P[1], text: `That puts the season at ${A} ${W.table[0]}, ${B} ${W.table[1]}.` });
+    return end(`Match ${n + 1}`, win === "A draw" ? `${A} and ${B} drew in ${W.sport}` : `the ${win} won at ${W.sport}`);
+  }
+  // ----- music: a band from somewhere else plays a song in its own tuning and time, lyrics as subtitles
+  if (W.genre === "music") {
+    const M = W.music, theme = pick(stories.length ? stories.map(s => s.text) : [W.rule, `the day ${W.art} went missing`]);
+    L.push({ who: "Host", text: `Live from ${W.place}: ${W.band}! Tonight they play ${M.genre}, in ${M.edo} notes to the octave and ${M.meter} beats to the bar.` }); cue("[applause]");
+    L.push({ who: "", text: `[♪ ${M.genre} ♪]`, cue: true, song: { seed: strHash(W.id + n), edo: M.edo, meter: M.meter, wave: M.wave } });
+    const words = theme.split(" "), bits = []; for (let k = 0; k < words.length; k += 3) bits.push(words.slice(k, k + 4).join(" "));
+    for (let k = 0; k < 6; k++) L.push({ who: C[0].name, text: `♪ ${pick(["Oh", "Ooh", "Beep", "Glorp", "Hey"])}, ${k === 4 ? `${M.genre.toLowerCase()} all night` : bits[k % bits.length]}${pick([", baby", ", tonight", " in the dark", ", my elbow", ""])} ♪`, lyric: true });
+    cue("[applause]"); L.push({ who: "Host", text: `${W.band}, everybody!` });
+    return end(`"${cap1(words.slice(0, 3).join(" "))}"`, `${W.band} played ${M.genre} live`);
+  }
+  // ----- the news: real events from the other channels, sport results, a field report, the weather
+  if (W.genre === "news") {
+    L.push({ who: "Anchor", text: `Good evening. This is ${W.name}.` }); cue("[theme music]");
+    (stories.length ? stories.slice(0, 3) : [{ show: W.name, text: `${W.rule} again on ${W.place}` }]).forEach((st, i) => L.push({ who: i % 2 ? "Co-anchor" : "Anchor", text: `${i ? "In other news" : "Tonight"}: ${st.text}${st.text.includes(st.show) ? "" : `, on ${st.show}`}.` }));
+    const rep = pick(C); L.push({ who: "Anchor", text: `We go live to ${rep.name} at ${W.place}.` }); say(rep, `Thanks. Behind me you can see ${W.art}. Officials say ${pick(["it is fine", "it is not fine", "it has asked for a lawyer"])}.`);
+    const sports = others.filter(o => o.genre === "sports" && o.table); if (sports.length) { const s = pick(sports); L.push({ who: "Co-anchor", text: `Sport: in ${s.sport}, it's ${s.teams[0]} ${s.table[0]}, ${s.teams[1]} ${s.table[1]} for the season.` }); }
+    L.push({ who: "Co-anchor", text: `And the weather: ${pick(W_.weather)}. Back to you.` });
+    return end(`the ${["Six", "Eight", "Ten", "Midnight"][n % 4]} O'Clock News`, `${rep.name} reported live from ${W.place} for ${W.name}`);
+  }
+  // ----- investigation: one case across episodes; clues build up, and the finale asks you who did it before the reveal
+  if (W.genre === "investigation") {
+    if (!W.case) { const culprit = (r() * 3) | 0; W.case = { q: pick([`who took ${W.art}`, `what is humming in the walls`, `who wrote the rule that ${W.rule}`]), culprit, clues: 0, n: 1 }; }
+    const K = W.case, det = C[(K.culprit + 1) % 3], cul = C[K.culprit];
+    nar(`${W.place}. ${pick(["Night.", "Rain, or something like it.", "The ice machine was the only witness."])} ${det.name} still wanted to know ${K.q}.`); cue("[ominous hum]");
+    for (const wit of C.filter(c => c !== det)) {
+      say(det, `Where were you on the night of the incident, ${wit.name}?`);
+      const truth = wit === cul ? pick([`I was in ${pick(W.rooms)}. Alone. Why?`, "I don't remember. My memory chip was out for cleaning."]) : pick([`I saw ${cul.name} near ${pick(W.rooms)}.`, `${cul.name} has been acting strange. Stranger than usual.`, `Ask ${cul.name} about the noise.`]);
+      say(wit, truth); if (wit !== cul) K.clues++;
+    }
+    if (K.clues >= 4) {
+      quiz(`The case is closed tonight. Before the reveal: who do you think it was?`, cul.name, C.filter(c => c !== cul).map(c => c.name), 300, "Narrator");
+      say(det, `It was you, ${cul.name}. It was always you.`); say(cul, cul.secret ? `Fine. And while we're here: I ${cul.secret}.` : t(cul, "no")); cue("[a long silence]");
+      nar(`Case ${K.n} closed.`); const done = K.n; W.case = { q: pick([`who took ${W.art}`, `what is humming in the walls`, `who left the airlock open`]), culprit: (K.culprit + 1 + ((r() * 2) | 0)) % 3, clues: 0, n: done + 1 };
+      return end(`"Case ${done}: Closed"`, `${cul.name} was unmasked`);
+    }
+    nar(`${K.clues} clues so far. The case remains open.`);
+    return end(`"Case ${K.n}, Part ${n + 1}"`, `${det.name} questioned everyone again`);
+  }
+  // ----- a sermon from an invented faith: a reading of the world's rule, a parable from another channel, a blessing
+  if (W.genre === "sermon") {
+    const rev = C[0], st = stories.length ? pick(stories) : null;
+    say(rev, `Welcome, friends, to ${W.name}.`); cue("[the choir hums]");
+    say(rev, `A reading. And lo, ${W.rule}. And it was good, mostly.`);
+    if (st) say(rev, `As it came to pass on ${st.show}: ${st.text}. And what does this teach us?`); else say(rev, `As it came to pass with ${W.art}. And what does this teach us?`);
+    say(rev, `It teaches us that ${pick(["every toaster deserves a second slice", "the spin cycle always comes back around", "Tuesday is a state of mind", "even a golden wrench must one day loosen"])}.`);
+    L.push({ who: "Congregation", text: pick(["Beep.", "So it spins.", "Toast be with you."]) }); cue("[the congregation beeps]");
+    say(rev, `Go in peace, and ${pick(["may your orbit be gentle", "may your batteries never leak", "may your Thursdays be plural"])}.`);
+    return end(`"On ${cap1(pick(["Toast", "Tuesdays", "Orbits", "Wrenches"]))}"`, `${rev.name} preached on ${W.faith.replace(/^the /, "")}`);
+  }
+  // ----- stories (sitcom, drama, anthology): run scene by scene
+  if (W.log.length) nar(`Previously on ${W.name}: ${W.log.slice(-2).join(". ")}.`);
+  else nar(`On ${W.place}, where ${W.rule}, ${C.map(c => `${c.name} the ${c.kind}`).join(", ")} want different things.`);
+  cue("[title card]"); cue("[theme music]");
+  let headline = ""; const done = {};
+  const scenes = 5 + ((r() * 3) | 0);
+  for (let k = 0; k < scenes; k++) {
+    const room = pick(W.rooms), here = C.slice().sort(() => r() - 0.5).slice(0, 2 + (r() < 0.4 ? 1 : 0)), [a, b] = here;
+    cue(`[${room}]`);
+    const w = {
+      banter: 1.2, scheme: here.some(c => c.trait === "scheming" || /take over|escape/.test(c.goal)) ? 1.4 + W.tension : 0.3,
+      malfunction: here.some(c => c.kind === "robot") ? 0.9 : 0, accuse: rel(a, b) < -0.1 || a.trait === "paranoid" ? 1.2 + W.tension : 0.3,
+      confess: a.secret && !a.known && rel(a, b) > 0.15 ? 1.5 : 0, rule: 0.6, artifact: 0.8, help: a.trait === "loyal" || a.trait === "gentle" ? 1 : 0.4, watched: 0.15,
+    };
+    for (const kk in done) w[kk] *= Math.pow(0.35, done[kk]);
+    let x = r() * Object.values(w).reduce((p, q) => p + q, 0), ev = "banter"; for (const [kk, v] of Object.entries(w)) { x -= v; if (x <= 0) { ev = kk; break; } } done[ev] = (done[ev] || 0) + 1;
+    if (ev === "banter") { say(a, t(a, "hi", b)); say(b, pick([`Did you know ${W.rule}?`, `Have you seen ${W.art}?`, `I'm thinking about how to ${b.goal}.`])); say(a, t(a, "yes")); feel(a, b, 0.06); W.tension = Math.max(0, W.tension - 0.04); if (W.genre === "sitcom") cue("[laughter]"); }
+    else if (ev === "scheme") { const s2 = here.find(c => c.trait === "scheming" || /take over|escape/.test(c.goal)) || a; s2.progress += 1; say(s2, pick([`Phase ${s2.progress} of my plan is complete.`, `Soon I will ${s2.goal}. Nobody suspects a thing.`, `Step ${s2.progress}: ${pick(["borrow", "reprogram", "befriend", "hide"])} ${pick([W.art, "the others", "the ice machine"])}.`])); const o = here.find(c => c !== s2); if (o) say(o, o.trait === "paranoid" ? "I heard that." : "Did you say something?"); W.tension += 0.12; headline = headline || `${s2.name} moved closer to their plan to ${s2.goal}`; }
+    else if (ev === "malfunction") { const bot = here.find(c => c.kind === "robot"); const o = here.find(c => c !== bot) || b; cue("[sparks]"); say(bot, pick([`ERROR. ERROR. I LOVE YOU, ${o.name.toUpperCase()}.`, `REBOOTING. Hello. Who am I. Who are you.`, `MY ${pick(["TOASTER", "EMOTION", "TUESDAY"])} DRIVER HAS CRASHED.`])); say(o, t(o, "feel")); feel(bot, o, r() < 0.5 ? 0.15 : -0.1); headline = headline || `${bot.name} malfunctioned in front of ${o.name}`; if (W.genre === "sitcom") cue("[laughter]"); }
+    else if (ev === "accuse") { say(a, `Someone ${W.holder >= 0 ? "has" : "took"} ${W.art}. It was you, ${b.name}.`); const guilty = W.holder === C.indexOf(b) || /broke/.test(b.secret); say(b, guilty ? pick(["...How did you know?", "Fine. FINE. It was me."]) : t(b, "no")); feel(a, b, guilty ? -0.1 : -0.25); W.tension += 0.1; if (W.genre === "drama") cue("[ominous hum]"); headline = headline || `${a.name} accused ${b.name}`; }
+    else if (ev === "confess") { say(a, `${b.name}, I have to tell you something. I ${a.secret}.`); a.known = true; const ok = rel(b, a) > 0 || b.trait === "gentle"; say(b, ok ? t(b, "feel") : pick(["I can never trust you again.", "I KNEW IT."])); feel(a, b, ok ? 0.2 : -0.3); W.tension += ok ? -0.1 : 0.15; cue(ok ? "[applause]" : "[a long silence]"); headline = headline || `${a.name} confessed that they ${a.secret}`; }
+    else if (ev === "rule") { nar(`Just then, ${W.rule}.`); cue(pick(["[everything floats]", "[the lights flicker]", "[a clock runs backwards]"])); say(a, t(a, "feel")); say(b, pick(["Not again.", "Hold on to something.", t(b, "no")])); W.tension += 0.05; }
+    else if (ev === "artifact") { const i = C.indexOf(pick(here)); if (W.holder === i) { say(C[i], `${cap1(W.art)} is... glowing.`); cue("[a low hum]"); C[i].progress += /find out|fix/.test(C[i].goal) ? 1 : 0; headline = headline || `${W.art} began to glow`; } else { const from = W.holder; W.holder = i; say(C[i], from >= 0 ? `I have ${W.art} now, ${C[from].name}.` : `Look what I found: ${W.art}!`); if (from >= 0) feel(C[from], C[i], -0.2); W.tension += 0.08; headline = headline || `${C[i].name} got hold of ${W.art}`; } }
+    else if (ev === "help") { say(a, `${b.name}, let me help you ${b.goal}.`); say(b, t(b, "feel")); b.progress += 1; feel(a, b, 0.2); W.tension = Math.max(0, W.tension - 0.06); }
+    else { say(a, "Does anyone else feel like we're being watched?"); say(b, `${t(b, "no")} ...Probably.`); cue("[static]"); headline = headline || `${a.name} felt watched`; }
+  }
+  let title;
+  if (W.tension > 0.85) {
+    const c = C.slice().sort((p, q) => q.progress - p.progress)[0], won = c.progress >= 2 && r() < 0.7;
+    nar(won ? `And so, at last, ${c.name} did ${c.goal}.` : `${c.name} tried to ${c.goal}, and failed, magnificently.`); cue("[theme music]");
+    c.goal = pick(W_.goals).replace("{place}", W.place).replace("{art}", W.art).replace("{other}", pick(C.filter(x => x !== c)).name); c.progress = 0;
+    W.tension = 0.25; W.season++; title = `"Season ${W.season - 1} Finale"`; headline = `${c.name} ${won ? "finally did it" : "failed"}, and the season ended`;
+  } else {
+    nar(W.tension > 0.6 ? pick([`Will ${C[0].name} find out? Find out next time.`, "To be continued."]) : `Next week, on ${W.name}.`);
+    title = `"${headline ? cap1(headline.split(" ").slice(0, 4).join(" ")) + "…" : "A Quiet Day"}"`;
+  }
+  return end(title, headline || `nothing much happened on ${W.place}`);
+}
+// the break: a commercial for something that doesn't exist
+function advert(seed) {
+  const r = mul(seed), pick = a => a[(r() * a.length) | 0], p = pick(W_.products), L = [];
+  L.push({ who: "Announcer", text: `Are you tired of ${pick(W_.problems)}?` });
+  L.push({ who: pick(W_.alien), text: pick(["I sure am!", "Every single Thursday!", "Glorp. Yes."]) });
+  L.push({ who: "Announcer", text: `Try new ${p}, now with ${pick(W_.features)}!` }); L.push({ who: "", text: "[jingle]", cue: true });
+  L.push({ who: "Announcer", text: `${p}. Ask for it by name. Side effects may include ${pick(["mild time travel", "feelings", "a second shadow", "becoming a toaster"])}.` });
+  return { title: p, lines: L, ad: true };
 }
 // ----- subtitles, and voices from the browser's own speech when the sound is on Voice
 const SUB = { ep: null, i: 0, next: 0, frames: [], playing: null };
 function voiceFor(B, who) {
   const vs = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)) : [];
-  const c = B && B.cast.find(x => x.name.split(" ")[0] === who), base = who === "Narrator" || who === "Announcer" ? { pitch: 0.8, rate: 0.92, voice: 1 } : who === "Host" || who === "Anchor" ? { pitch: 1.05, rate: 1.05, voice: 2 } : c || { pitch: 1, rate: 1, voice: 0 };
+  const c = B && B.cast && B.cast.find(x => x.name === who), h = strHash(who || "");
+  const base = c ? { pitch: c.voice.pitch, rate: c.voice.rate, voice: c.voice.idx }
+    : /Narrator|Announcer/.test(who) ? { pitch: 0.75, rate: 0.92, voice: 1 } : /Host|Anchor|Play-by-play/.test(who) ? { pitch: 1.1, rate: 1.08, voice: 2 }
+    : W_.robot.includes(who) ? { pitch: 0.2, rate: 0.85, voice: h } : W_.alien.includes(who) ? { pitch: 1.7, rate: 1.15, voice: h } : { pitch: 0.9 + (h % 5) / 20, rate: 1, voice: h };
   return { v: vs.length ? vs[base.voice % vs.length] : null, pitch: base.pitch, rate: base.rate };
 }
 function showLine(ln) {
@@ -540,39 +750,79 @@ function showLine(ln) {
   el.append(document.createTextNode(ln.text));
 }
 function subsTick(now) {
-  const E = SUB.ep; if (!E || now < SUB.next || SUB.speaking) return;
+  const E = SUB.ep; if (!E || now < SUB.next || SUB.speaking || SUB.quiz) return;
   // keep a few frames of the dream for the tape while the episode plays
   if (!SUB.playing && SUB.i % 3 === 0 && SUB.frames.length < 4) SUB.frames.push(packFrame(S.g));
   if (SUB.i >= E.lines.length) { epDone(); return; }
-  const ln = E.lines[SUB.i++]; showLine(ln); if (ln.cue) cueSound(ln.text, SUB.bible);
-  const words = ln.text.split(/\s+/).length, dur = ln.cue ? 1600 : Math.max(2200, words * 380);
+  const ln = E.lines[SUB.i++]; showLine(ln);
+  if (ln.song) SUB.bar = 60000 / (88 + (ln.song.seed % 40)) * ln.song.meter;
+  if (ln.cue) cueSound(ln.text, SUB.bible, ln);
+  if (/title card/.test(ln.text)) titleCard();
+  if (ln.quiz) askQuiz(ln.quiz);
+  const words = ln.text.split(/\s+/).length, dur = ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
   SUB.next = now + dur;
-  if (S.sound === "voice" && window.speechSynthesis && !ln.cue) {
+  if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric) {
     const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(ln.text);
     if (vv.v) u.voice = vv.v; u.pitch = vv.pitch; u.rate = vv.rate; SUB.speaking = true;
     u.onend = u.onerror = () => { SUB.speaking = false; SUB.next = performance.now() + 350; };
     speechSynthesis.speak(u);
   }
 }
-const BIB = new Map();
+// the title card: the show's name across the screen
+function titleCard() {
+  const W = SUB.bible, c = $("card"); if (!W) return; c.textContent = ""; const h = document.createElement("b"); h.textContent = W.name; const sm = document.createElement("small"); sm.textContent = SUB.ep ? SUB.ep.title : ""; c.append(h, sm);
+  c.hidden = false; c.classList.remove("on"); void c.offsetWidth; c.classList.add("on"); clearTimeout(c.t); c.t = setTimeout(() => { c.hidden = true; }, 2600);
+}
+// ----- playing along: a quiz line puts its answers on the screen for nine seconds. The show waits for you.
+function askQuiz(q) {
+  closeQuiz(); const box = $("quiz"), live = !SUB.playing, Q = { done: false }; SUB.quiz = Q; box.textContent = ""; box.hidden = false;
+  const btns = q.opts.map(o => { const b = document.createElement("button"); b.type = "button"; b.textContent = o; b.addEventListener("click", () => answer(o)); box.append(b); return b; });
+  const bar = document.createElement("i"); box.append(bar); requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = "0%"; }));
+  Q.timer = setTimeout(() => answer(null), 9000);
+  function answer(o) {
+    if (Q.done) return; Q.done = true; clearTimeout(Q.timer); const right = o === q.a;
+    btns.forEach(b => { b.disabled = true; if (b.textContent === q.a) b.className = "right"; else if (b.textContent === o) b.className = "wrong"; });
+    const say = document.createElement("em"); say.textContent = right ? `+${q.pts}` : o ? "Wrong!" : "Time!"; box.append(say);
+    if (live) { const P = TAPE.player; P.played++; if (right) { P.right++; P.score += q.pts; } TAPE.save(); scoreSync(); }
+    cueSound(right ? "[bells]" : "[buzzer]", SUB.bible);
+    Q.timer = setTimeout(() => { if (SUB.quiz === Q) { closeQuiz(); SUB.next = performance.now() + 300; } }, 1500);
+  }
+  Q.answer = answer; Q.q = q;
+}
+function closeQuiz() { const Q = SUB.quiz; if (Q) clearTimeout(Q.timer); SUB.quiz = null; $("quiz").hidden = true; }
+function scoreSync() { const P = TAPE.player, el = $("score"); el.hidden = !P.played; el.textContent = `YOU ★ ${P.score}`; el.title = `${P.right} right of ${P.played}`; }
+// ----- the sim runs on every channel at once: tuning in starts the next episode of this one, and while you watch,
+// another channel carries on without you (its shows happen whether or not anyone is watching)
+function othersOf(ch) { return S.list.filter(c => c !== ch).map(world); }
+function offAir(ch) { const W = world(ch); runEpisode(W, othersOf(ch)); TAPE.shows[ch.id] = W; TAPE.progress[ch.id] = W.ep; }
 function onTune(ch) {
   if (SUB.playing) return;
-  if (!BIB.has(ch.id)) BIB.set(ch.id, Object.assign(bible(ch), { ep: (TAPE.progress[ch.id] || 0) }));
+  // the first time: every other channel has aired its pilot, so there is news to read and gossip to quiz you on
+  if (!TV.piloted) { TV.piloted = true; for (const c of S.list) if (c !== ch && !world(c).log.length) offAir(c); }
   startEpisode(ch);
 }
 function startEpisode(ch) {
-  const B = BIB.get(ch.id); SUB.bible = B; SUB.ch = ch; SUB.ep = episode(B, B.ep); SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
-  $("title").textContent = `${B.name} · Episode ${B.ep + 1}: ${SUB.ep.title}`;
+  closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
+  const W = world(ch); SUB.bible = W; SUB.ch = ch; const E = runEpisode(W, othersOf(ch)); TAPE.shows[ch.id] = W; TAPE.progress[ch.id] = W.ep; TAPE.save();
+  SUB.ep = { show: W.name, fmt: W.genre, ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
+  $("title").textContent = `${W.name} · ${/\d/.test(E.title) ? E.title : `Ep ${W.ep}: ${E.title}`}`;
 }
 function epDone() {
-  const B = SUB.bible, ch = SUB.ch;
+  const W = SUB.bible, ch = SUB.ch;
   if (SUB.playing) { tapePlayNext(); return; }
+  if (SUB.ep.ad) { startEpisode(ch); return; }
   // the finished episode goes on the tape: the script, when it aired, and a few frames of what the channel dreamt
-  TAPE.history.push({ at: new Date().toISOString(), ch: ch.id, chTitle: ch.title, show: B.name, fmt: B.fmt, ep: B.ep + 1, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
+  TAPE.history.push({ at: new Date().toISOString(), ch: ch.id, chTitle: ch.title, show: W.name, fmt: W.genre, ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
   if (TAPE.history.length > 400) TAPE.history.shift();
-  B.ep++; TAPE.progress[ch.id] = B.ep; TAPE.save(); counterSync();
-  showLine({ who: "", text: "[We'll be right back]" }); cueSound("[We'll be right back]", B); SUB.ep = null;
-  setTimeout(() => { if (S.list[S.ch] === ch && !SUB.playing) startEpisode(ch); }, 2500);
+  const away = S.list.filter(c => c !== ch); if (away.length) offAir(away[(Math.random() * away.length) | 0]);
+  TAPE.save(); counterSync();
+  showLine({ who: "", text: "[We'll be right back]" }); cueSound("[We'll be right back]", W); SUB.ep = null;
+  setTimeout(() => {
+    if (S.list[S.ch] !== ch || SUB.playing) return;
+    // the break: an advert for something that doesn't exist
+    const A = advert(strHash(ch.id + W.ep + Date.now())); SUB.ep = { show: "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
+    $("title").textContent = `Commercial break · ${A.title}`;
+  }, 2500);
 }
 
 // ================= the tape =================
@@ -580,8 +830,9 @@ function epDone() {
 // and the counter opens its index to search. Eject saves the whole tape as a file (each channel's learnt picture, the
 // shows, where each one is up to, and the history) and erases it from this browser; insert loads a tape back and the
 // shows carry on where they left off. Nothing is kept on the server.
-const TAPE = { history: [], progress: {}, pos: -1,
-  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress }); } catch (e) {} },
+const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, pos: -1,
+  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player }); } catch (e) {} },
+  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; TV.worlds.clear(); TV.piloted = false; scoreSync(); },
 };
 const kv = {
   db: null,
@@ -615,12 +866,12 @@ async function eject() {
   if (!TAPE.history.length) { $("tapeFile").value = ""; $("tapeFile").click(); return; }     // a blank tape: the slot takes one
   toast("Ejecting…");
   const models = {}; for (const [id, M] of S.models) if (M.frames) models[id] = packModel(M);
-  const tape = { kind: "hexfield free cable tape", v: 1, made: new Date().toISOString(), progress: TAPE.progress, history: TAPE.history, models };
+  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, history: TAPE.history, models };
   const data = await gz(new TextEncoder().encode(JSON.stringify(tape)), true), blob = new Blob([data], { type: "application/octet-stream" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `free-cable-${new Date().toISOString().slice(0, 10)}.tape`; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   // erased here: the tape is the only copy now
-  await kv.clear(); TAPE.history = []; TAPE.progress = {}; TAPE.pos = -1; S.models.clear(); BIB.clear(); stopTape(); counterSync();
+  await kv.clear(); TAPE.load({}); TAPE.pos = -1; S.models.clear(); stopTape(); counterSync();
   toast(`Tape ejected (${(blob.size / 1048576).toFixed(1)} MB). Everything here is erased; insert the tape to carry on.`);
   if (S.list.length) tune(S.ch);
 }
@@ -628,7 +879,7 @@ async function insert(file) {
   try {
     const t = JSON.parse(new TextDecoder().decode(await gz(new Uint8Array(await file.arrayBuffer()), false)));
     if (t.kind !== "hexfield free cable tape") throw new Error("not a tape");
-    TAPE.history = t.history || []; TAPE.progress = t.progress || {}; S.models.clear(); BIB.clear();
+    TAPE.load(t); S.models.clear();
     for (const id in t.models || {}) S.models.set(id, unpackModel(t.models[id]));
     await TAPE.save(); counterSync(); toast(`Tape inserted: ${TAPE.history.length} episodes. Your shows carry on.`);
     if (S.list.length) tune(S.ch);
@@ -645,12 +896,12 @@ function counterSync() {
 // playback: the tape's frames fade one to the next under the episode's subtitles
 function playTape(i) {
   if (!TAPE.history.length) return; TAPE.pos = Math.max(0, Math.min(TAPE.history.length - 1, i)); const h = TAPE.history[TAPE.pos];
-  SUB.playing = { frames: h.frames.map(unpackFrame), t0: performance.now() }; SUB.bible = BIB.get(h.ch) || bible({ id: h.ch, title: h.chTitle });
+  SUB.playing = { frames: h.frames.map(unpackFrame), t0: performance.now() }; closeQuiz(); SUB.bible = TV.worlds.get(h.ch) || TAPE.shows[h.ch] || { id: h.ch, name: h.show, cast: [] };
   SUB.ep = { show: h.show, ep: h.ep, title: h.title, lines: h.lines }; SUB.i = 0; SUB.next = performance.now() + 600; SUB.frames = [];
-  $("title").textContent = `▶ ${h.show} · Episode ${h.ep}: ${h.title} · ${new Date(h.at).toLocaleString()}`; counterSync();
+  $("title").textContent = `▶ ${h.show} · Ep ${h.ep}: ${h.title} · ${new Date(h.at).toLocaleString()}`; counterSync();
 }
 function tapePlayNext() { if (TAPE.pos + 1 < TAPE.history.length) playTape(TAPE.pos + 1); else stopTape(); }
-function stopTape() { if (!SUB.playing) return; SUB.playing = null; SUB.ep = null; showLine(null); if (window.speechSynthesis) speechSynthesis.cancel(); counterSync(); const ch = S.list[S.ch]; if (ch) startEpisode(ch); }
+function stopTape() { if (!SUB.playing) return; closeQuiz(); SUB.playing = null; SUB.ep = null; showLine(null); if (window.speechSynthesis) speechSynthesis.cancel(); counterSync(); const ch = S.list[S.ch]; if (ch) startEpisode(ch); }
 $("kPlay").addEventListener("click", () => SUB.playing ? stopTape() : playTape(TAPE.pos >= 0 ? TAPE.pos : TAPE.history.length - 1));
 $("kRew").addEventListener("click", () => playTape((SUB.playing ? TAPE.pos : TAPE.history.length) - 1));
 $("kFwd").addEventListener("click", () => SUB.playing ? playTape(TAPE.pos + 1) : null);
@@ -660,7 +911,7 @@ $("counter").addEventListener("click", () => {
   const box = document.createElement("div"); box.className = "index"; box.innerHTML = `<div class="box" role="dialog" aria-label="The tape's index"><div class="row"><b>On this tape</b><button type="button">Close</button></div><input type="search" placeholder="Search shows, titles, lines…" aria-label="Search the tape"><ul></ul></div>`;
   const ul = box.querySelector("ul"), q = box.querySelector("input");
   const draw = () => { ul.innerHTML = ""; const t = q.value.trim().toLowerCase(); TAPE.history.map((h, i) => [h, i]).reverse().filter(([h]) => !t || `${h.show} ${h.title} ${h.chTitle} ${h.lines.map(l => l.text).join(" ")}`.toLowerCase().includes(t)).slice(0, 200).forEach(([h, i]) => {
-    const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.textContent = `${h.show} · Episode ${h.ep}: ${h.title}`; const sm = document.createElement("small"); sm.textContent = `${new Date(h.at).toLocaleString()} · ${h.chTitle}`; b.append(sm);
+    const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.textContent = `${h.show} · Ep ${h.ep}: ${h.title}`; const sm = document.createElement("small"); sm.textContent = `${new Date(h.at).toLocaleString()} · ${h.chTitle}`; b.append(sm);
     b.addEventListener("click", () => { box.remove(); playTape(i); }); li.append(b); ul.append(li); });
     if (!ul.children.length) { const li = document.createElement("li"); li.textContent = TAPE.history.length ? "Nothing on the tape matches." : "The tape is blank: watch a show and it records."; ul.append(li); } };
   q.addEventListener("input", draw); box.querySelector(".row button").addEventListener("click", () => box.remove()); box.addEventListener("click", e => { if (e.target === box) box.remove(); });
@@ -676,7 +927,7 @@ knobTabs("pic"); knobTabs("snd"); dialTo("pic", 0); dialTo("snd", 0); S.sound = 
 requestAnimationFrame(step);
 (async () => {
   // the tape in this browser, and the channels' learnt pictures
-  try { const t = await kv.get("tape"); if (t) { TAPE.history = t.history || []; TAPE.progress = t.progress || {}; } } catch (e) {}
+  try { const t = await kv.get("tape"); if (t) TAPE.load(t); } catch (e) {}
   counterSync();
   try {
     const l = await (await fetch("/tv/list")).json();
@@ -687,6 +938,8 @@ requestAnimationFrame(step);
     } else $("cap").textContent = "no signal";
   } catch (e) { $("cap").textContent = "no signal"; }
 })();
-window.__tv = { cue: t => { cueSound(t, SUB.bible); return !!fx; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const ch = S.list[S.ch], M = ch && S.models.get(ch.id); return { channels: S.list.length, ch: S.ch, id: ch && ch.id, frames: M ? M.frames : 0, of: ch ? ch.frames.length : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
+window.__tv = { cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => { const ch = S.list[S.ch]; return ch && JSON.parse(JSON.stringify(world(ch))); }, worlds: () => S.list.map(c => { const W = world(c); return { id: c.id, genre: W.genre, name: W.name, ep: W.ep, log: W.log.slice() }; }),
+  run: (k, genre) => { const ch = S.list.find(c => !genre || world(c).genre === genre); if (!ch) return null; const W = world(ch), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W, othersOf(ch))); return { name: W.name, genre: W.genre, eps: out }; },
+  quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const ch = S.list[S.ch], M = ch && S.models.get(ch.id); return { channels: S.list.length, ch: S.ch, id: ch && ch.id, frames: M ? M.frames : 0, of: ch ? ch.frames.length : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();
 </script>

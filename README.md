@@ -437,7 +437,7 @@ A cartoon television in a dim room, with a tape deck on top. It dreams its chann
   - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the shows read aloud).
   
   Home goes back to Hexfield. It fits a phone screen without scrolling.
-- **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows where the collection has them; no tobacco ads), at least 12 frames from archive.org's own thumbnails, fetched through hexfield.org. The film's title links to it.
+- **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows, robots, automation, computers, space flight and films about the future, where the collection has them; no tobacco ads), at least 12 frames from archive.org's own thumbnails, fetched through hexfield.org. The film's title links to it.
 - **Dreaming:** a next-pixel predictor learns each frame as it arrives, at 80 × 60. For each pixel it keeps a small sample of the colours that followed its neighbourhood: the pixels to the left and above, and the same spot in the frame before, matched on coarse colour. The screen is painted line by line from what it learnt, backing off to smaller neighbourhoods; now and then a frame begins from footage it really watched. The static fades as it watches.
 - **Colour:** the three primaries each come from their own buffer, refreshed at its own rate: red every frame, green every second frame, blue every third. Where the dream holds still they agree, and the channel's own colour grade shows (three colours from shadow to light, worked out from the channel). Where it moves they fall out of step and split into fringes. The dream is painted a slice of lines a frame, so the scan beats against the three rates, and rolling bands drift through the picture, in and out of sync.
 - **Hand, as penmanship:** the Hand picture draws a little each frame, and every few seconds starts a fresh drawing from the latest dream over the last one as it fades. A drawing is built in this order:
@@ -446,18 +446,35 @@ A cartoon television in a dim room, with a tape deck on top. It dreams its chann
   3. loose cross-hatching laid along the edges in the picture, with stroke lengths and turns from the learnt hand, and one layer more for each step of tone.
   
   The hatches carry the pen's habits: flat-ended straights carried past their joints, a thin gap of ground cut into the strokes behind, darks first and lights last, and toward eye level from above and below.
-- **The shows' sounds** (on Hiss or Voice): each show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. Applause is a crackle of clapping, laughter a studio chuckle, a game show rings bells or a buzzer, and the break plays a three-note sting.
-- **The shows:** each channel carries a show of its own, worked out from the channel itself, so the same channel shows the same show to everyone. A show has a name, a format, a cast of three (each with their own voice), a setting, a premise and a catchphrase, and its episodes count on.
-  - **Formats:** sitcom (a theme-style "Meet…" opening, a mix-up, a tag), anthology with a twist ("Picture…", ending on a turn), game show, commercial and late news.
-  - **Writing:** episodes are written on the fly from the format's formula, filled from the show's bible and the colour the channel is showing at the time. All the lines are original; no real show's characters or catchphrases.
-  - **Playing:** episodes play as big cartoon subtitles. On Voice, the browser's own speech reads them, a different voice and pitch for each character. Between episodes: "We'll be right back".
+- **The shows are simulations.** Each channel invents a world: a setting (a laundromat orbiting a dying star, a hospital for sad satellites…), a rule the world runs on ("every lie makes the lights flicker"), an object everyone is after, and a cast of three robots, aliens or humans. Each one has a nature, a goal, maybe a secret, and feelings about the others. Episodes aren't written ahead: they are run. Who is in the room, how they feel about each other, how tense things are and the world's rule decide what happens next, and it all carries over from one episode to the next. All the lines are original; no real show's characters or catchphrases.
+  - **The channels know about each other.** Every channel's show keeps running, whether or not you're watching. While you watch one episode, another channel airs one without you. The news reads out what happened on the other shows, sermons preach from it, and game shows quiz you on it.
+  - **Game shows** (the most common): the host gives three facts to remember, then asks three rounds:
+    - Memory Melt, on those facts;
+    - Who Did It, on what happened on another channel;
+    - the world's rule;
+    - Name That Hum, which plays another show's theme.
+    
+    The three contestants answer after you, and their season scores carry on.
+  - **Sport:** absurd sports (Zero-G Croquet, Competitive Napping, Asteroid Curling, Synchronised Malfunctioning…) called by play-by-play and colour commentators. You pick the winner at kickoff. Robots malfunction on the field, and the world's rule halts play. A season table carries over, and the news reads it out.
+  - **Music:** bands from somewhere else play alien genres, each in its own tuning (5 to 17 equal notes to the octave) and time (3 to 9 beats to the bar), with lyrics as subtitles. The drums group the bar in twos and threes, with bass on each group and a lead in the genre's own wave.
+  - **News:** real events from the other channels, a reporter live at the scene, the sport table and the weather.
+  - **Investigations:** one case runs across episodes. A detective questions the cast, and clues build up. At the finale you name the culprit before the reveal.
+  - **Sermons:** an invented faith (the Church of the Infinite Toaster…) reads its world's rule, takes a parable from another channel and gives a blessing.
+  - **Sitcoms, dramas and anthologies:** run scene by scene, with these events: banter, schemes, robot malfunctions, accusations, confessions of secrets, the rule striking, the object changing hands, help, and the feeling of being watched. Each opens with "Previously on…" and a title card. When tension peaks there's a season finale: someone wins or fails at their goal and gets a new one.
+  - **Adverts:** every break plays a commercial for something that doesn't exist ("Try new Canned Tuesday, now with real artificial flavour!").
+- **Playing along:** when a show asks a question, the answers come up on the screen with a nine-second timer, and the show waits for you. A right answer scores the question's points (100 to 300). Your score shows in the corner and is kept on the tape.
+- **Voices** (on Voice): the browser's own speech, a voice for each character. Robots are low and slow or high and thin, aliens are quick and pitched, and hosts, anchors and the narrator each have their own.
+- **The shows' sounds** (on Hiss or Voice): each show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. There are also:
+  - applause, laughter, bells, a buzzer, a jingle and a break sting;
+  - sparks, static, an ominous hum, a choir, a congregation of beeps, a gasping crowd, floating and a clock running backwards.
 - **The tape deck:** it records every episode you watch: the script, when it aired, and four frames of what the channel dreamt.
   - **◀◀ and ▶▶** step through the tape.
   - **▶** plays it back, with the recorded frames fading one into the next under the subtitles (and the voices), and ■ stops.
   - **The counter** opens the tape's index, searchable by show, title, channel or any line.
 - **The tape is the key:** ⏏ saves the whole tape as a `.tape` file and erases it from the browser:
   - each channel's learnt picture (its neighbourhood samples, colour counts and last real frames);
-  - where every show is up to;
+  - every show's world: its cast, how they feel, its log, scores and tables, and where it's up to;
+  - your score;
   - the full history.
   
   With a blank tape, ⏏ takes one instead: insert a `.tape` file and everything comes back, and the shows carry on from the next episode. Nothing is kept on the server. Until you eject, the browser keeps the tape and the learnt pictures between visits. In a test, a tape with one channel and one episode was 219 KB.
