@@ -2760,6 +2760,7 @@ const ILL_FS = `#version 300 es
 precision highp float; in vec2 v_q; out vec4 o;
 uniform sampler2D u_t0; uniform sampler2D u_t1; uniform sampler2D u_t2; uniform int u_n; uniform float u_rows; uniform vec3 u_off; uniform vec3 u_dir; uniform vec3 u_hue;
 uniform sampler2D u_d0; uniform sampler2D u_d1; uniform sampler2D u_d2; uniform float u_rot;   // each body's bend, and where the key starts the hues
+uniform vec3 u_pulse;   // each body's depth pulse, on the shared clock
 const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
 int hueOf(vec3 c) { float h = atan(sqrt(3.0) * (c.g - c.b), 2.0 * c.r - c.g - c.b); return int(mod(floor(h / 6.2831853 * 6.0 + 0.5) + 6.0, 6.0)); }
 // which row of a layer's array this point is in, and where that row's grid cell is centred
@@ -2786,7 +2787,8 @@ void main() {
     a /= 9.0; float mass = smoothstep(0.05, 0.22, a.a);
     int want = int(i == 0 ? u_hue.x : i == 1 ? u_hue.y : u_hue.z);    // each body projects one colour, its own
     int row = hueRow(r); vec3 band = HUES[row];
-    vec3 inside = row == want ? band * 0.9 : vec3(0.32 + 0.3 * a.a);
+    float pz = i == 0 ? u_pulse.x : i == 1 ? u_pulse.y : u_pulse.z;
+    vec3 inside = (row == want ? band * 0.9 : vec3(0.32 + 0.3 * a.a)) * (0.82 + 0.18 * pz);
     col = mix(col, inside, mass);
   }
   o = vec4(col, 1.0);
@@ -2810,7 +2812,7 @@ function illFrame(now) {
   const top = Math.max(1e-3, ...order.map(L => L.spd || 0)), ck = SFX.clock(), sign = [1, -1, 1];
   // with the band, the rows move to its beat, half a row a beat at the back, one in the middle, two in front; with a song,
   // to the song's beat; otherwise at speeds from how fast each layer draws
-  const rank = order.map((_, i) => [0.5, 1, 2][order.length === 3 ? i : i + (3 - order.length)]);
+  const rank = order.map((_, i) => [1, 2, 4][order.length === 3 ? i : i + (3 - order.length)]);
   let speeds;
   if (ck) { const bps = 4 / ck.BAR; speeds = rank.map(k => k * bps); order.forEach((L, i) => { ILL.off[i] = ck.beats * rank[i] * sign[i]; }); }
   else if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) { const ib = VIS.ibis.slice().sort((a, b) => a - b)[VIS.ibis.length >> 1] / 1000; speeds = rank.map(k => k / ib); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
@@ -2831,6 +2833,8 @@ function illFrame(now) {
   gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(ILL.P); const u = n => gl.getUniformLocation(ILL.P, n);
   gl.uniform1i(u("u_t0"), 0); gl.uniform1i(u("u_t1"), 1); gl.uniform1i(u("u_t2"), 2); gl.uniform1i(u("u_n"), order.length);
   gl.uniform1i(u("u_d0"), 3); gl.uniform1i(u("u_d1"), 4); gl.uniform1i(u("u_d2"), 5); gl.uniform1f(u("u_rot"), ck ? pcHue(ck.key) : 0);
+  // the bodies swell on the same clock as Pulse: back once a bar, middle every two beats, front every beat
+  { const C = pulseClock(now), pm = [0.25, 0.5, 1].slice(3 - order.length), pz = pm.map(m => PULSE.rm ? 1 : 0.5 + 0.5 * Math.cos(C.phi * m)); while (pz.length < 3) pz.push(1); gl.uniform3f(u("u_pulse"), pz[0], pz[1], pz[2]); }
   gl.uniform1f(u("u_rows"), 112); gl.uniform3f(u("u_off"), ILL.off[0], ILL.off[1], ILL.off[2]);
   const dirs = order.length === 3 ? [0, 1, 2] : order.length === 2 ? [0, 2, 0] : [2, 0, 0]; gl.uniform3f(u("u_dir"), dirs[0], dirs[1], dirs[2]);
   // each body's colour: its layer's own leading colour, moved to the next free hue if another body has it (exclusive)
@@ -2876,28 +2880,34 @@ function pulseLayer(L) {
   return L.pc;
 }
 const okHue = (h, L, C) => fromOk([L, C * Math.cos(h), C * Math.sin(h)]).map(v => Math.round(v * 255));
+// one clock for everything: the front layer pulses on the beat, the middle every two beats, the back once a bar, and
+// the Munker-White orders hold and void on the middle and back cycles, so every phase lines up at the downbeat.
+// Full-screen colour changes stay under 2 cycles a second, always as smooth swells.
+function pulseClock(now) {
+  const ck = SFX.clock();
+  if (ck) return { phi: ck.beats * 2 * Math.PI, f: 4 / ck.BAR, pc: ck.pc };
+  if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) {
+    let ib = VIS.ibis.slice().sort((a, b) => a - b)[VIS.ibis.length >> 1] / 1000; while (1 / ib > 2) ib *= 2;
+    return { phi: ((now - (VIS.anchor || 0)) / 1000 / ib) * 2 * Math.PI, f: 1 / ib, pc: 0 };
+  }
+  return { phi: now / 1000 * 1.6 * 2 * Math.PI, f: 1.6, pc: 0 };
+}
 function pulseState(now) {
-  const ck = SFX.clock(), rm = PULSE.rm;
-  let half, t, call, p, pc = 0;
-  if (ck) { half = ck.BAR; t = ck.now; call = ck.call; p = ck.p; pc = ck.pc; }
-  else if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) {
-    const sorted = VIS.ibis.slice().sort((a, b) => a - b), ibi = sorted[sorted.length >> 1] / 1000; half = Math.max(1.2, ibi * 4);
-    t = now / 1000; const k = ((now - (VIS.anchor || 0)) / 1000) / half; call = Math.floor(k) % 2 === 0; p = k - Math.floor(k);
-  } else { half = 2.4; t = now / 1000; const k = t / half; call = Math.floor(k) % 2 === 0; p = k - Math.floor(k); }
+  const C = pulseClock(now), rm = PULSE.rm, phi = C.phi;
   const sm = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-  // first order: hold on the call, void on the answer, smooth at both changes, claimed in the last part of the hold
-  const o1 = rm ? [0.35, 0, 0] : call ? [sm(0, 0.36, p), 0, sm(0.5, 0.98, p)] : [1 - sm(0, 0.36, p), sm(0.1, 0.45, p) * (1 - sm(0.66, 1, p)), 0];
-  // second order: four-bar cycle starting a bar later, so its fades overlap the first order's
-  const k2 = (t / half + 3) % 4, q = k2 - Math.floor(k2), seg = Math.floor(k2);
-  const o2 = rm ? [0.2, 0, 0] : seg < 2 ? [seg === 0 ? sm(0, 0.36, q) : 1, 0, seg === 1 ? sm(0.5, 0.98, q) : 0] : [seg === 2 ? 1 - sm(0, 0.36, q) : 0, seg === 2 ? sm(0.1, 0.45, q) : 1 - sm(0.66, 1, q), 0];
-  // colours: the key's home note round the circle of fifths; the second order sits a fifth away
-  const hue = ((pc * 7) % 12) / 12 * Math.PI * 2, c1 = okHue(hue, 0.7, 0.17), c2 = okHue(hue + Math.PI / 6, 0.66, 0.16);
+  // the multiples of the beat each depth pulses at: back a bar, middle two beats, front every beat
+  const mult = [0.25, 0.5, 1, 1];
+  const wave = m => 0.5 + 0.5 * Math.cos(phi * m);
+  // first order on the middle cycle: hold on its peak, void on its trough, claimed while it falls toward the void
+  const x1 = wave(0.5), o1 = rm ? [0.35, 0, 0] : [sm(0.15, 0.85, x1), sm(0.15, 0.85, 1 - x1), sm(0.15, 0.85, x1) * Math.max(0, Math.sin(phi * 0.5))];
+  // second order on the back cycle, a quarter out, so its fades overlap the first's
+  const ph2 = phi * 0.25 - Math.PI / 2, x2 = 0.5 + 0.5 * Math.cos(ph2), o2 = rm ? [0.2, 0, 0] : [sm(0.15, 0.85, x2), sm(0.15, 0.85, 1 - x2), sm(0.15, 0.85, x2) * Math.max(0, Math.sin(ph2))];
+  const hue = ((C.pc * 7) % 12) / 12 * Math.PI * 2, c1 = okHue(hue, 0.7, 0.17), c2 = okHue(hue + Math.PI / 6, 0.66, 0.16);
   const sA = okHue(hue + 0.7, 0.5, 0.08), sB = okHue(hue - 0.7, 0.5, 0.08);
-  // depth rates, locked to the bar where there is one, capped at 2.5 Hz
-  const rates = (ck ? [0.5, 1, 2, 4].map(m => m / half) : [0.4, 0.8, 1.6, 2.2]).map(f => Math.min(2.5, f));
-  const layerA = view ? view.layers.map((L, i) => { const f = rates[Math.min(3, i)]; return rm ? 1 : 0.62 + 0.38 * (0.5 + 0.5 * Math.cos(2 * Math.PI * f * t)); }) : [];
-  const beat = view ? view.layers.map((L, i) => { const f = rates[Math.min(3, i)]; return rm ? 0 : Math.max(0, Math.cos(2 * Math.PI * f * t)); }) : [];
-  return (PULSE.st = { o1, o2, c1, c2, sA, sB, layerA, beat, rows: Math.max(3, Math.round(HW / 90)) });
+  const n = view ? view.layers.length : 0, m = i => mult[Math.max(0, Math.min(3, i + (3 - Math.min(3, n))))];
+  const layerA = view ? view.layers.map((L, i) => rm ? 1 : 0.62 + 0.38 * wave(m(i))) : [];
+  const beat = view ? view.layers.map((L, i) => rm ? 0 : Math.max(0, Math.cos(phi * m(i)))) : [];
+  return (PULSE.st = { o1, o2, c1, c2, sA, sB, layerA, beat, rows: Math.max(3, Math.round(HW / 90)), phi, mult: view ? view.layers.map((L, i) => m(i)) : [] });
 }
 function pulseUniforms(gl, P) {
   const on = PULSE.on && view && view.gl; gl.uniform1f(U(P.comp, "u_pon"), on ? 1 : 0); if (!on) return;

@@ -390,9 +390,9 @@ In More, off until you turn it on.
   
   The stripes stay fixed to the screen, so the afterimage lands where the lines are. In depth mode they're drawn by the final image pass as the background behind the light (per-layer rates need the flat view).
 - **Music and picture, both ways:**
-  - **The band sets the clock:** bars set the pulse, calls hold and answers fade. The held colour is the band's key, placed round the circle of fifths; the second order sits a fifth away. Layer rates are half, one, two and four pulses a bar, capped at 2.5 Hz.
+  - **One clock:** everything runs on the beat. The front layer pulses every beat (about 1.5 times a second with the band), the middle every two beats, the back once a bar. The first-order stripes hold on the middle layer's peaks and void on its troughs, about 0.8 times a second; the second order runs on the back layer's cycle a quarter out, so their fades overlap. The rows about to go void are claimed in the half-cycle before. Everything lines up at the downbeat. The held colour is the band's key, placed round the circle of fifths, with the second order a fifth away. Faster holds give the eye less time to adapt, so the afterimage is weaker than at slow speeds; full-screen changes stay under 2 cycles a second.
   - **The picture talks back:** when complexity emerges, the band moves to the next key at the next bar. When the front layer covers a back one on its beat, that back layer's voice drops out for the beat. The more of the hand the drawing has adopted, the roomier the band's reverb.
-  - **Your song:** with a song playing and no band, the cycle follows the song's beat (four beats hold, four fade).
+  - **Your song:** with a song playing and no band, the clock follows the song's beat (halved until it's 2 a second or slower).
 
 ## Illusion
 
@@ -405,7 +405,8 @@ In More. The scene is drawn as grey mass, and its colour comes from a grid of ra
 - **Speed is closeness:** each layer's rows move at a speed set by how fast that layer is drawing (0.4 to 3.6 rows a second). The fastest layer is the front, so the stripe speeds and the depth order follow the sim's own motion.
 - **Speed per particle:** each layer keeps a speed map from its particles' actual movement, frame to frame. Where a body's particles move faster than the layer's average, its rows run ahead; where slower, they lag. So the rows bend across the body like contour lines on a surface, showing which parts are nearer. The bend relaxes with a 1.5-second time constant and is capped at four rows, so it stays the same on slow and fast devices.
 - **With the band:**
-  - the rows move to its beat: half a row a beat at the back, one in the middle, two in front;
+  - the rows move to its beat: one row a beat at the back, two in the middle, four in front;
+  - each body swells on the same clock as Pulse (back once a bar, middle every two beats, front every beat), so the stripes and the depth pulses share phases;
   - the six hues start at the band's key, round the circle of fifths;
   - the bodies show the chord bar by bar: the front body its root, the middle its fifth, the back its third.
   
