@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons. The sim
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Illusion, Channels, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Illusion, Channels, Visualiser, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -511,6 +511,34 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - the full history.
   
   With a blank tape, ⏏ takes one instead: insert a `.tape` file and everything comes back, and the show carries on from the next episode. Nothing is kept on the server. Until you eject, the browser keeps the tape and the learnt pictures between visits.
+
+## Visualiser (hexfield.org/vis)
+
+A music-video maker for your tracks. It's in More, under Visualiser. Four buttons: Source, Look, Format and Record. Tap the picture to play or pause.
+
+- **Source:** your song (any audio file your browser plays), or Hexfield's band, playing its own lines from the audio thread.
+- **The scene:** a synthwave night through a fisheye lens:
+  - **Sky and sun:** the sim's own picture turns slowly in the sky (the four richest of the shared field's latest moments, which also set the palette). A striped sun sits behind the city.
+  - **The equaliser skyline:** forty buildings, one per frequency band from 40 Hz to 14 kHz, low on the left to high on the right. Each rises with its band and has a neon top and lit windows.
+  - **The floor:** a grid rolls toward you in time with the beat, faster on the kick.
+- **The dancers** (Look): a house, a diner, or both (Block party, dancing in opposite step). Each has cartoon legs and:
+  - squashes and stretches on the kick, and hops higher on a drop;
+  - leans from beat to beat, and steps its feet in turn;
+  - flaps its door on the snare.
+  
+  **The house** has four windows lit by four bands, the top two with eyes that follow the lean, and a chimney. **The diner** is chrome with six windows, a six-band equaliser. Its neon DINER sign is in a typeface generated for your track, sits on a spring, and brightens with the mids. Sparks fly on every kick.
+- **Listening:**
+  - **Bands:** six bands feed the windows, and forty feed the skyline.
+  - **Kick:** the low end (30–150 Hz) rising faster than it has been lately.
+  - **Snare:** the same at 1.5–6 kHz.
+  - **Tempo:** the median time between kicks.
+  - **Drop:** the energy jumping well above where it has been. On a drop the dancers jump and the sky changes to another of the sim's pictures.
+  
+  With the band, the beats come from its own clock, exactly. In a test with a 120 BPM track, the tempo read 0.53 s a beat (the true beat is 0.5 s).
+- **The lens:** the frame goes through a fisheye. The middle swells toward you with the bass and the kick, and the edges bend round. Colour splits a little at the rim on the snare, and a vignette closes the corners. Flashes stay soft, and with reduced motion on, the dance, the lens and the flashes are all toned down.
+- **Title:** your track's name, from its file name, appears for the first five seconds as a logo in a typeface invented for it (the same generator as Free Cable's). A small hexfield.org/vis sits in the corner.
+- **Format:** 9:16 (1080 × 1920, for vertical video), 1:1 (1080 × 1080) or 16:9 (1920 × 1080). Phones render at two thirds of that (720 wide for 9:16), so the video keeps up.
+- **Record:** with a song, Record starts it from the top and stops at its end, so the video is the whole track, with its audio, as MP4 where the browser can make one (otherwise WebM). It downloads when it's done. With the band, it records until you stop it, ten minutes at most. In a test, a 20-second track made a 4.8 MB MP4.
 
 ## Intergalactic Arcade (hexfield.org/arcade)
 

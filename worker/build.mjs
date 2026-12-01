@@ -56,6 +56,19 @@ ${arcadeBody}
 </body>
 </html>
 `;
+// the visualiser at /vis
+const visBody = readFileSync(join(here, "..", "vis", "index.html"), "utf8");
+const vis = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+${visBody}
+</body>
+</html>
+`;
 // the band's audio-thread module, served at /band-worklet.js
 const band = readFileSync(join(here, "..", "band-worklet.js"), "utf8");
 const src = readFileSync(join(here, "src.js"), "utf8")
@@ -64,8 +77,9 @@ const src = readFileSync(join(here, "src.js"), "utf8")
   .replace("const TV = __TV__;", () => `const TV = ${JSON.stringify(tv)};`)
   .replace("const ARCADE = __ARCADE__;", () => `const ARCADE = ${JSON.stringify(arcade)};`)
   .replace("const BAND = __BAND__;", () => `const BAND = ${JSON.stringify(band)};`)
+  .replace("const VISPAGE = __VIS__;", () => `const VISPAGE = ${JSON.stringify(vis)};`)
   .replace("// __CORE__", () => core);
-if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("const TV = __TV__;") || src.includes("const ARCADE = __ARCADE__;") || src.includes("const BAND = __BAND__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
+if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("const TV = __TV__;") || src.includes("const ARCADE = __ARCADE__;") || src.includes("const BAND = __BAND__;") || src.includes("const VISPAGE = __VIS__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
 writeFileSync(join(here, "..", "game", "dist.html"), game);
 mkdirSync(join(here, "dist"), { recursive: true });
 writeFileSync(join(here, "dist", "worker.js"), src);

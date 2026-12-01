@@ -1,0 +1,379 @@
+<title>Hexfield Visualiser</title>
+<meta name="description" content="A music video maker: a house or a diner dances to your song (or Hexfield's band) on an equaliser skyline, through a fisheye lens, in textures from the Hexfield sim. Records the whole track as a video.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Inter+Tight:wght@600;800&display=swap">
+<style>
+/* The visualiser: a dark studio round the frame, so the video is the only bright thing. Single theme on purpose. */
+:root{color-scheme:dark;--bg:#06050b;--panel:#13111c;--line:#2a2540;--ink:#f2eeff;--dim:#9d95bd;--hot:#ff4fa3;--cool:#3fe0ff;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;--body:"Inter Tight",system-ui,sans-serif}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--body);overflow:hidden}
+.app{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:max(8px,env(safe-area-inset-top,0px)) 12px max(10px,env(safe-area-inset-bottom,0px))}
+header{width:min(100%,720px);display:flex;align-items:center;gap:10px;font:700 12px/1.2 var(--mono);color:var(--dim)}
+header a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--panel)}
+header span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+main{flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+#out{display:block;max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 0 0 1px var(--line),0 20px 60px rgba(0,0,0,.6);background:#000;cursor:pointer;touch-action:manipulation}
+.bar{display:flex;gap:8px;width:min(100%,720px)}
+.bar button{flex:1 1 0;min-height:46px;border:2px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font:800 13px/1.1 var(--body);cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--hot);box-shadow:0 0 14px rgba(255,79,163,.4)}
+.bar button:focus-visible,header a:focus-visible{outline:3px solid var(--cool);outline-offset:2px}
+.credit{margin:0;font:500 10px/1.2 var(--mono);color:var(--dim);width:min(100%,720px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.toast{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:5;padding:12px 16px;border-radius:12px;background:rgba(19,17,28,.95);border:2px solid var(--hot);font:800 15px/1.3 var(--body);text-align:center;pointer-events:none;max-width:86vw}
+</style>
+
+<div class="app">
+  <header><a href="/">Hexfield</a><span id="what">Pick a song, or play the band</span></header>
+  <main><canvas id="out" width="1080" height="1920" aria-label="The video: tap to play or pause"></canvas></main>
+  <nav class="bar">
+    <button id="bSrc" type="button">Song</button>
+    <button id="bLook" type="button">House</button>
+    <button id="bFmt" type="button">9:16</button>
+    <button id="bRec" type="button" aria-pressed="false">Record</button>
+  </nav>
+  <p class="credit" id="credit">loading textures from the sim…</p>
+</div>
+<input type="file" id="file" accept="audio/*" hidden>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const mul = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const strHash = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+const hsl = (h, s, l, a = 1) => `hsla(${((h % 360) + 360) % 360},${s}%,${l}%,${a})`;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const RM = matchMedia("(prefers-reduced-motion: reduce)").matches, COARSE = matchMedia("(pointer: coarse)").matches;
+function toast(t, ms = 1800) { const o = document.querySelector(".toast"); if (o) o.remove(); const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), ms); }
+
+// ================= textures from the sim =================
+// Of the shared field's latest sixty moments, the four richest (most colour and detail) are the background, and their
+// colours are the video's palette.
+const TX = { src: [], ids: [], hues: [320, 190, 48, 270, 110, 20] };
+function richness(im) {
+  const c = document.createElement("canvas"); c.width = c.height = 48; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, 48, 48); const d = x.getImageData(0, 0, 48, 48).data;
+  let col = 0, edge = 0, lum = 0; for (let i = 0; i < 2304; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], l = r * 0.3 + g * 0.59 + b * 0.11; col += Math.max(r, g, b) - Math.min(r, g, b); lum += l; if (i % 48) { const p = (i - 1) * 4; edge += Math.abs(l - (d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11)); } }
+  return col / 2304 * 0.6 + edge / 2304 * 1.2 + Math.min(lum / 2304, 60) * 0.3;
+}
+async function loadTextures() {
+  try {
+    const th = await (await fetch("/api/nl_moments?select=id,thumb&order=id.desc&limit=60")).json(), sc = [];
+    for (const r of Array.isArray(th) ? th : []) { try { if (!/^data:image\//.test(r.thumb || "")) continue; const im = new Image(); im.src = r.thumb; await im.decode(); sc.push([richness(im), r.id]); } catch (e) {} }
+    const ids = sc.sort((a, b) => b[0] - a[0]).slice(0, 4).map(x => x[1]);
+    const rows = ids.length ? await (await fetch(`/api/nl_moments?id=in.(${ids.join(",")})&select=id,image`)).json() : [];
+    for (const r of rows) { try { const im = new Image(); im.src = r.image; await im.decode(); const c = document.createElement("canvas"); c.width = c.height = 512; c.getContext("2d").drawImage(im, 0, 0, 512, 512); TX.src.push(c); TX.ids.push(r.id); } catch (e) {} }
+  } catch (e) {}
+  if (!TX.src.length) { const c = document.createElement("canvas"); c.width = c.height = 512; const x = c.getContext("2d"), r = mul(7); x.fillStyle = "#120a22"; x.fillRect(0, 0, 512, 512); x.lineWidth = 2; for (let i = 0; i < 400; i++) { x.strokeStyle = hsl(TX.hues[i % 6], 90, 60, 0.4); x.beginPath(); const a = r() * 512, b = r() * 512; x.moveTo(a, b); x.lineTo(a + (r() - 0.5) * 90, b + (r() - 0.5) * 90); x.stroke(); } TX.src.push(c); }
+  else {
+    // the palette: the moments' leading hues
+    const bins = new Float32Array(18); for (const c of TX.src) { const d = c.getContext("2d").getImageData(0, 0, 512, 512).data; for (let i = 0; i < d.length; i += 4 * 97) { const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), s = mx - mn; if (s < 0.15) continue; let h = mx === r ? (g - b) / s : mx === g ? 2 + (b - r) / s : 4 + (r - g) / s; h = ((h * 60) + 360) % 360; bins[(h / 20) | 0] += s * mx; } }
+    const top = [...bins].map((w, i) => [w, i * 20 + 10]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]); if (top.length >= 3) { TX.hues = top; while (TX.hues.length < 6) TX.hues.push((TX.hues[TX.hues.length - 1] + 137) % 360); }
+  }
+  $("credit").textContent = TX.ids.length ? `Textures from the Hexfield sim's moments #${TX.ids.join(", #")} · hexfield.org/vis` : "Textures drawn with the Hexfield sim's rule · hexfield.org/vis";
+}
+// ================= logos =================
+// Titles are drawn in a typeface invented from a seed: every letter is a skeleton of strokes on a 4 × 6 grid, and the
+// seed decides the weight, slant, width, caps and joins, an extruded block shadow, an outline, a two-colour or chrome
+// fill, an inline highlight and how far the baseline arches. A logo puts the title over an emblem (a starburst, a ring,
+// a planet or a bolt). Each track gets its own, from its name.
+const GLYPH = {
+  A: "0,6 2,0 4,6|1,4 3,4", B: "0,6 0,0 3,0 4,1 4,2 3,3 0,3|3,3 4,4 4,5 3,6 0,6", C: "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5", D: "0,0 0,6 3,6 4,5 4,1 3,0 0,0",
+  E: "4,0 0,0 0,6 4,6|0,3 3,3", F: "4,0 0,0 0,6|0,3 3,3", G: "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,3 2,3", H: "0,0 0,6|4,0 4,6|0,3 4,3",
+  I: "1,0 3,0|2,0 2,6|1,6 3,6", J: "4,0 4,5 3,6 1,6 0,5", K: "0,0 0,6|4,0 0,4|1,3 4,6", L: "0,0 0,6 4,6", M: "0,6 0,0 2,3 4,0 4,6",
+  N: "0,6 0,0 4,6 4,0", O: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0", P: "0,6 0,0 3,0 4,1 4,2 3,3 0,3", Q: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0|2,4 4,6",
+  R: "0,6 0,0 3,0 4,1 4,2 3,3 0,3|2,3 4,6", S: "4,1 3,0 1,0 0,1 0,2 1,3 3,3 4,4 4,5 3,6 1,6 0,5", T: "0,0 4,0|2,0 2,6", U: "0,0 0,5 1,6 3,6 4,5 4,0",
+  V: "0,0 2,6 4,0", W: "0,0 1,6 2,3 3,6 4,0", X: "0,0 4,6|4,0 0,6", Y: "0,0 2,3 4,0|2,3 2,6", Z: "0,0 4,0 0,6 4,6",
+  0: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0|1,5 3,1", 1: "1,1 2,0 2,6|1,6 3,6", 2: "0,1 1,0 3,0 4,1 4,2 0,6 4,6", 3: "0,0 4,0 2,2 3,2 4,3 4,5 3,6 1,6 0,5",
+  4: "3,6 3,0 0,4 4,4", 5: "4,0 0,0 0,3 3,3 4,4 4,5 3,6 0,6", 6: "3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,4 3,3 0,3", 7: "0,0 4,0 1,6",
+  8: "1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3 1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3", 9: "4,3 1,3 0,2 0,1 1,0 3,0 4,1 4,5 3,6 1,6",
+  "?": "0,1 1,0 3,0 4,1 4,2 2,3 2,4|2,6 2,6.05", "!": "2,0 2,4|2,6 2,6.05", ".": "2,6 2,6.05", ",": "2,5.6 1.5,6.8", "'": "2,0 2,1.5", "-": "1,3 3,3", ":": "2,2 2,2.05|2,5 2,5.05", "+": "2,1 2,5|0,3 4,3",
+};
+const GL = {}; for (const k in GLYPH) GL[k] = GLYPH[k].split("|").map(s => s.split(" ").map(p => p.split(",").map(Number)));
+function fontStyle(seed) {
+  const r = mul(seed), h = r() * 360;
+  return { weight: 0.55 + r() * 0.85, slant: (r() - 0.35) * 0.45, wide: 0.75 + r() * 0.55, cap: r() < 0.5 ? "round" : "square", join: r() < 0.5 ? "round" : "miter",
+    extrude: r() < 0.65 ? 0.18 + r() * 0.35 : 0, exA: r() < 0.5 ? 1 : -1, outline: r() < 0.75, inline: r() < 0.45, chrome: r() < 0.3,
+    arc: r() < 0.55 ? 0.12 + r() * 0.25 : 0, track: 0.45 + r() * 0.5, hue: h, hue2: h + 25 + r() * 70, emblem: ["burst", "ring", "planet", "bolt", "none"][(r() * 5) | 0] };
+}
+// lay a line of text out in the style: each letter's strokes as screen points, fitted inside a box
+function titlePaths(text, st, cx, cy, maxW, maxH) {
+  const chars = [...text.toUpperCase()].map(c => GL[c] ? c : c === " " ? " " : null).filter(c => c !== null);
+  const adv = c => c === " " ? 2.4 : 4 * st.wide + st.track + st.weight, total = chars.reduce((s, c) => s + adv(c), 0) - st.track;
+  const u = Math.min(maxW / (total + 1.5), maxH / (7.5 + st.extrude * 6)); let x = cx - total * u / 2; const out = [];
+  for (const c of chars) {
+    if (c !== " ") { const mid = (x + 2 * st.wide * u - cx) / (maxW / 2), lift = st.arc * mid * mid * maxH * 0.55;
+      out.push(GL[c].map(pl => pl.map(([gx, gy]) => [x + (gx * st.wide + (6 - gy) * st.slant) * u, cy - 3 * u + gy * u + lift - st.arc * maxH * 0.18]))); }
+    x += adv(c) * u;
+  }
+  return { paths: out, u };
+}
+function strokeAll(ctx, paths) { ctx.beginPath(); for (const g of paths) for (const pl of g) { ctx.moveTo(pl[0][0], pl[0][1]); for (const p of pl.slice(1)) ctx.lineTo(p[0], p[1]); } ctx.stroke(); }
+function drawTitle(ctx, text, st, cx, cy, maxW, maxH) {
+  const { paths, u } = titlePaths(text, st, cx, cy, maxW, maxH), w = st.weight * u; ctx.lineCap = st.cap; ctx.lineJoin = st.join; ctx.miterLimit = 3;
+  if (st.extrude) { const d = st.extrude * u * 2.2, steps = Math.max(2, Math.round(d)); ctx.strokeStyle = `hsl(${st.hue2},55%,18%)`; ctx.lineWidth = w + (st.outline ? u * 0.5 : 0);
+    for (let k = steps; k >= 1; k--) { ctx.save(); ctx.translate(st.exA * d * k / steps * 0.6, d * k / steps); strokeAll(ctx, paths); ctx.restore(); } }
+  if (st.outline) { ctx.strokeStyle = st.chrome ? "#111" : `hsl(${st.hue2},70%,${st.extrude ? 92 : 12}%)`; ctx.lineWidth = w + u * 0.5; strokeAll(ctx, paths); }
+  const top = cy - 3 * u - st.arc * maxH * 0.2, bot = cy + 3 * u + st.arc * maxH * 0.5, g = ctx.createLinearGradient(0, top, 0, bot);
+  if (st.chrome) { g.addColorStop(0, "#fff"); g.addColorStop(0.45, "#9aa4b5"); g.addColorStop(0.5, "#2a2f3a"); g.addColorStop(0.62, "#c8d0dc"); g.addColorStop(1, "#fff"); }
+  else { g.addColorStop(0, `hsl(${st.hue},95%,72%)`); g.addColorStop(1, `hsl(${st.hue2},90%,52%)`); }
+  ctx.strokeStyle = g; ctx.lineWidth = w; ctx.shadowColor = `hsla(${st.hue},100%,60%,0.6)`; ctx.shadowBlur = u * 0.8; strokeAll(ctx, paths); ctx.shadowBlur = 0;
+  if (st.inline) { ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = Math.max(1, w * 0.22); ctx.save(); ctx.translate(-w * 0.12, -w * 0.12); strokeAll(ctx, paths); ctx.restore(); }
+}
+function drawEmblem(ctx, st, cx, cy, R) {
+  ctx.save(); ctx.lineWidth = Math.max(2, R * 0.05);
+  if (st.emblem === "burst") { ctx.fillStyle = `hsl(${st.hue2},85%,45%)`; ctx.beginPath(); for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2, rr = i % 2 ? R * 0.62 : R; ctx.lineTo(cx + Math.cos(a) * rr * 1.5, cy + Math.sin(a) * rr * 0.75); } ctx.fill(); }
+  else if (st.emblem === "ring") { ctx.strokeStyle = `hsl(${st.hue2},80%,60%)`; ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.45, R * 0.62, 0, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.3, R * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); }
+  else if (st.emblem === "planet") { const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.1, cx, cy, R * 0.8); g.addColorStop(0, `hsl(${st.hue2},80%,65%)`); g.addColorStop(1, `hsl(${st.hue2},70%,20%)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 0.8, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsl(${st.hue},90%,70%)`; ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.6, R * 0.32, -0.18, 0, Math.PI * 2); ctx.stroke(); }
+  else if (st.emblem === "bolt") { ctx.fillStyle = `hsl(${st.hue2},90%,55%)`; ctx.beginPath(); [[0.2, -1], [-0.5, 0.1], [0, 0.1], [-0.25, 1], [0.55, -0.2], [0.05, -0.2], [0.35, -1]].forEach(([x, y]) => ctx.lineTo(cx + x * R, cy + y * R)); ctx.fill(); }
+  ctx.restore();
+}
+function drawLogo(cv, text, seed, sub) {
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, st = fontStyle(seed); ctx.clearRect(0, 0, W, H);
+  drawEmblem(ctx, st, W / 2, H * 0.48, H * 0.36);
+  const words = text.split(" "), two = text.length > 13 && words.length > 1, half = Math.ceil(words.length / 2);
+  if (two) { drawTitle(ctx, words.slice(0, half).join(" "), st, W / 2, H * 0.33, W * 0.9, H * 0.32); drawTitle(ctx, words.slice(half).join(" "), st, W / 2, H * 0.62, W * 0.9, H * 0.32); }
+  else drawTitle(ctx, text, st, W / 2, H * 0.47, W * 0.92, H * 0.5);
+  if (sub) { ctx.font = `700 ${Math.round(H * 0.07)}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.shadowColor = "#000"; ctx.shadowBlur = 4; ctx.fillText(sub, W / 2, H * 0.9); ctx.shadowBlur = 0; }
+}
+
+// ================= the sound =================
+// Your song (any audio file) or Hexfield's band (its audio-thread module, playing its own lines). Either goes to the
+// speakers and to the recording, through an analyser the dance reads every frame.
+const AU = { ac: null, an: null, dest: null, el: null, elSrc: null, band: null, bars: [], src: "", name: "", spec: new Uint8Array(1024), playing: false };
+function audio() {
+  if (!AU.ac) { AU.ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" }); AU.an = AU.ac.createAnalyser(); AU.an.fftSize = 2048; AU.an.smoothingTimeConstant = 0.15; AU.dest = AU.ac.createMediaStreamDestination(); AU.an.connect(AU.ac.destination); AU.an.connect(AU.dest); }
+  AU.ac.resume(); return AU.ac;
+}
+function stopSong() { if (AU.el) { AU.el.onended = null; AU.el.pause(); try { AU.elSrc.disconnect(); } catch (e) {} URL.revokeObjectURL(AU.el.src); AU.el = null; } }
+function stopBand() { if (AU.band) AU.band.port.postMessage({ t: "on", v: false }); }
+async function playSong(file) {
+  audio(); stopBand(); stopSong();
+  const el = new Audio(); el.src = URL.createObjectURL(file); el.preload = "auto"; AU.elSrc = AU.ac.createMediaElementSource(el); AU.elSrc.connect(AU.an); AU.el = el;
+  AU.src = "song"; AU.name = file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").slice(0, 60); newTitle();
+  el.onended = () => { AU.playing = false; if (REC.on) stopRec(); };
+  try { await el.play(); AU.playing = true; } catch (e) { toast("That file wouldn't play."); }
+  ui();
+}
+async function playBand() {
+  audio(); stopSong();
+  if (!AU.band) {
+    try { await AU.ac.audioWorklet.addModule("/band-worklet.js"); } catch (e) { toast("The band couldn't start in this browser."); return; }
+    AU.band = new AudioWorkletNode(AU.ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
+    AU.band.port.onmessage = e => { if (e.data.t === "bar") { AU.bars.push(e.data); if (AU.bars.length > 4) AU.bars.shift(); } };
+    AU.band.port.postMessage({ t: "seed", h: strHash("vis:" + Date.now()) }); AU.band.port.postMessage({ t: "layers", n: 3 }); AU.band.connect(AU.an);
+  }
+  AU.band.port.postMessage({ t: "on", v: true }); AU.src = "band"; AU.name = "Hexfield — the band"; AU.playing = true; newTitle(); ui();
+}
+
+// ================= listening =================
+// Six bands for the windows, forty for the skyline, a kick (the low end rising faster than it has been lately), a snare
+// (the same up top), the tempo from the time between kicks, and a drop (the energy jumping well above where it has
+// been). With the band, the beats come from its own clock instead, exactly.
+const AN = { bands: new Float32Array(6), sky: new Float32Array(40), prev: new Uint8Array(1024), fk: [], fs: [], kick: 0, snare: 0, beat: 0, last: 0, lastS: 0, ibi: [], period: 0.5, energy: 0, slow: 0, drop: 0, lastDrop: 0, t0: 0, bandBeat: -1 };
+function analyse(now, dt) {
+  const A = AN, decay = (v, tau) => v * Math.exp(-dt / tau);
+  A.kick = decay(A.kick, 0.13); A.snare = decay(A.snare, 0.1); A.drop = decay(A.drop, 1.4);
+  if (!AU.playing || !AU.an) {
+    // nothing playing: a gentle pretend beat, so the picture isn't dead
+    for (let i = 0; i < 6; i++) A.bands[i] *= 0.95; for (let i = 0; i < 40; i++) A.sky[i] = A.sky[i] * 0.96 + 0.04 * (0.15 + 0.1 * Math.sin(now / 900 + i * 0.6));
+    if (now - A.last > 600) { A.last = now; A.kick = 0.6; A.beat++; } A.period = 0.6; A.energy *= 0.99; return;
+  }
+  const an = AU.an, spec = AU.spec, n = 1024, hz = AU.ac.sampleRate / 2 / n; an.getByteFrequencyData(spec);
+  const avg = (a, b) => { const i0 = Math.max(1, Math.floor(a / hz)), i1 = Math.min(n - 1, Math.max(i0, Math.ceil(b / hz))); let t = 0; for (let i = i0; i <= i1; i++) t += spec[i]; return t / ((i1 - i0 + 1) * 255); };
+  const E = [20, 60, 150, 400, 1200, 4000, 14000]; for (let i = 0; i < 6; i++) { const v = avg(E[i], E[i + 1]); A.bands[i] = v > A.bands[i] ? v : A.bands[i] * 0.9 + v * 0.1; }
+  for (let i = 0; i < 40; i++) { const f0 = 40 * Math.pow(350, i / 40), f1 = 40 * Math.pow(350, (i + 1) / 40), v = avg(f0, f1); A.sky[i] = v > A.sky[i] ? v : A.sky[i] * 0.88 + v * 0.12; }
+  const flux = (a, b) => { const i0 = Math.max(1, Math.floor(a / hz)), i1 = Math.ceil(b / hz); let f = 0; for (let i = i0; i <= i1; i++) { const d = spec[i] - A.prev[i]; if (d > 0) f += d; } return f / (i1 - i0 + 1); };
+  const fk = flux(30, 150), fsn = flux(1500, 6000); A.prev.set(spec);
+  const hit = (F, v) => { F.push(v); if (F.length > 43) F.shift(); const m = F.reduce((a, b) => a + b, 0) / F.length, sd = Math.sqrt(F.reduce((a, b) => a + (b - m) ** 2, 0) / F.length); return F.length > 10 && v > m + 1.4 * sd && v > 4; };
+  if (AU.src === "band" && AU.bars.length) {
+    const t = AU.ac.currentTime, B = AU.bars.filter(x => x.t0 <= t).pop();
+    if (B) { const bt = Math.floor((t - B.t0) / (2.6 / 4)) + B.n * 4; if (bt !== A.bandBeat) { A.bandBeat = bt; A.kick = 1; A.beat++; A.last = now; A.period = 0.65; if (bt % 2 === 1) A.snare = 1; } }
+  } else {
+    if (hit(A.fk, fk) && now - A.last > 220) { const ibi = now - A.last; if (ibi < 1500) { A.ibi.push(ibi); if (A.ibi.length > 12) A.ibi.shift(); A.period = A.ibi.slice().sort((a, b) => a - b)[A.ibi.length >> 1] / 1000; } A.last = now; A.kick = 1; A.beat++; }
+    if (hit(A.fs, fsn) && now - A.lastS > 180) { A.lastS = now; A.snare = 1; }
+  }
+  const e = 0.45 * A.bands[1] + 0.3 * A.bands[3] + 0.25 * A.bands[5]; A.energy = A.energy * 0.9 + e * 0.1;
+  A.slow = now - A.t0 < 4000 ? Math.max(A.slow, A.energy) : A.slow * 0.997 + A.energy * 0.003;
+  if (A.energy > A.slow * 1.45 && A.energy > 0.25 && now - A.lastDrop > 8000 && now - A.t0 > 6000) { A.lastDrop = now; A.drop = 1; BG.pick = (BG.pick + 1) % TX.src.length; }
+}
+
+// ================= the scene =================
+// A synthwave night: the sim's own picture turning slowly in the sky, a striped sun, a skyline whose buildings are the
+// equaliser (forty bands, low to high), a grid floor rolling toward you on the beat, and in front the dancer: a house
+// or a diner with legs. It squashes on the kick, leans from beat to beat, steps its feet in turn, flaps its door on the
+// snare, and lights its windows by band (the diner's six windows are a six-band equaliser). Sparks fly on kicks.
+const S = document.createElement("canvas"), sx = S.getContext("2d");
+const BG = { rot: 0, pick: 0, roll: 0 }, LOOKS = ["House", "Diner", "Block party"], FMTS = [["9:16", 1080, 1920], ["1:1", 1080, 1080], ["16:9", 1920, 1080]];
+const ST = { look: 0, fmt: 0, sparks: [], spring: { y: 0, v: 0 }, title: null, titleAt: 0, wall: null, chrome: null };
+function size() {
+  const [, w, h] = FMTS[ST.fmt], k = COARSE ? 2 / 3 : 1;            // phones render at 720p so the video keeps up
+  S.width = Math.round(w * k); S.height = Math.round(h * k); const o = $("out"); o.width = S.width; o.height = S.height; if (GLX.gl) GLX.gl.viewport(0, 0, o.width, o.height);
+  fit(); ST.wall = null;
+}
+function fit() { const o = $("out"), m = o.parentElement, a = o.width / o.height, W = m.clientWidth, H = m.clientHeight; const w = Math.min(W, H * a); o.style.width = `${w}px`; o.style.height = `${w / a}px`; }
+function newTitle() { ST.titleAt = performance.now(); const c = document.createElement("canvas"); c.width = 1000; c.height = 380; drawLogo(c, AU.name || "Hexfield", strHash(AU.name || "x"), AU.src === "band" ? "live from the field" : ""); ST.title = c; AN.t0 = performance.now(); AN.slow = 0; }
+function tintedTex(hue, light) { const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); x.drawImage(TX.src[(BG.pick + 1) % TX.src.length], 0, 0, 256, 256); x.globalCompositeOperation = "color"; x.fillStyle = hsl(hue, 70, 50); x.fillRect(0, 0, 256, 256); x.globalCompositeOperation = light > 0 ? "screen" : "multiply"; x.fillStyle = light > 0 ? `rgba(255,255,255,${light})` : `rgba(0,0,0,${-light})`; x.fillRect(0, 0, 256, 256); return c; }
+function scene(now, dt) {
+  const W = S.width, H = S.height, x = sx, u = Math.min(W, H) / 6.2, hz = H * (W > H ? 0.6 : 0.62), A = AN, [h0, h1, h2, h3] = TX.hues, calm = RM ? 0.35 : 1;
+  // the sky: the sim's picture, turning, breathing on the kick
+  BG.rot += dt * (0.03 + 0.2 * A.energy) * calm; const src = TX.src[BG.pick % TX.src.length], R = Math.hypot(W, H) * (0.62 + 0.03 * A.kick * calm + 0.08 * A.drop);
+  x.save(); x.translate(W / 2, hz * 0.55); x.rotate(BG.rot); x.drawImage(src, -R, -R, R * 2, R * 2); x.restore();
+  const sky = x.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, "rgba(6,4,16,0.6)"); sky.addColorStop(0.7, hsl(h0, 70, 12, 0.35)); sky.addColorStop(1, hsl(h1, 90, 35, 0.4)); x.fillStyle = sky; x.fillRect(0, 0, W, hz);
+  // the sun: stripes cut through its lower half
+  const sr = u * (1.35 + 0.15 * A.bands[1]), sy = hz - u * 0.45, sg = x.createLinearGradient(0, sy - sr, 0, sy + sr); sg.addColorStop(0, hsl(h2, 100, 70)); sg.addColorStop(1, hsl(h0, 100, 55));
+  x.save(); x.beginPath(); x.arc(W / 2, sy, sr, 0, 7); x.clip(); x.fillStyle = sg; x.fillRect(W / 2 - sr, sy - sr, sr * 2, sr * 2); x.fillStyle = "rgba(6,4,16,0.9)"; for (let k = 0; k < 7; k++) { const y = sy + k * sr * 0.16 + ((now / 60) % (sr * 0.16)) * calm * 0.3; x.fillRect(W / 2 - sr, y, sr * 2, sr * 0.035 * (1 + k * 0.6)); } x.restore();
+  // the skyline: forty buildings, one per band, low on the left to high on the right
+  const bw = W / 40; for (let i = 0; i < 40; i++) { const v = A.sky[i], bh = u * 0.18 + Math.pow(v, 1.6) * H * 0.2, bx = i * bw, hue = TX.hues[i % 6];
+    x.fillStyle = hsl(hue, 45, 5 + v * 8); x.fillRect(bx + 1, hz - bh, bw - 2, bh);
+    x.shadowColor = hsl(hue, 100, 60); x.shadowBlur = u * 0.2 * v; x.fillStyle = hsl(hue, 100, 60 + v * 20, 0.35 + 0.65 * v); x.fillRect(bx + 1, hz - bh, bw - 2, Math.max(2, u * 0.035)); x.shadowBlur = 0;
+    for (let wy = hz - bh + u * 0.12; wy < hz - u * 0.06; wy += u * 0.16) if (((i * 7 + (wy | 0)) % 5) < 1 + v * 3) { x.fillStyle = hsl(hue, 100, 72, 0.3 + 0.6 * v); x.fillRect(bx + bw * 0.3, wy, bw * 0.4, u * 0.05); } }
+  // the floor: a grid rolling toward you, faster on the kick
+  BG.roll = (BG.roll + dt * (0.6 + 1.6 * A.kick) / Math.max(0.3, A.period) * calm) % 1;
+  x.fillStyle = hsl(h0, 60, 6); x.fillRect(0, hz, W, H - hz); x.strokeStyle = hsl(h0, 100, 62, 0.85); x.lineWidth = Math.max(1, u * 0.018); x.shadowColor = hsl(h0, 100, 60); x.shadowBlur = u * 0.15;
+  x.beginPath(); for (let k = 0; k < 14; k++) { const z = (k + 1 - BG.roll) / 14, y = hz + (H - hz) * z * z; x.moveTo(0, y); x.lineTo(W, y); }
+  for (let k = -12; k <= 12; k++) { x.moveTo(W / 2 + k * u * 0.08, hz); x.lineTo(W / 2 + k * u * 1.4, H); } x.stroke(); x.shadowBlur = 0;
+  // the dancer(s)
+  // the dancers stand where the lens magnifies, big
+  const gy = H * (W > H ? 0.86 : 0.8), look = ST.look, ud = u * (W > H ? 1.15 : W === H ? 1.2 : 1.5);
+  if (look === 0) dancer(x, "house", W / 2, gy, ud, 0);
+  else if (look === 1) dancer(x, "diner", W / 2, gy, ud * (W > H ? 1 : 0.72), 0);
+  else { dancer(x, "house", W * (W > H ? 0.34 : 0.3), gy, ud * (W > H ? 0.85 : 0.62), 0); dancer(x, "diner", W * (W > H ? 0.68 : 0.72), gy + u * 0.05, ud * (W > H ? 0.68 : 0.46), 1); }
+  // sparks
+  if (A.kick > 0.95 && ST.sparks.length < 220) for (let k = 0; k < 16; k++) ST.sparks.push({ x: W / 2 + (Math.random() - 0.5) * u * 2, y: gy - u * 2.2, vx: (Math.random() - 0.5) * u * 4, vy: -u * (2 + Math.random() * 3), life: 1.2, c: TX.hues[k % 6] });
+  for (let k = ST.sparks.length - 1; k >= 0; k--) { const p = ST.sparks[k]; p.life -= dt; if (p.life <= 0) { ST.sparks.splice(k, 1); continue; } p.vy += u * 6 * dt; p.x += p.vx * dt; p.y += p.vy * dt; x.fillStyle = hsl(p.c, 100, 65, Math.min(1, p.life)); x.fillRect(p.x, p.y, u * 0.05, u * 0.05); }
+  // the title: the track's own logo, for the first five seconds
+  const ta = (now - ST.titleAt) / 1000; if (ST.title && ta < 5.5) { const a = Math.min(1, ta / 0.5, (5.5 - ta) / 0.8); x.globalAlpha = a; const tw = W * 0.9, th = tw * 0.38; x.drawImage(ST.title, (W - tw) / 2, H * (W > H ? 0.04 : 0.08), tw, th); x.globalAlpha = 1; }
+  x.font = `700 ${Math.round(u * 0.12)}px "JetBrains Mono", monospace`; x.textAlign = "right"; x.fillStyle = "rgba(255,255,255,0.45)"; x.fillText("hexfield.org/vis", W - u * 0.15, H - u * 0.12);
+}
+// one dancer. The body's anchor is its middle at the bottom; legs hang below it to the ground
+function dancer(x, kind, cx, gy, u, alt) {
+  const A = AN, calm = RM ? 0.35 : 1, ph = clamp((performance.now() - A.last) / 1000 / Math.max(0.25, A.period), 0, 1), b = A.beat + alt;
+  const lean = (b % 2 ? 1 : -1) * Math.sin(Math.min(1, ph) * Math.PI * 0.5 + Math.PI * 0.5) * 0.09 * calm, hop = (A.kick * 0.22 + A.drop * 0.35) * u * calm;
+  const sxs = 1 + 0.12 * A.kick * calm, sys = 1 - 0.13 * A.kick * calm + 0.05 * A.snare * calm, leg = u * 0.55, by = gy - leg - hop;
+  const sp = ST.spring; sp.v += ((A.kick * 0.25) - sp.y) * 60 * 0.016 - sp.v * 0.12; sp.y += sp.v * 0.016;
+  const wide = kind === "diner" ? 1.45 : 0.8, legs = kind === "diner" ? 4 : 2;
+  // shadow, smaller when it hops
+  x.fillStyle = "rgba(0,0,0,0.45)"; x.beginPath(); x.ellipse(cx, gy + u * 0.04, u * wide * (1 - hop / u * 0.6), u * 0.12, 0, 0, 7); x.fill();
+  // legs, stepping in turn
+  x.lineCap = "round"; for (let i = 0; i < legs; i++) {
+    const lx = cx + (i - (legs - 1) / 2) * u * wide * 0.8 / Math.max(1, legs - 1) * 1.6, up = ((b + i) % 2 === 0 ? (1 - ph) : 0) * u * 0.22 * calm, fy = gy - up;
+    x.strokeStyle = "#0b0812"; x.lineWidth = u * 0.13; x.beginPath(); x.moveTo(lx, by); x.quadraticCurveTo(lx + u * 0.12 * (i % 2 ? 1 : -1), (by + fy) / 2, lx, fy - u * 0.05); x.stroke();
+    x.strokeStyle = hsl(TX.hues[2], 70, 55); x.lineWidth = u * 0.07; x.stroke();
+    x.fillStyle = "#fff"; x.strokeStyle = "#0b0812"; x.lineWidth = u * 0.03; x.beginPath(); x.ellipse(lx + u * 0.06, fy, u * 0.16, u * 0.08, 0, 0, 7); x.fill(); x.stroke();
+  }
+  x.save(); x.translate(cx, by); x.rotate(lean); x.scale(sxs, sys);
+  if (!ST.wall) ST.wall = { house: x.createPattern(tintedTex(TX.hues[1], 0.15), "repeat"), diner: x.createPattern(tintedTex(TX.hues[3], 0.35), "repeat") };
+  const ink = "#0b0812", lw = u * 0.05, B = A.bands;
+  if (kind === "house") {
+    const w = u * 0.8, h = u * 1.3, roofY = -h - u * 0.85 - sp.y * u;
+    x.fillStyle = hsl(TX.hues[0], 60, 35); x.strokeStyle = ink; x.lineWidth = lw; x.fillRect(w * 0.45, -h - u * 0.75 - sp.y * u * 0.6, u * 0.22, u * 0.5); x.strokeRect(w * 0.45, -h - u * 0.75 - sp.y * u * 0.6, u * 0.22, u * 0.5);
+    x.fillStyle = ST.wall.house; x.fillRect(-w, -h, w * 2, h); x.strokeRect(-w, -h, w * 2, h);
+    x.fillStyle = hsl(TX.hues[0], 70, 45); x.beginPath(); x.moveTo(-w * 1.22, -h); x.lineTo(0, roofY); x.lineTo(w * 1.22, -h); x.closePath(); x.fill(); x.stroke();
+    // windows: four bands, the top two with eyes that follow the lean
+    [[-0.5, -0.82, 1], [0.5, -0.82, 2], [-0.5, -0.4, 3], [0.5, -0.4, 4]].forEach(([wx, wy, k], i) => { const v = B[k], X = wx * w - u * 0.2, Y = wy * h, s = u * 0.4;
+      x.shadowColor = hsl(48, 100, 60); x.shadowBlur = u * 0.4 * v; x.fillStyle = hsl(46, 100, 18 + 62 * v); x.fillRect(X, Y, s, s); x.shadowBlur = 0; x.strokeRect(X, Y, s, s);
+      if (i < 2) { x.fillStyle = ink; x.beginPath(); x.arc(X + s / 2 + lean * u * 1.4, Y + s * 0.55, s * 0.14, 0, 7); x.fill(); } });
+    // the door flaps on the snare
+    const dw = u * 0.36 * (1 - 0.75 * A.snare), dh = u * 0.62; x.fillStyle = hsl(48, 100, 70, 0.9); x.fillRect(-u * 0.18, -dh, u * 0.36, dh); x.fillStyle = hsl(TX.hues[3], 60, 30); x.fillRect(-u * 0.18, -dh, dw, dh); x.strokeRect(-u * 0.18, -dh, u * 0.36, dh);
+  } else {
+    const w = u * 1.45, h = u * 1.0, r = h * 0.35;
+    const g = x.createLinearGradient(0, -h, 0, 0); [0, 0.2, 0.45, 0.5, 0.7, 1].forEach((t, i) => g.addColorStop(t, ["#f4f6fb", "#9aa3b6", "#e8ecf3", "#56607a", "#c9d0de", "#7b849a"][i]));
+    x.fillStyle = g; x.beginPath(); x.roundRect(-w, -h, w * 2, h, r); x.fill(); x.globalAlpha = 0.35; x.fillStyle = ST.wall.diner; x.fill(); x.globalAlpha = 1; x.strokeStyle = ink; x.lineWidth = lw; x.stroke();
+    x.fillStyle = hsl(TX.hues[0], 80, 45); x.fillRect(-w + r * 0.3, -h * 0.18, w * 2 - r * 0.6, h * 0.08);
+    // six windows: a six-band equaliser
+    for (let i = 0; i < 6; i++) { const v = B[i], X = -w * 0.86 + i * w * 0.3, Y = -h * 0.78, s = w * 0.24; x.shadowColor = hsl(TX.hues[i % 6], 100, 60); x.shadowBlur = u * 0.5 * v; x.fillStyle = hsl(TX.hues[i % 6], 90, 15 + 60 * v); x.fillRect(X, Y, s, h * 0.42); x.shadowBlur = 0; x.strokeRect(X, Y, s, h * 0.42);
+      x.fillStyle = hsl(48, 100, 80, 0.85); x.fillRect(X + s * 0.1, Y + h * 0.42 * (1 - v), s * 0.8, Math.max(2, h * 0.42 * v * 0.15)); }
+    // the sign: neon, on a spring
+    const sy = -h - u * 0.62 - ST.spring.y * u * 0.8; x.strokeStyle = ink; x.lineWidth = lw; x.beginPath(); x.moveTo(-w * 0.35, -h); x.lineTo(-w * 0.35, sy + u * 0.4); x.moveTo(w * 0.35, -h); x.lineTo(w * 0.35, sy + u * 0.4); x.stroke();
+    x.fillStyle = "#120a1e"; x.beginPath(); x.roundRect(-w * 0.62, sy - u * 0.05, w * 1.24, u * 0.5, u * 0.1); x.fill(); x.stroke();
+    x.globalAlpha = 0.55 + 0.45 * Math.min(1, B[3] * 2.2); drawTitle(x, "DINER", fontStyle(strHash((AU.name || "") + "sign")), 0, sy + u * 0.2, w * 1.1, u * 0.42); x.globalAlpha = 1;
+    const dw = u * 0.3 * (1 - 0.75 * A.snare); x.fillStyle = hsl(48, 100, 70, 0.9); x.fillRect(w * 0.62, -h * 0.82, u * 0.3, h * 0.8); x.fillStyle = "#6e7891"; x.fillRect(w * 0.62, -h * 0.82, dw, h * 0.8); x.strokeRect(w * 0.62, -h * 0.82, u * 0.3, h * 0.8);
+  }
+  x.restore();
+}
+
+// ================= the lens =================
+// The whole frame through a fisheye: the middle swells toward you on the bass and the kick, the edges bend round,
+// colour splits a little at the rim on the snare, and a vignette closes the corners. Flashes stay soft (and off if
+// your device asks for reduced motion).
+const GLX = { gl: null };
+function lensInit() {
+  const gl = $("out").getContext("webgl2", { premultipliedAlpha: false, antialias: false }); if (!gl) return false; GLX.gl = gl;
+  const vs = `#version 300 es
+out vec2 v; void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); v = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+  const fs = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D t; uniform float k, ca, flash, aspect;
+vec3 at(vec2 p, float s) { vec2 q = p * s * 0.5 + 0.5; q.y = 1.0 - q.y; if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec3(0.0); return texture(t, q).rgb; }
+void main() {
+  vec2 p = v * 2.0 - 1.0, a = p * vec2(aspect, 1.0); float r2 = dot(a, a) / (aspect * aspect + 1.0);
+  float s = (1.0 - k) + k * r2;                      // the middle magnified, the rim as it was
+  vec3 c = vec3(at(p, s * (1.0 + ca)).r, at(p, s).g, at(p, s * (1.0 - ca)).b);
+  c *= 1.0 - 0.55 * smoothstep(0.35, 1.0, r2);
+  c += flash * 0.12;
+  o = vec4(c, 1.0);
+}`;
+  const sh = (ty, src) => { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(P); gl.useProgram(P); GLX.P = P;
+  GLX.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, GLX.tex); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  GLX.vao = gl.createVertexArray(); GLX.u = n => gl.getUniformLocation(P, n); return true;
+}
+function lens() {
+  const gl = GLX.gl, A = AN, calm = RM ? 0.3 : 1; gl.bindTexture(gl.TEXTURE_2D, GLX.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, S);
+  gl.uniform1f(GLX.u("k"), (0.22 + 0.18 * A.bands[1] + 0.1 * A.kick) * calm); gl.uniform1f(GLX.u("ca"), (0.004 + 0.02 * A.snare) * calm); gl.uniform1f(GLX.u("flash"), RM ? 0 : 0.6 * A.drop + 0.25 * A.kick * A.bands[1]); gl.uniform1f(GLX.u("aspect"), S.width / S.height);
+  gl.bindVertexArray(GLX.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ================= recording =================
+// The video is what you see, with the sound. With a song, Record starts it from the top and stops at its end, so the
+// video is the whole track; with the band, it runs until you stop it (ten minutes at most).
+const REC = { on: false };
+function startRec() {
+  if (!AU.playing && AU.src !== "band") { toast("Pick a song or play the band first."); return; }
+  if (!window.MediaRecorder || !$("out").captureStream) { toast("Recording isn't supported in this browser."); return; }
+  const stream = $("out").captureStream(30); for (const tr of AU.dest.stream.getAudioTracks()) stream.addTrack(tr);
+  const mime = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  let mr; try { mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 12000000, audioBitsPerSecond: 192000 } : undefined); } catch (e) { toast("Recording failed to start."); return; }
+  Object.assign(REC, { on: true, mr, chunks: [], mime: mr.mimeType || mime, t0: performance.now() });
+  mr.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+  mr.onstop = () => { const blob = new Blob(REC.chunks, { type: REC.mime || "video/webm" }), ext = /mp4/.test(REC.mime) ? "mp4" : "webm", a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${(AU.name || "hexfield").replace(/[^\w\- ]+/g, "").trim() || "hexfield"} - hexfield visualiser.${ext}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast(`Saved: ${(blob.size / 1048576).toFixed(1)} MB ${ext.toUpperCase()}`); };
+  mr.start(1000);
+  if (AU.src === "song" && AU.el) { AU.el.currentTime = 0; AU.el.play(); AU.playing = true; newTitle(); }
+  REC.limit = setTimeout(() => { if (REC.on) stopRec(); }, 600000); ui();
+}
+function stopRec() { if (!REC.on) return; REC.on = false; clearTimeout(REC.limit); try { REC.mr.stop(); } catch (e) {} ui(); }
+
+// ================= the four buttons =================
+function ui() {
+  $("bSrc").textContent = AU.src === "song" ? "Source: song" : AU.src === "band" ? "Source: band" : "Pick a song";
+  $("bLook").textContent = LOOKS[ST.look]; $("bFmt").textContent = FMTS[ST.fmt][0];
+  $("bRec").textContent = REC.on ? `Stop ● ${Math.round((performance.now() - REC.t0) / 1000)}s` : "Record"; $("bRec").setAttribute("aria-pressed", String(REC.on));
+  $("what").textContent = AU.src ? `${AU.playing ? "▶" : "❚❚"} ${AU.name}` : "Pick a song, or play the band";
+}
+$("bSrc").addEventListener("click", () => { if (REC.on) return; if (AU.src === "song" && AU.el) playBand(); else { audio(); $("file").value = ""; $("file").click(); } });
+$("file").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) playSong(f); });
+$("bLook").addEventListener("click", () => { ST.look = (ST.look + 1) % LOOKS.length; ui(); });
+$("bFmt").addEventListener("click", () => { if (REC.on) return; ST.fmt = (ST.fmt + 1) % FMTS.length; size(); ui(); });
+$("bRec").addEventListener("click", () => REC.on ? stopRec() : startRec());
+$("out").addEventListener("click", () => {
+  if (!AU.src) { audio(); $("file").value = ""; $("file").click(); return; }
+  if (AU.src === "song" && AU.el) { if (AU.el.paused) { AU.el.play(); AU.playing = true; } else { AU.el.pause(); AU.playing = false; } }
+  else if (AU.src === "band") { AU.playing = !AU.playing; AU.band.port.postMessage({ t: "on", v: AU.playing }); }
+  ui();
+});
+addEventListener("resize", fit);
+
+// ================= go =================
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  try { analyse(now, dt); scene(now, dt); lens(); if (REC.on && (now | 0) % 500 < 20) ui(); } catch (e) { console.error(e); }
+  requestAnimationFrame(frame);
+}
+(async () => {
+  size(); if (!lensInit()) { toast("This browser has no WebGL2, which the lens needs."); return; }
+  ui(); await loadTextures(); ST.wall = null; newTitle(); requestAnimationFrame(frame);
+})();
+window.__vis = { AN, AU, ST, REC, playBand, startRec, stopRec, look: k => { ST.look = k; ui(); }, fmt: k => { ST.fmt = k; size(); ui(); } };
+})();
+</script>
