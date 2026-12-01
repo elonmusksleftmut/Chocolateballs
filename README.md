@@ -415,22 +415,32 @@ In More. The scene is drawn as grey mass, and its colour comes from a grid of ra
 - **Depth mode** keeps all its light in one buffer, so it gets one body and one array, drawn in its final pass. Its bend comes from every layer's particles together, and with the band it shows the chord's root. There, a region's colour is read from the blurred light, so a whole region agrees on one colour.
 - The rows are fine (112 across the flat view, about 120 in depth mode) so they blend at viewing distance; the effect is stronger the further away the screen is. Particles and outlines are hidden while it's on, and recordings capture what's on screen.
 
-## Channels (hexfield.org/tv)
+## Free Cable (hexfield.org/tv)
 
-A side tab for testing what Hexfield has learnt. It's in More, under Channels.
+A cartoon television in a dim room, with a tape deck on top. It dreams its channels from public-domain film, writes its shows as it goes, and records them to a tape you keep. It's in More, under Channels.
 
-- **Static first:** every channel starts as static.
-- **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, and quiz, contest or game-show films where the collection has them). Tobacco ads are left out. A film is picked only if it has at least 12 frames, evenly spaced, from archive.org's own thumbnails. Archive.org's images can't be read by other sites' pages, so they come through hexfield.org. The film's title links to it on archive.org.
-- **Next-pixel prediction:** each frame is learnt as it arrives, at 80 × 60. For every pixel, the predictor keeps a small sample of the colours that followed its neighbourhood: the pixels to its left and above, and the same spot in the frame before. Neighbourhoods are matched on coarse colour (64 values) so shapes are recognised again; pixels are painted in full colour (512 values).
-- **Dreaming:** the screen is painted line by line, each pixel drawn from what followed its neighbourhood in the footage. It backs off from the largest neighbourhood to smaller ones when a large one hasn't been seen. Now and then a frame begins from footage it has really watched, so the dream keeps returning to the channel. The share of static falls as it watches: after 30 frames of a 1956 film, 96% of the picture was dreamt.
-- **Hand:** repaints the dream in the hand the main page has learnt, read from the same browser storage:
-  - colours softened toward its palette, over its ground;
-  - stroke lengths and turns from the latest moment it caught;
-  - pens running along the dream's edges;
-  - its glaze and taper.
+- **The set:** an original cartoon cathode-ray set: wooden cabinet, cream bezel, curved glass with scanlines, rabbit ears, a speaker grille and three knobs. Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
+  - **Channel:** the channels, by number.
+  - **Picture:** Dream (the predictor's picture) or Hand (repainted in the hand Hexfield has learnt).
+  - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the shows read aloud).
   
-  If nothing has been learnt yet it says so and uses a plain hand.
-- **Buttons:** Next (or the arrow keys), Hand, Sound (a tube hiss that quietens as the picture settles; off until pressed), and Hexfield, which goes back.
+  Home goes back to Hexfield. It fits a phone screen without scrolling.
+- **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows where the collection has them; no tobacco ads), at least 12 frames from archive.org's own thumbnails, fetched through hexfield.org. The film's title links to it.
+- **Dreaming:** a next-pixel predictor learns each frame as it arrives, at 80 × 60. For each pixel it keeps a small sample of the colours that followed its neighbourhood: the pixels to the left and above, and the same spot in the frame before, matched on coarse colour. The screen is painted line by line from what it learnt, backing off to smaller neighbourhoods; now and then a frame begins from footage it really watched. The static fades as it watches.
+- **The shows:** each channel carries a show of its own, worked out from the channel itself, so the same channel shows the same show to everyone. A show has a name, a format, a cast of three (each with their own voice), a setting, a premise and a catchphrase, and its episodes count on.
+  - **Formats:** sitcom (a theme-style "Meet…" opening, a mix-up, a tag), anthology with a twist ("Picture…", ending on a turn), game show, commercial and late news.
+  - **Writing:** episodes are written on the fly from the format's formula, filled from the show's bible and the colour the channel is showing at the time. All the lines are original; no real show's characters or catchphrases.
+  - **Playing:** episodes play as big cartoon subtitles. On Voice, the browser's own speech reads them, a different voice and pitch for each character. Between episodes: "We'll be right back".
+- **The tape deck:** it records every episode you watch: the script, when it aired, and four frames of what the channel dreamt.
+  - **◀◀ and ▶▶** step through the tape.
+  - **▶** plays it back, with the recorded frames fading one into the next under the subtitles (and the voices), and ■ stops.
+  - **The counter** opens the tape's index, searchable by show, title, channel or any line.
+- **The tape is the key:** ⏏ saves the whole tape as a `.tape` file and erases it from the browser:
+  - each channel's learnt picture (its neighbourhood samples, colour counts and last real frames);
+  - where every show is up to;
+  - the full history.
+  
+  With a blank tape, ⏏ takes one instead: insert a `.tape` file and everything comes back, and the shows carry on from the next episode. Nothing is kept on the server. Until you eject, the browser keeps the tape and the learnt pictures between visits. In a test, a tape with one channel and one episode was 219 KB.
 
 ## Keeping it smooth
 
