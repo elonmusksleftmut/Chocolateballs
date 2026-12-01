@@ -362,8 +362,11 @@ const modelOf = k => { if (!S.models.has(k)) S.models.set(k, model()); return S.
 let teachN = 0;
 function teachOne(kind) { const W = world(), M = modelOf(kind); const g = shotPaint(kind, mul(strHash(kind + ":" + (teachN++) + ":" + Date.now())), W); train(M, g); if (M.real.length > 24) M.real.shift(); }
 async function teach() {
-  for (let k = 0; k < 12; k++) for (const kind of KINDS) { if (modelOf(kind).frames < 12) teachOne(kind); await new Promise(r => setTimeout(r, 0)); }
-  setInterval(() => { const kind = KINDS[teachN % KINDS.length]; if (modelOf(kind).frames < 60) teachOne(kind); }, 900);
+  // close-ups and your room have the most detail to learn, so they start with more
+  const want = k => ["robot", "alien", "human", "zoo"].includes(k) ? 22 : 12;
+  for (let k = 0; k < 22; k++) for (const kind of KINDS) { if (modelOf(kind).frames < want(kind)) teachOne(kind); await new Promise(r => setTimeout(r, 0)); }
+  // then, in the background, whichever kind of shot knows least
+  setInterval(() => { const kind = KINDS.slice().sort((a, b) => modelOf(a).frames / want(a) - modelOf(b).frames / want(b))[0]; if (modelOf(kind).frames < 90) teachOne(kind); }, 900);
 }
 async function feedFilm() {
   // every channel's frames in turn, one at a time

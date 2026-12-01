@@ -324,17 +324,28 @@ function evalS(st, M, me) {
     s += (side === me ? 1 : -1) * (T.val + (T.grunt ? adv * 1.5 : 0) + (T.crown && race ? adv * 12 : 0)); }
   return s;
 }
+// a time budget: the search deepens one move at a time, and when the clock runs out it plays the best move from the
+// deepest search it finished, so a slow phone gets a quick answer and a fast one a deep one
+let DEADLINE = Infinity, NODES = 0;
+const TIMEUP = new Error("time");
 function search(st, M, d, a, b, me) {
+  if ((++NODES & 255) === 0 && performance.now() > DEADLINE) throw TIMEUP;
   if (st.over) return st.winner === me ? 1e5 + d : -1e5 - d;
   if (!d) return evalS(st, M, me);
   const ms = gen(st, st.side, M).sort((p, q) => (q.k === 1 || q.k === 2) - (p.k === 1 || p.k === 2));
   if (st.side === me) { let v = -Infinity; for (const m of ms) { v = Math.max(v, search(apply(st, m, M), M, d - 1, a, b, me)); a = Math.max(a, v); if (a >= b) break; } return v; }
   let v = Infinity; for (const m of ms) { v = Math.min(v, search(apply(st, m, M), M, d - 1, a, b, me)); b = Math.min(b, v); if (a >= b) break; } return v;
 }
-function bestMove(st, M, depth) {
-  const me = st.side, ms = gen(st, me, M); let best = null, bv = -Infinity;
-  for (const m of ms) { const v = search(apply(st, m, M), M, depth - 1, -Infinity, Infinity, me) + Math.random() * (depth === 1 ? 14 : 3); if (v > bv) { bv = v; best = m; } }
-  return best;
+function bestMove(st, M, depth, budget = 700) {
+  const me = st.side; let ms = gen(st, me, M), best = ms[0] || null; DEADLINE = performance.now() + budget; NODES = 0; CH.reached = 0;
+  try {
+    for (let d = 1; d <= depth; d++) {
+      let b = null, bv = -Infinity; const scored = [];
+      for (const m of ms) { const v = search(apply(st, m, M), M, d - 1, -Infinity, Infinity, me) + Math.random() * (depth === 1 ? 14 : 3); scored.push([v, m]); if (v > bv) { bv = v; b = m; } }
+      best = b; CH.reached = d; ms = scored.sort((x, y) => y[0] - x[0]).map(x => x[1]);   // the best first next time round
+    }
+  } catch (e) { if (e !== TIMEUP) throw e; }
+  DEADLINE = Infinity; return best;
 }
 // ----- the commentator: he expects ordinary chess. Ordinary-looking moves he names, confidently and wrongly. Anything
 // else stuns him; the third time he sees a thing he claims he saw it coming.

@@ -2261,7 +2261,9 @@ vec3 blobField(vec2 q, out ivec3 lead) {
   vec3 f = vec3(0.0), best = vec3(0.0); lead = ivec3(0);
   for (int i = 0; i < 12; i++) { if (i >= u_nb) break; vec4 b = u_bl[i]; vec2 e = q - b.xy; float c = b.z * b.z / (dot(e, e) + 1e-5);
     int d = int(b.w + 0.5); f[d] += c; if (c > best[d]) { best[d] = c; lead[d] = i; } }
-  return f;
+  // the strongest blob, plus a share of the rest: blobs flow together where they meet, without the whole crowd of them
+  // adding up into one mass
+  return best + 0.3 * (f - best);
 }
 // which line a pixel row is on: lines are one pixel thick and u_lp pixels apart. dir 0 drifts up, 1 down, 2 streams out
 // from eye level both ways. The offset counts lines and moves in whole pixels, so the lines stay sharp and evenly spaced.
@@ -2764,12 +2766,25 @@ const BLOB = { list: [], max: 10 };
 function blobHead(li, nx, ny) {
   const L = view.layers[li], hd = L && L.heads; if (!hd || hd.length < 7) return null;
   const n = hd.length / 7; if (nx === undefined) return { l: li, j: ((Math.random() * n) | 0) * 7 };
-  let best = 0, bd = 1e9; for (let k = 0; k < 32; k++) { const j = ((Math.random() * n) | 0) * 7, [x, y] = proj(hd[j], hd[j + 1], hd[j + 2]), d = (x - nx) ** 2 + (y - ny) ** 2; if (d < bd) { bd = d; best = j; } }
+  let best = 0, bd = 1e9; for (let k = 0; k < 32; k++) { const j = ((Math.random() * n) | 0) * 7, [x, y] = blobAt({ l: li, j }) || [0, 0], d = (x - nx) ** 2 + (y - ny) ** 2; if (d < bd) { bd = d; best = j; } }
   return { l: li, j: best };
 }
-function blobAt(A) { const hd = view.layers[A.l] && view.layers[A.l].heads; if (!hd || A.j + 2 >= hd.length) return null; return proj(hd[A.j], hd[A.j + 1], hd[A.j + 2]); }
+// in 3D every particle projects into one ball in the middle, so there the blobs follow their particles relative to the
+// cloud's own middle and spread, stretched to fill the frame
+function blobAt(A) {
+  const hd = view.layers[A.l] && view.layers[A.l].heads; if (!hd || A.j + 2 >= hd.length) return null; const p = proj(hd[A.j], hd[A.j + 1], hd[A.j + 2]), C = BLOB.cloud;
+  return C ? [0.5 + Math.tanh((p[0] - C.mx) / C.s * 0.9) * 0.44, 0.5 + Math.tanh((p[1] - C.my) / C.s * 0.9) * 0.44] : p;
+}
+function blobCloud() {
+  if (view.space !== "3d") { BLOB.cloud = null; return; }
+  let n = 0, mx = 0, my = 0, v = 0; const pts = [];
+  for (const L of view.layers) { const hd = L.heads; if (!hd) continue; for (let j = 0; j < hd.length && pts.length < 400; j += 7 * 3) pts.push(proj(hd[j], hd[j + 1], hd[j + 2])); }
+  for (const [x, y] of pts) { mx += x; my += y; n++; } if (!n) { BLOB.cloud = null; return; } mx /= n; my /= n; for (const [x, y] of pts) v += (x - mx) ** 2 + (y - my) ** 2;
+  const s = Math.max(0.02, Math.sqrt(v / n)), C = BLOB.cloud; BLOB.cloud = C ? { mx: C.mx * 0.9 + mx * 0.1, my: C.my * 0.9 + my * 0.1, s: C.s * 0.9 + s * 0.1 } : { mx, my, s };
+}
 function blobOther(li, live) { const o = live.filter(k => k !== li); return o.length ? o[(Math.random() * o.length) | 0] : li; }
 function blobStep(dt, order, hues) {
+  blobCloud();
   const live = order.map(L => view.layers.indexOf(L)).filter(k => k >= 0), depth = new Map(live.map((k, i) => [k, i])), B = BLOB.list;
   if (!live.length) { B.length = 0; return; }
   // a new blob pairs a particle with the nearest one on another layer, so blobs start all over the picture, not at the
@@ -2787,6 +2802,7 @@ function blobStep(dt, order, hues) {
     const mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2, d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
     const ox = b.x, oy = b.y; b.x += (mx - b.x) * k; b.y += (my - b.y) * k;
     b.v += ((dt > 0 ? Math.hypot(b.x - ox, b.y - oy) / dt : 0) - b.v) * kr; vm += b.v;
+    // in 3D every particle is inside one ball, so blobs there stay smaller or they'd all fuse into it
     b.r += (Math.max(0.03, Math.min(0.085, 0.2 * d + 0.02)) - b.r) * kr;
     const da = depth.get(b.a.l) ?? 0, db = depth.get(b.b.l) ?? 0; b.d = Math.round((da + db) / 2 + 0.01);
     const h1 = hues[da] ?? 0, h2 = hues[db] ?? 0, dh = ((h2 - h1 + 9) % 6) - 3; b.hue = (h1 + Math.round(dh / 2) + 6) % 6;
