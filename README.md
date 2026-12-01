@@ -421,12 +421,19 @@ A cartoon television in a dim room, with a tape deck on top. It dreams its chann
 
 - **The set:** an original cartoon cathode-ray set: wooden cabinet, cream bezel, curved glass with scanlines, rabbit ears, a speaker grille and three knobs. Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
   - **Channel:** the channels, by number.
-  - **Picture:** Dream (the predictor's picture) or Hand (repainted in the hand Hexfield has learnt).
+  - **Picture:** Dream (the predictor's picture) or Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt).
   - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the shows read aloud).
   
   Home goes back to Hexfield. It fits a phone screen without scrolling.
 - **What it watches:** each channel is a public-domain film from the Prelinger Archives on archive.org (old television, commercials, quizzes and game shows where the collection has them; no tobacco ads), at least 12 frames from archive.org's own thumbnails, fetched through hexfield.org. The film's title links to it.
 - **Dreaming:** a next-pixel predictor learns each frame as it arrives, at 80 × 60. For each pixel it keeps a small sample of the colours that followed its neighbourhood: the pixels to the left and above, and the same spot in the frame before, matched on coarse colour. The screen is painted line by line from what it learnt, backing off to smaller neighbourhoods; now and then a frame begins from footage it really watched. The static fades as it watches.
+- **Hand, as penmanship:** the Hand picture draws a little each frame, and every few seconds starts a fresh drawing from the latest dream over the last one as it fades. A drawing is built in this order:
+  1. a soft glaze of the dream's own colours;
+  2. contour lines round its light and dark masses (marching squares on the dream's grid);
+  3. loose cross-hatching laid along the edges in the picture, with stroke lengths and turns from the learnt hand, and one layer more for each step of tone.
+  
+  The hatches carry the pen's habits: flat-ended straights carried past their joints, a thin gap of ground cut into the strokes behind, darks first and lights last, and toward eye level from above and below.
+- **The shows' sounds** (on Hiss or Voice): each show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. Applause is a crackle of clapping, laughter a studio chuckle, a game show rings bells or a buzzer, and the break plays a three-note sting.
 - **The shows:** each channel carries a show of its own, worked out from the channel itself, so the same channel shows the same show to everyone. A show has a name, a format, a cast of three (each with their own voice), a setting, a premise and a catchphrase, and its episodes count on.
   - **Formats:** sitcom (a theme-style "Meet…" opening, a mix-up, a tag), anthology with a twist ("Picture…", ending on a turn), game show, commercial and late news.
   - **Writing:** episodes are written on the fly from the format's formula, filled from the show's bible and the colour the channel is showing at the time. All the lines are original; no real show's characters or catchphrases.

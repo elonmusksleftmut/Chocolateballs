@@ -252,6 +252,71 @@ function handPaint(g) {
   }
 }
 
+// ----- penmanship: the Hand picture draws from what it believes the dream shows, a little each frame. A drawing is:
+// a soft glaze of the dream's own colours; contour lines round its light and dark masses; then loose cross-hatching
+// laid along the edges in the picture (across the brightness gradient), its lengths and turns from the learnt hand,
+// one layer more for each step of tone. Every hatch is a run of flat-ended straights carried past their joints, cut
+// into the strokes behind it with a thin gap of ground, and the hatching goes back to front: the darks first, the
+// lights last, from the top down to eye level and from the bottom up. Every few seconds a fresh drawing starts from
+// the latest dream, over the last one as it fades.
+const PEN = { job: null, t: 0 };
+function penPlan(g) {
+  const H = S.H || {}, gr = H.ground || [18, 18, 24], lumOf = i => (PAL[i * 3] * 0.3 + PAL[i * 3 + 1] * 0.59 + PAL[i * 3 + 2] * 0.11) / 255;
+  // the belief: smoothed tone and the edge direction, on the dream's own grid
+  let T = new Float32Array(N); for (let i = 0; i < N; i++) T[i] = lumOf(g[i]);
+  for (let pass = 0; pass < 2; pass++) { const t = T.slice(); for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { let a = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < GW && yy < GH) { a += t[yy * GW + xx]; n++; } } T[y * GW + x] = a / n; } }
+  const EX = new Float32Array(N), EY = new Float32Array(N);
+  for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) { const gx = T[y * GW + x + 1] - T[y * GW + x - 1], gy = T[(y + 1) * GW + x] - T[(y - 1) * GW + x]; EX[y * GW + x] = gx * gx - gy * gy; EY[y * GW + x] = 2 * gx * gy; }
+  for (let pass = 0; pass < 3; pass++) { const ax = EX.slice(), ay = EY.slice(); for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) { let sx2 = 0, sy2 = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { sx2 += ax[(y + dy) * GW + x + dx]; sy2 += ay[(y + dy) * GW + x + dx]; } EX[y * GW + x] = sx2; EY[y * GW + x] = sy2; } }
+  const tone = (x, y) => T[Math.max(0, Math.min(GH - 1, y | 0)) * GW + Math.max(0, Math.min(GW - 1, x | 0))];
+  // along the edge: perpendicular to the gradient (the structure tensor's angle, halved, turned a quarter)
+  const along = (x, y) => { const q = Math.max(0, Math.min(GH - 1, y | 0)) * GW + Math.max(0, Math.min(GW - 1, x | 0)); return Math.atan2(EY[q], EX[q]) / 2 + Math.PI / 2; };
+  const colAt = (x, y) => SOFT[g[Math.max(0, Math.min(GH - 1, y | 0)) * GW + Math.max(0, Math.min(GW - 1, x | 0))]];
+  const k = 640 / GW, jobs = [];
+  // 1. the glaze: the dream's colours, blurred, laid thin over the fading last drawing
+  jobs.push(() => { px.fillStyle = `rgba(${gr},0.28)`; px.fillRect(0, 0, 640, 480); px.save(); px.filter = "blur(10px)"; px.globalAlpha = 0.22; px.imageSmoothingEnabled = true; px.drawImage(small, 0, 0, 640, 480); px.restore(); });
+  // 2. contours round the masses
+  for (const L of [0.25, 0.42, 0.58, 0.75]) jobs.push(() => {
+    px.lineCap = "butt"; px.strokeStyle = `rgba(${SOFT[g[(GH >> 1) * GW + (GW >> 1)]]},0.28)`; px.lineWidth = 1; px.beginPath();
+    for (let y = 0; y < GH - 1; y++) for (let x = 0; x < GW - 1; x++) {
+      const a = T[y * GW + x], b = T[y * GW + x + 1], c = T[(y + 1) * GW + x + 1], d = T[(y + 1) * GW + x], m = (a > L ? 8 : 0) | (b > L ? 4 : 0) | (c > L ? 2 : 0) | (d > L ? 1 : 0); if (!m || m === 15) continue;
+      const f = (p, q) => (L - p) / ((q - p) || 1e-6), P = { t: [x + f(a, b), y], r: [x + 1, y + f(b, c)], b: [x + f(d, c), y + 1], l: [x, y + f(a, d)] };
+      const segs = { 1: "lb", 2: "br", 3: "lr", 4: "tr", 5: "ltbr", 6: "tb", 7: "lt", 8: "lt", 9: "tb", 10: "trlb", 11: "tr", 12: "lr", 13: "br", 14: "lb" }[m];
+      for (let i = 0; i < segs.length; i += 2) { const A = P[segs[i]], Bq = P[segs[i + 1]]; px.moveTo((A[0] + 0.5) * k, (A[1] + 0.5) * k); px.lineTo((Bq[0] + 0.5) * k, (Bq[1] + 0.5) * k); }
+    }
+    px.stroke();
+  });
+  // 3. hatching, layer by layer of tone, back to front
+  const strokes = [], LAY = [[0.12, 0], [0.38, Math.PI / 2], [0.6, Math.PI / 4], [0.8, -Math.PI / 4]];
+  LAY.forEach(([t0, off]) => { for (let y = 0; y < GH; y += 1.25) for (let x = 0; x < GW; x += 1.25) {
+    const u = x + rnd() * 1.25, v = y + rnd() * 1.25, t = tone(u, v); if (t < t0 || rnd() > (t - t0) / 0.15) continue;
+    let th = along(u, v) + off + ((pickC(TURN) + rnd()) / 36 * 2 - 1) * 0.12, qx = u, qy = v; const pts = [[qx, qy]], n = 2 + ((rnd() * 2) | 0);
+    const sl = Math.max(0.5, Math.min(2.2, Math.pow(2, (pickC(LEN) + rnd()) * 11 / 24 - 11) * GW * 0.5));
+    for (let i = 0; i < n; i++) { th += ((pickC(TURN) + rnd()) / 36 * 2 - 1) * 0.08; qx += Math.cos(th) * sl; qy += Math.sin(th) * sl; pts.push([qx, qy]); }
+    strokes.push({ pts, t, col: colAt(u, v), y: v / GH });
+  } });
+  strokes.sort((a, b) => (Math.floor(a.t * 6) - Math.floor(b.t * 6)) || (Math.abs(b.y - 0.5) - Math.abs(a.y - 0.5)));
+  const glaze = (S.H && S.H.glaze) || 0.8;
+  for (let i = 0; i < strokes.length; i += 120) { const batch = strokes.slice(i, i + 120); jobs.push(() => {
+    px.lineCap = "butt";
+    for (const st of batch) {
+      const w = 0.9 + st.t * 1.4, gap = `rgba(${gr},0.3)`, ink = `rgba(${st.col},${((0.38 + 0.4 * st.t) * glaze).toFixed(3)})`;
+      for (const [style, lw] of [[gap, w * 1.8], [ink, w]]) {
+        px.strokeStyle = style; px.lineWidth = lw;
+        for (let j = 0; j + 1 < st.pts.length; j++) {
+          const [ax, ay] = st.pts[j], [bx, by] = st.pts[j + 1], dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1, e = lw * 0.55 / k;
+          px.beginPath(); px.moveTo((ax - dx / l * e) * k, (ay - dy / l * e) * k); px.lineTo((bx + dx / l * e) * k, (by + dy / l * e) * k); px.stroke();
+        }
+      }
+    }
+  }); }
+  return jobs;
+}
+function penStep(g, now) {
+  if (!PEN.job || (!PEN.job.length && now - PEN.t > 3500)) { PEN.job = penPlan(g); PEN.t = now; }
+  const t0 = performance.now(); while (PEN.job.length && performance.now() - t0 < 7) PEN.job.shift()();
+}
+
 // ----- the picture
 const img = sx.createImageData(GW, GH);
 function staticAmount(M) { return M ? 0.75 / (1 + M.frames / 1.5) + 0.008 : 1; }
@@ -284,9 +349,9 @@ function draw(now) {
   for (let i = 0; i < N; i++) { const c = g[i]; img.data[i * 4] = PAL[c * 3]; img.data[i * 4 + 1] = PAL[c * 3 + 1]; img.data[i * 4 + 2] = PAL[c * 3 + 2]; img.data[i * 4 + 3] = 255; }
   sx.putImageData(img, 0, 0);
   if (S.hand && !burst && TURN) {
-    handPaint(g);
+    penStep(g, now);
     tx.globalAlpha = 1; tx.drawImage(paint, 0, 0);
-    tx.globalAlpha = 0.2; tx.imageSmoothingEnabled = true; tx.drawImage(small, 0, 0, 640, 480); tx.globalAlpha = 1;
+    tx.globalAlpha = 0.12; tx.imageSmoothingEnabled = true; tx.drawImage(small, 0, 0, 640, 480); tx.globalAlpha = 1;
   } else { tx.imageSmoothingEnabled = !burst; tx.drawImage(small, 0, 0, 640, 480); }
   // grain and a slow rolling bar, so even a settled picture breathes like a tube
   const bar = ((now / 18) % 560) - 40; tx.fillStyle = "rgba(255,255,255,0.035)"; tx.fillRect(0, bar, 640, 26);
@@ -298,6 +363,27 @@ function handLabel() { const H = S.H; return H && typeof H.A === "number" ? ` ·
 // ----- sound: tube hiss that quiets as the picture settles (only after you press Sound)
 let ac = null, hg = null;
 function hiss(eps) { if (hg) hg.gain.setTargetAtTime(0.02 + 0.1 * eps, ac.currentTime, 0.2); }
+// ----- the shows' own sounds: a theme for each show from its seed, applause, a studio chuckle, bells, a buzzer and a sting
+let fx = null;
+function fxBus() { if (!ac) return null; if (!fx) { fx = ac.createGain(); fx.gain.value = 0.9; const comp = ac.createDynamicsCompressor(); fx.connect(comp); comp.connect(ac.destination); } return fx; }
+function note(t, f, d, type, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.value = f; v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + 0.01); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
+function noiseHit(t, d, f, q, g, out) { const n = Math.ceil(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (rnd() * 2 - 1) * Math.pow(1 - i / n, 2);
+  const s = ac.createBufferSource(), bp = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = q; v.gain.value = g; s.connect(bp); bp.connect(v); v.connect(out); s.start(t); }
+function cueSound(text, B) {
+  const out = fxBus(); if (!out || S.sound === "mute") return; const t = ac.currentTime + 0.05, r = mul(strHash((B && B.id || "") + text));
+  if (/theme/.test(text)) {
+    // a theme: the show's own key and tune over one-six-four-five, bass, stabs and a bright lead
+    const root = 196 * Math.pow(2, ((strHash(B.id) % 7) * 2) / 12), maj = [0, 2, 4, 5, 7, 9, 11], beat = 60 / (118 + (strHash(B.id) % 24));
+    const prog = [0, 5, 3, 4], hz = d => root * Math.pow(2, (maj[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12);
+    prog.forEach((c, i) => { const ti = t + i * beat * 2; note(ti, hz(c) / 2, beat * 1.8, "triangle", 0.12, out); for (const k of [0, 2, 4]) note(ti + beat, hz(c + k), beat * 0.4, "square", 0.025, out); });
+    let d = 7 + ((r() * 3) | 0); for (let i = 0; i < 8; i++) { d += [-2, -1, 1, 2, 0, 3][(r() * 6) | 0]; note(t + i * beat, hz(d), beat * 0.9, "square", 0.04, out); }
+    note(t + 8 * beat, hz(7), beat * 2, "square", 0.05, out);
+  } else if (/applause/.test(text)) { for (let i = 0; i < 160; i++) noiseHit(t + rnd() * 1.8, 0.03 + rnd() * 0.03, 1500 + rnd() * 2500, 1.2, 0.18 * (1 - i / 220), out); }
+  else if (/laugh/.test(text)) { for (let p = 0; p < 6; p++) for (let i = 0; i < 4; i++) noiseHit(t + p * 0.09 + i * 0.19 + rnd() * 0.04, 0.12, 600 + p * 140 + rnd() * 200, 4, 0.22, out); }
+  else if (/bells/.test(text)) { for (let i = 0; i < 3; i++) note(t + i * 0.12, 1318 * Math.pow(2, i * 4 / 12), 1.2, "sine", 0.12, out); }
+  else if (/buzzer/.test(text)) note(t, 110, 0.7, "sawtooth", 0.12, out);
+  else if (/right back/.test(text)) { [523, 659, 784].forEach((f, i) => note(t + i * 0.14, f, 0.5, "triangle", 0.1, out)); }
+}
 function sound(on) {
   if (on && !ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -437,7 +523,7 @@ function subsTick(now) {
   // keep a few frames of the dream for the tape while the episode plays
   if (!SUB.playing && SUB.i % 3 === 0 && SUB.frames.length < 4) SUB.frames.push(packFrame(S.g));
   if (SUB.i >= E.lines.length) { epDone(); return; }
-  const ln = E.lines[SUB.i++]; showLine(ln);
+  const ln = E.lines[SUB.i++]; showLine(ln); if (ln.cue) cueSound(ln.text, SUB.bible);
   const words = ln.text.split(/\s+/).length, dur = ln.cue ? 1600 : Math.max(2200, words * 380);
   SUB.next = now + dur;
   if (S.sound === "voice" && window.speechSynthesis && !ln.cue) {
@@ -464,7 +550,7 @@ function epDone() {
   TAPE.history.push({ at: new Date().toISOString(), ch: ch.id, chTitle: ch.title, show: B.name, fmt: B.fmt, ep: B.ep + 1, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
   if (TAPE.history.length > 400) TAPE.history.shift();
   B.ep++; TAPE.progress[ch.id] = B.ep; TAPE.save(); counterSync();
-  showLine({ who: "", text: "[We'll be right back]" }); SUB.ep = null;
+  showLine({ who: "", text: "[We'll be right back]" }); cueSound("[We'll be right back]", B); SUB.ep = null;
   setTimeout(() => { if (S.list[S.ch] === ch && !SUB.playing) startEpisode(ch); }, 2500);
 }
 
@@ -580,6 +666,6 @@ requestAnimationFrame(step);
     } else $("cap").textContent = "no signal";
   } catch (e) { $("cap").textContent = "no signal"; }
 })();
-window.__tv = { tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const ch = S.list[S.ch], M = ch && S.models.get(ch.id); return { channels: S.list.length, ch: S.ch, id: ch && ch.id, frames: M ? M.frames : 0, of: ch ? ch.frames.length : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
+window.__tv = { cue: t => { cueSound(t, SUB.bible); return !!fx; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const ch = S.list[S.ch], M = ch && S.models.get(ch.id); return { channels: S.list.length, ch: S.ch, id: ch && ch.id, frames: M ? M.frames : 0, of: ch ? ch.frames.length : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();
 </script>
