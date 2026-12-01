@@ -66,6 +66,9 @@ body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linea
 .src a{color:inherit}
 /* playing along: the answers, a timer, your score, and the show's title card */
 .quiz{position:absolute;left:9%;right:9%;top:17%;z-index:3;display:flex;flex-direction:column;gap:5px}
+/* the Egg round: its board on the left of the picture, the answers on the right */
+.tube .eggcv{position:absolute;inset:auto;left:6%;top:15%;width:40%;height:auto;aspect-ratio:1;z-index:3;border:3px solid #000;border-radius:8px;box-shadow:0 0 0 2px #ffe27a}
+.tube.egging .quiz{left:50%;right:6%}
 .quiz button{font:800 clamp(11px,2.6vw,16px)/1.15 var(--body);padding:clamp(5px,1.2vw,9px) 10px;border:2px solid var(--line);border-radius:9px;background:linear-gradient(#fff3d0,#f0d27a);color:var(--line);cursor:pointer;box-shadow:0 3px 0 var(--line);text-align:center}
 .quiz button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
 .quiz button.right{background:linear-gradient(#c6ffd7,#5fd98a)}
@@ -134,6 +137,7 @@ body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linea
           <div class="tr"><canvas id="bug" width="300" height="140" aria-hidden="true"></canvas><div class="title" id="title"></div></div>
           <div class="score" id="score" hidden></div>
           <div class="card" id="card" hidden aria-hidden="true"><canvas id="cardLogo" width="640" height="300"></canvas></div>
+          <canvas class="eggcv" id="eggcv" width="320" height="320" hidden aria-label="The Egg round's board"></canvas>
           <div class="quiz" id="quiz" hidden role="group" aria-label="Your answer"></div>
           <div class="subs" id="subs" aria-live="polite"></div>
           <div class="src" id="cap">tuning…</div>
@@ -319,7 +323,9 @@ function srcSync() {
 }
 // the director: which shot a line calls for
 function shotFor(ln, W) {
-  const sp = W && [W.host, ...W.cast].find(c => c.name === ln.who);
+  if (ln.eggShow || ln.eggRun || ln.egg) return "board";
+  if (ln.arcade) return "crowd";
+  const sp = W && [W.host, ...W.cast, W.gary].find(c => c && c.name === ln.who);
   if (ln.quiz || /^The answer is|leads with/.test(ln.text)) return "board";
   if (ln.cue) return /applause|laugh|gasps|bells|beeps|silence/.test(ln.text) ? "crowd" : /theme|title|studio|jingle|road/.test(ln.text) ? "stage" : null;
   if (sp) return sp.kind; if (/Announcer/.test(ln.who)) return "stage"; if (W_.alien.includes(ln.who)) return "alien";
@@ -690,7 +696,36 @@ function invent() {
   return W;
 }
 const TV = { W: null };
-function world() { if (!TV.W) TV.W = TAPE.shows.show && TAPE.shows.show.host ? TAPE.shows.show : invent(); return TV.W; }
+function world() {
+  if (!TV.W) TV.W = TAPE.shows.show && TAPE.shows.show.host ? TAPE.shows.show : invent();
+  // the arcade's commentator, now the show's arcade correspondent
+  if (!TV.W.gary) TV.W.gary = { name: "Gary Glorp", kind: "alien", trait: "dramatic", voice: { pitch: 1.65, rate: 1.15, idx: 11 } };
+  return TV.W;
+}
+// ----- the arcade: games played at /arcade this browser hasn't aired yet (the arcade writes them to its log)
+function readArcade() { try { const L = JSON.parse(localStorage.getItem("arcade:log") || "[]"); return Array.isArray(L) ? L.filter(e => e && e.id && !TAPE.aired.includes(e.id)).slice(-2) : []; } catch (e) { return []; } }
+// ----- the Egg round: the snake's next moves are fixed; each contestant has laid an egg, one of them on the route.
+// The numbers round each egg count the route's squares within one, like the arcade's scans.
+function eggSetup(seed, names) {
+  const C = 8, R = 8, N = 64, r = mul(seed), K = 14, nb4 = c => { const x = c % C, y = (c / C) | 0, o = []; if (x > 0) o.push(c - 1); if (x < C - 1) o.push(c + 1); if (y > 0) o.push(c - C); if (y < R - 1) o.push(c + C); return o; };
+  let body; for (;;) { const d = [[1, 0], [-1, 0], [0, 1], [0, -1]][(r() * 4) | 0], hx = 2 + ((r() * 4) | 0), hy = 2 + ((r() * 4) | 0); body = []; for (let k = 0; k < 4; k++) { const x = hx - d[0] * k, y = hy - d[1] * k; if (x < 0 || y < 0 || x >= C || y >= R) break; body.push(y * C + x); } if (body.length === 4) break; }
+  const food = []; while (food.length < 2) { const c = (r() * N) | 0; if (!body.includes(c) && !food.includes(c)) food.push(c); }
+  const frames = [body.slice()], visit = new Array(N).fill(-1); let b = body.slice(), f = food.slice();
+  for (let step = 1; step <= K; step++) {
+    const blocked = new Set(b.slice(0, -1)), prev = new Array(N).fill(-2), q = [b[0]]; prev[b[0]] = -1; let goal = -1;
+    while (q.length && goal < 0) { const c = q.shift(); for (const n of nb4(c)) { if (prev[n] !== -2 || blocked.has(n)) continue; prev[n] = c; if (f.includes(n)) { goal = n; break; } q.push(n); } }
+    let next = -1; if (goal >= 0) { next = goal; while (prev[next] !== b[0]) next = prev[next]; } else { const o = nb4(b[0]).filter(n => !blocked.has(n)); if (o.length) next = o[(r() * o.length) | 0]; }
+    if (next < 0) break; b.unshift(next); const fi = f.indexOf(next); if (fi >= 0) { f.splice(fi, 1); for (;;) { const c = (r() * N) | 0; if (!b.includes(c) && !f.includes(c)) { f.push(c); break; } } } else b.pop();
+    if (visit[next] < 0) visit[next] = step; frames.push(b.slice());
+  }
+  const near = c => { const x = c % C, y = (c / C) | 0; let n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const a = x + i, bb = y + j; if (a >= 0 && bb >= 0 && a < C && bb < R && visit[bb * C + a] >= 0) n++; } return n; };
+  const nums = Array.from({ length: N }, (_, c) => near(c));
+  const on = visit.map((v, c) => [v, c]).filter(([v, c]) => v >= 5 && !frames[0].includes(c)).map(([, c]) => c), off = visit.map((v, c) => [v, c]).filter(([v, c]) => v < 0 && !frames[0].includes(c) && !food.includes(c) && nums[c] > 0).map(([, c]) => c);
+  if (!on.length || off.length < 2) return null;
+  const cells = [on[(r() * on.length) | 0]]; while (cells.length < 3) { const c = off[(r() * off.length) | 0]; if (!cells.includes(c)) cells.push(c); }
+  const who = names.slice().sort(() => r() - 0.5), eggs = cells.map((cell, i) => ({ cell, who: who[i] }));
+  return { C, R, frames, food, nums, eggs, eaten: who[0], step: visit[cells[0]] };
+}
 // ----- their language: every English word has one alien word, the same every time, so it can be learnt. Names stay.
 function alienWord(w, W) {
   const k = w.toLowerCase(), h = strHash(k + ":" + W.lang), r = mul(h), C = "kzvrthglmnpqxsbd", V = "aeiouy", n = k.length <= 2 ? 1 : k.length <= 5 ? 2 : 3;
@@ -700,14 +735,14 @@ function alienWord(w, W) {
 }
 function alienLine(text, W) {
   if (!W || !W.cast) return text;
-  const names = new Set([W.host, ...W.cast, ...(W.alumni || [])].map(c => c.name).concat(W_.products).flatMap(x => x.split(/[\s-]/)));
+  const names = new Set([W.host, ...W.cast, ...(W.alumni || []), ...(W.gary ? [W.gary] : [])].map(c => c.name).concat(W_.products).flatMap(x => x.split(/[\s-]/)));
   return text.replace(/[A-Za-z][A-Za-z']*/g, m => names.has(m) || /^[A-Z]{1,3}$/.test(m) ? m : alienWord(m, W));
 }
 // ----- an episode is run, not written. The host opens, then for each contestant: a segment following their journey
 // (scenes run from who is there, how they feel and the world's rule), back to the studio, and a round that asks you
 // about what you just saw. Every fifth episode is a finale: the leader wins the prize, the last goes home, and a new
 // contestant arrives with a journey of their own.
-function runEpisode(W) {
+function runEpisode(W, arc = []) {
   const n = W.ep, r = mul(strHash(`ep:${n}:${W.season}:${W.cast.map(c => c.name).join()}`)), pick = a => a[(r() * a.length) | 0], L = [], C = W.cast, Hh = W.host;
   const say = (c, text) => L.push({ who: c.name || c, text }), nar = text => L.push({ who: "Narrator", text }), cue = (t, x) => L.push({ who: "", text: t, cue: true, ...x });
   const t = (c, k, o) => pick(TALK[c.kind][k]).replace("{o}", o ? o.name : "friend");
@@ -737,18 +772,56 @@ function runEpisode(W) {
     say(a, "Does anyone else feel like we're being watched?"); say(b, `${t(b, "no")} ...Probably.`); cue("[static]"); return { who: a.name, rest: "felt watched" };
   }
   if (W.log.length) nar(`Previously on ${W.name}: ${W.log.slice(-2).join(". ")}.`);
-  cue("[title card]"); cue("[theme music]"); cue("[applause]");
+  cue("[title card]"); cue("[theme music]"); cue("[applause]"); let headline0 = "", headline = "";
   say(Hh, `Welcome to ${W.name}! Tonight's prize: ${W.art}!`);
   for (const c of C) say(Hh, `Contestant ${C.indexOf(c) + 1}: ${c.name}, who wants to ${c.goal}. ${c.score ? `${c.score} points so far.` : "New this season!"}`);
   cue("[applause]");
   const facts = [[`the national food of the Ninth Moon is`, pick(["canned Tuesday", "toast", "a single grape", "moon gravy"]), ["canned Tuesday", "toast", "a single grape", "moon gravy"]], [`a ${pick(W_.alien)} has`, pick(["3 elbows", "8 elbows", "11 elbows", "no elbows"]), ["3 elbows", "8 elbows", "11 elbows", "no elbows"]]];
   say(Hh, `First, remember this. ${facts.map(f => `${cap1(f[0])} ${f[1]}.`).join(" ")}`);
-  const order = C.slice().sort(() => r() - 0.5); let headline = "";
+  const G = W.gary;
+  if (arc.length) {
+    // the Arcade Report: your games at the arcade, as Gary saw them
+    cue("[live from the Intergalactic Arcade]", { arcade: true });
+    say(Hh, `And now, our arcade correspondent, ${G.name}!`); cue("[applause]");
+    say(G, pick(["Thank you! I've seen things today. Things I can't explain.", "Good evening! I'm still shaking.", "Thanks! I need a lie down, but first: the news."]));
+    for (const e of arc) {
+      if (e.game === "chess") {
+        say(G, `In the ${e.stage}, a challenger from Earth took on ${e.opp}. The rules: ${(e.rules || []).join(", ").toLowerCase() || "normal, I assumed"}. ${e.won ? "And the challenger WON!" : `And ${e.opp} won. Obviously.`}`);
+        if (e.lines && e.lines.length) say(G, `As I said at the time: "${e.lines[e.lines.length - 1]}"`);
+        const c = C.find(x => x.name === e.opp) || (Hh.name === e.opp ? Hh : null); if (c) { say(c, e.won ? t(c, "feel") : pick(["I am a chess genius now.", "The board was on my side.", t(c, "yes")])); if (!e.won && C.includes(c)) c.score += 50; }
+        headline = headline || `${e.opp} ${e.won ? "lost" : "won"} the ${e.stage} at the arcade`;
+      } else {
+        say(G, e.hatched ? `Down in Egg, level ${e.level}: an egg hatched with ${e.close} close call${e.close === 1 ? "" : "s"}. Brave! Or lucky. Brave-lucky.` : `In Egg, level ${e.level}: an egg got eaten. ${e.close} on the scanner, and it went there anyway.`);
+        headline = headline || `an egg ${e.hatched ? "hatched" : "was eaten"} at the arcade`;
+      }
+    }
+    const e = arc[arc.length - 1];
+    if (e.game === "chess") quiz(`Who did the challenger face in the ${e.stage}?`, e.opp, [...C.map(c => c.name), Hh.name, "Zib the Unblinking", "Grandmaster Plarg"].filter(x => x !== e.opp).sort(() => r() - 0.5), 150);
+    else quiz(`At the arcade, what happened to the challenger's egg?`, e.hatched ? "It hatched" : "It got eaten", ["It hatched", "It got eaten", "It became a chess piece"], 150);
+    say(Hh, `The answer is… ${L[L.length - 1].quiz.a}!`); cue("[bells]");
+  }
+  headline0 = headline; const order = C.slice().sort(() => r() - 0.5); headline = headline0;
   order.forEach((c, k) => {
     cue(`[on the road with ${c.name}]`, { journey: c.name });
     const evs = [scene(c), scene(c)]; const e = evs.find(x => x.who) || evs[0]; headline = headline || `${e.who} ${e.rest}`;
     cue("[back in the studio]"); cue("[applause]");
-    if (k === 1) { const f = pick(facts); quiz(`Memory Melt! ${cap1(f[0])}…?`, f[1], f[2].filter(x => x !== f[1]).sort(() => r() - 0.5), 100); }
+    if (k === 1) {
+      // the Egg round
+      const E = eggSetup(strHash(`egg:${n}:${W.season}`), C.map(x => x.name));
+      if (E) {
+        cue("[the Egg round]", { eggShow: E });
+        say(Hh, "The Egg round! Each contestant has laid an egg on the snake's field. The numbers count how many of the snake's next moves pass close by.");
+        quiz("Whose egg gets eaten?", E.eaten, C.map(x => x.name).filter(x => x !== E.eaten), 200);
+        L[L.length - 1].egg = true;
+        say(G, pick(["My money's on the snake.", "I don't understand the numbers, but I trust them.", "The snake looks hungry. Is it always this hungry?", "I predict a quiet pawn move. Wait, wrong game."]));
+        cue("[the snake moves]", { eggRun: true });
+        say(G, `It's going for... ${E.eaten}'s egg! GULP! I did not see that coming. I never see anything coming.`); cue("[the crowd gasps]");
+        const won = E.eggs.filter(g => g.who !== E.eaten).map(g => { const p = C.find(x => x.name === g.who), pts = 100 + 40 * E.nums[g.cell]; p.score += pts; return `${g.who} +${pts}`; });
+        say(Hh, `The other eggs hatch! ${won.join(", ")}.`); cue("[applause]", { eggHide: true });
+        return;
+      }
+      const f = pick(facts); quiz(`Memory Melt! ${cap1(f[0])}…?`, f[1], f[2].filter(x => x !== f[1]).sort(() => r() - 0.5), 100);
+    }
     else quiz(`In ${c.name}'s journey, who ${e.rest}?`, e.who, [...C.map(x => x.name), Hh.name].filter(x => x !== e.who).sort(() => r() - 0.5), 200);
     const q = L[L.length - 1].quiz;
     for (const p of C) { const right = r() < 0.38 + 0.2 * (p.trait === "curious") + 0.1 * (p === c); const ans = right ? q.a : pick(q.opts.filter(x => x !== q.a)); say(p, p.kind === "robot" ? `ANSWER: ${String(ans).toUpperCase()}.` : `${pick(["Is it", "I'll say", "Definitely"])} ${ans}?`); if (right) p.score += q.pts; }
@@ -851,7 +924,7 @@ function drawLogo(cv, text, seed, sub) {
 const SUB = { ep: null, i: 0, next: 0, frames: [], playing: null };
 function voiceFor(B, who) {
   const vs = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)) : [];
-  const c = B && B.cast && [B.host, ...B.cast].find(x => x && x.name === who), h = strHash(who || "");
+  const c = B && B.cast && [B.host, ...B.cast, B.gary].find(x => x && x.name === who), h = strHash(who || "");
   const base = c ? { pitch: c.voice.pitch, rate: c.voice.rate, voice: c.voice.idx }
     : /Narrator|Announcer/.test(who) ? { pitch: 0.75, rate: 0.92, voice: 1 } : /Host|Anchor|Play-by-play/.test(who) ? { pitch: 1.1, rate: 1.08, voice: 2 }
     : W_.robot.includes(who) ? { pitch: 0.2, rate: 0.85, voice: h } : W_.alien.includes(who) ? { pitch: 1.7, rate: 1.15, voice: h } : { pitch: 0.9 + (h % 5) / 20, rate: 1, voice: h };
@@ -873,8 +946,9 @@ function subsTick(now) {
   if (ln.song) SUB.bar = 60000 / (88 + (ln.song.seed % 40)) * ln.song.meter;
   if (ln.cue) cueSound(ln.text, SUB.bible, ln);
   if (/title card/.test(ln.text)) titleCard(); if (ln.logo) titleCard(ln.logo);
+  if (ln.eggShow) showEgg(ln.eggShow); if (ln.eggRun) runEgg(); if (ln.eggHide) setTimeout(closeEgg, 1200);
   if (ln.quiz) askQuiz(ln.quiz);
-  const words = ln.text.split(/\s+/).length, dur = ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
+  const words = ln.text.split(/\s+/).length, dur = ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
   SUB.next = now + dur;
   if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric) {
     const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(alienLine(ln.text, B));
@@ -905,6 +979,25 @@ function askQuiz(q) {
   }
   Q.answer = answer; Q.q = q;
 }
+// ----- the Egg round's board, drawn over the picture: the field, the food, the snake, the eggs with their numbers
+const EGGTV = { E: null, t: 0, timer: 0 };
+function showEgg(E) { EGGTV.E = E; EGGTV.t = 0; clearInterval(EGGTV.timer); $("tube").classList.add("egging"); $("eggcv").hidden = false; drawEggTv(); }
+function runEgg() { const E = EGGTV.E; if (!E) return; clearInterval(EGGTV.timer); EGGTV.timer = setInterval(() => { EGGTV.t++; drawEggTv(); if (EGGTV.t >= E.frames.length - 1 || (EGGTV.done)) clearInterval(EGGTV.timer); }, 220); }
+function closeEgg() { clearInterval(EGGTV.timer); EGGTV.E = null; $("tube").classList.remove("egging"); $("eggcv").hidden = true; }
+function drawEggTv() {
+  const E = EGGTV.E, c = $("eggcv"), x = c.getContext("2d"), s = c.width / E.C, W = SUB.bible, hue = W && W.lights ? W.lights : [200, 300, 40]; if (!E) return;
+  const body = E.frames[Math.min(EGGTV.t, E.frames.length - 1)], head = body[0];
+  x.fillStyle = `hsl(${hue[0]},45%,12%)`; x.fillRect(0, 0, c.width, c.height);
+  const near = new Set(); for (const g of E.eggs) { const gx = g.cell % E.C, gy = (g.cell / E.C) | 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const a = gx + i, b = gy + j; if (a >= 0 && b >= 0 && a < E.C && b < E.R) near.add(b * E.C + a); } }
+  for (let k = 0; k < E.C * E.R; k++) { const i = k % E.C, j = (k / E.C) | 0; x.fillStyle = near.has(k) ? `hsl(${hue[1]},50%,${(i + j) % 2 ? 62 : 56}%)` : `hsl(${hue[0]},40%,${(i + j) % 2 ? 20 : 16}%)`; x.fillRect(i * s + 1, j * s + 1, s - 2, s - 2);
+    if (near.has(k) && E.nums[k] && !E.eggs.some(g => g.cell === k)) { x.font = `800 ${s * 0.55}px "JetBrains Mono", monospace`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = ["", "#1565c0", "#2e7d32", "#c62828", "#6a1b9a", "#ef6c00", "#000", "#000", "#000", "#000"][E.nums[k]]; x.fillText(E.nums[k], (i + 0.5) * s, (j + 0.55) * s); } }
+  for (const f of E.food) { x.fillStyle = "#ffd23f"; x.beginPath(); x.arc((f % E.C + 0.5) * s, (((f / E.C) | 0) + 0.5) * s, s * 0.18, 0, 7); x.fill(); }
+  for (const g of E.eggs) { const cx = (g.cell % E.C + 0.5) * s, cy = (((g.cell / E.C) | 0) + 0.5) * s, gone = body.includes(g.cell) || (EGGTV.t >= E.step && g.who === E.eaten);
+    if (gone) continue; x.fillStyle = "#fff6e0"; x.strokeStyle = "#000"; x.lineWidth = 2; x.beginPath(); x.ellipse(cx, cy, s * 0.3, s * 0.38, 0, 0, 7); x.fill(); x.stroke();
+    x.fillStyle = "#000"; x.font = `800 ${s * 0.34}px "Inter Tight", sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(g.who[0], cx, cy + 1); x.font = `800 ${s * 0.26}px "JetBrains Mono", monospace`; x.fillStyle = "#c62828"; x.fillText(E.nums[g.cell], cx + s * 0.34, cy - s * 0.32); }
+  body.forEach((k, i) => { x.fillStyle = i ? `hsl(${hue[2]},70%,${55 - i * 2}%)` : `hsl(${hue[2]},80%,65%)`; x.beginPath(); x.arc((k % E.C + 0.5) * s, (((k / E.C) | 0) + 0.5) * s, s * (i ? 0.34 : 0.42), 0, 7); x.fill(); });
+  x.fillStyle = "#000"; const hx = (head % E.C + 0.5) * s, hy = (((head / E.C) | 0) + 0.5) * s; x.beginPath(); x.arc(hx - s * 0.12, hy - s * 0.08, s * 0.07, 0, 7); x.arc(hx + s * 0.12, hy - s * 0.08, s * 0.07, 0, 7); x.fill();
+}
 function closeQuiz() { const Q = SUB.quiz; if (Q) clearTimeout(Q.timer); SUB.quiz = null; $("quiz").hidden = true; }
 function scoreSync() { const P = TAPE.player, el = $("score"); el.hidden = !P.played; el.textContent = `YOU ★ ${P.score}`; el.title = `${P.right} right of ${P.played}`; }
 // ----- the show runs on: an episode, a break with an advert, the next episode
@@ -912,7 +1005,7 @@ function onTune() { if (!SUB.playing && !SUB.ep) startEpisode(); }
 function bugSync() { const W = world(); drawLogo($("bug"), W.name, W.font, ""); }
 function startEpisode() {
   closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
-  const W = world(); SUB.bible = W; const E = runEpisode(W); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
+  closeEgg(); const W = world(); SUB.bible = W; const arc = readArcade(); const E = runEpisode(W, arc); for (const a of arc) TAPE.aired.push(a.id); while (TAPE.aired.length > 60) TAPE.aired.shift(); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
   SUB.ep = { show: W.name, fmt: "gameshow", ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
   $("title").textContent = `S${W.season} · Ep ${W.ep}: ${E.title}`; bugSync();
 }
@@ -938,9 +1031,9 @@ function epDone() {
 // and the counter opens its index to search. Eject saves the whole tape as a file (each channel's learnt picture, the
 // shows, where each one is up to, and the history) and erases it from this browser; insert loads a tape back and the
 // shows carry on where they left off. Nothing is kept on the server.
-const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, pos: -1,
-  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player }); } catch (e) {} },
-  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; TV.W = null; scoreSync(); },
+const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, aired: [], pos: -1,
+  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player, aired: this.aired }); } catch (e) {} },
+  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; TV.W = null; scoreSync(); },
 };
 const kv = {
   db: null,
@@ -974,7 +1067,7 @@ async function eject() {
   if (!TAPE.history.length) { $("tapeFile").value = ""; $("tapeFile").click(); return; }     // a blank tape: the slot takes one
   toast("Ejecting…");
   const models = {}; for (const [id, M] of S.models) if (M.frames) models[id] = packModel(M);
-  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, history: TAPE.history, models };
+  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, history: TAPE.history, models };
   const data = await gz(new TextEncoder().encode(JSON.stringify(tape)), true), blob = new Blob([data], { type: "application/octet-stream" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `free-cable-${new Date().toISOString().slice(0, 10)}.tape`; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -1004,12 +1097,12 @@ function counterSync() {
 // playback: the tape's frames fade one to the next under the episode's subtitles
 function playTape(i) {
   if (!TAPE.history.length) return; TAPE.pos = Math.max(0, Math.min(TAPE.history.length - 1, i)); const h = TAPE.history[TAPE.pos];
-  SUB.playing = { frames: h.frames.map(unpackFrame), t0: performance.now() }; closeQuiz(); SUB.bible = h.ch === "show" ? world() : { id: h.ch, name: h.show, cast: [] };
+  SUB.playing = { frames: h.frames.map(unpackFrame), t0: performance.now() }; closeQuiz(); closeEgg(); SUB.bible = h.ch === "show" ? world() : { id: h.ch, name: h.show, cast: [] };
   SUB.ep = { show: h.show, ep: h.ep, title: h.title, lines: h.lines }; SUB.i = 0; SUB.next = performance.now() + 600; SUB.frames = [];
   $("title").textContent = `▶ ${h.show} · Ep ${h.ep}: ${h.title} · ${new Date(h.at).toLocaleString()}`; counterSync();
 }
 function tapePlayNext() { if (TAPE.pos + 1 < TAPE.history.length) playTape(TAPE.pos + 1); else stopTape(); }
-function stopTape() { if (!SUB.playing) return; closeQuiz(); SUB.playing = null; SUB.ep = null; showLine(null); if (window.speechSynthesis) speechSynthesis.cancel(); counterSync(); startEpisode(); }
+function stopTape() { if (!SUB.playing) return; closeQuiz(); closeEgg(); SUB.playing = null; SUB.ep = null; showLine(null); if (window.speechSynthesis) speechSynthesis.cancel(); counterSync(); startEpisode(); }
 $("kPlay").addEventListener("click", () => SUB.playing ? stopTape() : playTape(TAPE.pos >= 0 ? TAPE.pos : TAPE.history.length - 1));
 $("kRew").addEventListener("click", () => playTape((SUB.playing ? TAPE.pos : TAPE.history.length) - 1));
 $("kFwd").addEventListener("click", () => SUB.playing ? playTape(TAPE.pos + 1) : null);
@@ -1043,7 +1136,7 @@ requestAnimationFrame(step);
   KN.ch.tabs = CAMS.slice(); knobTabs("ch"); srcSync(); tune(0); teach(); onTune();
   try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+window.__tv = { egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
   run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
   quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();

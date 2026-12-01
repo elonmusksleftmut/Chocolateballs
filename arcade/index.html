@@ -224,7 +224,7 @@ function bar(btns) {
 const voiceBtn = () => [UI.voice ? "Sound on" : "Sound off", () => { UI.voice = !UI.voice; store.set("voice", UI.voice); if (!UI.voice && window.speechSynthesis) speechSynthesis.cancel(); show(UI.screen); }, UI.voice];
 function show(s) {
   UI.screen = s; for (const id of ["menu", "chess", "egg"]) $(id).hidden = id !== s;
-  if (s === "menu") { bar([["Hexfield", () => { location.href = "/"; }], voiceBtn()]); drawLogo($("marq"), "Intergalactic Arcade", strHash("arcade:" + Math.floor(Date.now() / 864e5))); previews(); }
+  if (s === "menu") { bar([["Hexfield", () => { location.href = "/"; }], ["Free Cable", () => { location.href = "/tv"; }], voiceBtn()]); drawLogo($("marq"), "Intergalactic Arcade", strHash("arcade:" + Math.floor(Date.now() / 864e5))); previews(); }
   if (s === "chess") { chessBar(); fitChess(); drawChess(); }
   if (s === "egg") { eggBar(); fitEgg(); drawEgg(); }
 }
@@ -257,6 +257,16 @@ const RULES = { wrap: "Edges wrap", convert: "Captures convert", swap: "Swap wit
 const SYL = ["glo", "rp", "zib", "vex", "ka", "mo", "thr", "ox", "nu", "plo", "qua", "zz", "bli", "dro", "yu", "ek"];
 const pieceName = r => { let s = ""; const n = 2 + ((r() * 2) | 0); for (let i = 0; i < n; i++) s += SYL[(r() * SYL.length) | 0]; return s[0].toUpperCase() + s.slice(1); };
 const OPP = ["Zib the Unblinking", "Quorra Nine-Elbows", "Grandmaster Plarg"], STAGE = ["Quarter-final", "Semi-final", "Final"];
+// ----- one world with Free Cable: the opponents are the show's contestants this season (the host waits in the final),
+// read from the tape in this browser; and every match and egg round goes in a log the show reads, so your games are
+// on next episode's Arcade Report
+function readShow() {
+  return new Promise(res => { try { const r = indexedDB.open("hexCable", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => { try { const q = r.result.transaction("kv").objectStore("kv").get("tape"); q.onsuccess = () => res(q.result && q.result.shows && q.result.shows.show || null); q.onerror = () => res(null); } catch (e) { res(null); } }; r.onerror = () => res(null); } catch (e) { res(null); } });
+}
+async function castOpponents() { const W = await readShow(); if (W && W.cast && W.host) { OPP[0] = W.cast[0].name; OPP[1] = W.cast[1].name; OPP[2] = W.host.name; TV.show = W.name; } }
+const TV = { show: "" };
+function logEvent(e) { const L = store.get("log", []); L.push({ id: Date.now() + "-" + ((Math.random() * 1e6) | 0), at: Date.now(), ...e }); while (L.length > 30) L.shift(); store.set("log", L); }
 function makeMatch(n, seed) {
   const r = mul(seed), pick = a => a[(r() * a.length) | 0], W = pick([6, 7, 8]), H = pick([6, 7, 8]);
   const keys = Object.keys(RULES).sort(() => r() - 0.5), rules = new Set(keys.slice(0, 1 + (n > 0 ? 1 : 0) + (n > 1 && r() < 0.5 ? 1 : 0)));
@@ -363,7 +373,7 @@ function comment(c) {
   line = line.replace(/\{p\}/g, c.T.name).replace("{a}", Math.min(c.dx, c.dy)).replace("{b}", Math.max(c.dx, c.dy)).replace(/\{v\}/g, c.victim ? c.victim.name : "piece");
   say(line);
 }
-function say(t) { const p = $("say"); p.textContent = ""; const b = document.createElement("b"); b.textContent = COMM.name.toUpperCase(); p.append(b, document.createTextNode(t)); COMM.talk = performance.now(); drawFace(); speak(t, 1.5 - COMM.shock * 0.1, 1.1 + COMM.shock * 0.08); }
+function say(t) { (COMM.lines = COMM.lines || []).push(t); if (COMM.lines.length > 12) COMM.lines.shift(); const p = $("say"); p.textContent = ""; const b = document.createElement("b"); b.textContent = COMM.name.toUpperCase(); p.append(b, document.createTextNode(t)); COMM.talk = performance.now(); drawFace(); speak(t, 1.5 - COMM.shock * 0.1, 1.1 + COMM.shock * 0.08); }
 function drawFace() {
   const c = $("face"), x = c.getContext("2d"), W = c.width; x.clearRect(0, 0, W, W);
   x.save(); x.beginPath(); x.arc(W / 2, W / 2, W / 2, 0, 7); x.clip(); x.drawImage(tinted(tex(3), TX.hues[3], -0.3, 112), 0, 0, W, W);
@@ -436,10 +446,12 @@ function aiTurn() {
 }
 function endMatch(w) {
   CH.busy = false;
+  const M = CH.M; logEvent({ game: "chess", stage: STAGE[CH.round], opp: OPP[CH.round], won: w === 0, rules: [...M.rules].map(k => RULES[k]), pieces: M.types.filter(T => !T.crown && !T.grunt).map(T => T.name), moves: CH.st.ply, lines: (COMM.lines || []).filter(l => !/^Welcome/.test(l)).slice(-3) });
   if (w === 0) { CH.round++; if (CH.round >= 3) { CH.round = 0; toast("🏆 Champion of the Cooked Chess Open!", 3200); say("And the champion is... you? You! I think it's you! Which ones were yours?"); store.set("chessWins", store.get("chessWins", 0) + 1); }
     else { toast(`You win! On to the ${STAGE[CH.round]}.`); say("A win! For somebody! For you, I'm told!"); } }
   else { CH.round = 0; toast("Knocked out. The tournament starts over."); say("And that's the end of the road. I still don't know what a Crown race is."); }
-  store.set("chessRound", CH.round); bar([["Arcade", () => show("menu")], ["Next match", () => newMatch()], voiceBtn()]);
+  store.set("chessRound", CH.round); bar([["Arcade", () => show("menu")], ["Next match", () => newMatch()], ["Watch on TV", () => { location.href = "/tv"; }], voiceBtn()]);
+  setTimeout(() => toast(`This match airs on ${TV.show || "Free Cable"}'s next Arcade Report`, 2200), 1900);
 }
 $("cBoard").addEventListener("click", e => {
   if (!CH.st || CH.busy || CH.st.over || CH.st.side !== 0) return; const r = e.target.getBoundingClientRect(), M = CH.M, s = r.width / M.W;
@@ -497,10 +509,10 @@ function layEgg(c) {
   const tick = () => {
     const A = EG.anim; if (!A) return; A.t++; const F = EG.frames[Math.min(A.t, EG.frames.length - 1)];
     blip(180 + A.t * 6, 0.03, "square", 0.02);
-    if (F.body[0] === EG.egg) { EG.anim = null; EG.lives--; EG.show = true; drawEgg(F, true); toast(EG.lives > 0 ? "Eaten! 🐍" : "Eaten. Game over."); blip(90, 0.5, "sawtooth", 0.08);
+    if (F.body[0] === EG.egg) { EG.anim = null; EG.lives--; logEvent({ game: "egg", level: EG.level, hatched: false, close: EG.nums[EG.egg], step: A.t, moves: EG.K }); EG.show = true; drawEgg(F, true); toast(EG.lives > 0 ? "Eaten! 🐍" : "Eaten. Game over."); blip(90, 0.5, "sawtooth", 0.08);
       setTimeout(() => { if (EG.lives > 0) eggLevel(); else { EG.over = true; EG.best = Math.max(EG.best, EG.score); store.set("eggBest", EG.best); eggHud(); drawEgg(); } }, 1600); return; }
     drawEgg(F);
-    if (A.t >= EG.frames.length - 1) { EG.anim = null; const bonus = 40 * EG.nums[EG.egg], pts = 100 * EG.level + bonus; EG.score += pts; EG.show = true; drawEgg(F, false, true);
+    if (A.t >= EG.frames.length - 1) { EG.anim = null; const bonus = 40 * EG.nums[EG.egg], pts = 100 * EG.level + bonus; EG.score += pts; logEvent({ game: "egg", level: EG.level, hatched: true, close: EG.nums[EG.egg], pts, moves: EG.K }); EG.show = true; drawEgg(F, false, true);
       toast(`Hatched! +${pts}${bonus ? ` (${EG.nums[EG.egg]} close calls)` : ""}`); [523, 659, 784].forEach((f, i) => setTimeout(() => blip(f, 0.15, "triangle", 0.06), i * 110));
       setTimeout(() => { EG.level++; eggLevel(); }, 1700); return; }
     setTimeout(tick, 130);
@@ -557,9 +569,9 @@ $("goChess").addEventListener("click", () => { show("chess"); if (!CH.M) newMatc
 $("goEgg").addEventListener("click", () => { show("egg"); fitEgg(); if (!EG.rev) eggNew(); else drawEgg(); });
 (async () => {
   bar([["Hexfield", () => { location.href = "/"; }]]); drawLogo($("marq"), "Intergalactic Arcade", strHash("arcade"));
-  await loadTextures(); show("menu");
+  await Promise.all([loadTextures(), castOpponents()]); show("menu");
   const want = location.hash.slice(1); if (want === "chess") $("goChess").click(); else if (want === "egg") $("goEgg").click();
 })();
-window.__arcade = { CH, EG, gen, apply, makeMatch, bestMove, TX, newMatch, eggLevel, reveal };
+window.__arcade = { CH, EG, OPP, log: () => store.get("log", []), logEvent, gen, apply, makeMatch, bestMove, TX, newMatch, eggLevel, reveal };
 })();
 </script>
