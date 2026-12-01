@@ -3534,7 +3534,9 @@ const m4 = {
 function propDraw() {
   const gl = PR3.gl; if (!gl || $("props").hidden) return;
   const cv = $("propc"), w = cv.width, h = cv.height;
-  gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (SK.bg) { gl.disable(gl.DEPTH_TEST); gl.useProgram(SK.bg); gl.uniform1f(gl.getUniformLocation(SK.bg, "u_yaw"), SK.yaw); gl.bindVertexArray(SK.bgVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
   const model = m4.mul(m4.rotX(PR3.pitch), m4.rotY(PR3.yaw)), dist = PR3.prop === "crate" ? 4.1 : 3.4, view = m4.trans(0, 0, -dist), mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 20), m4.mul(view, model));
   gl.useProgram(PR3.pr);
   const U = n => gl.getUniformLocation(PR3.pr, n);
@@ -3671,48 +3673,111 @@ function skinPaint(P, src, proof, M) {
   return out;
 }
 // ----- the weapon: an original rifle built from boxes and a barrel, with its own UV islands packed into one map
+// an original carbine: side profiles extruded with bevelled edges, and turned parts for the barrel and muzzle.
+// x runs toward the muzzle, y up, z across
+function railPts(x0, x1, yb, yt, yh) {
+  const p = [[x0, yb], [x1, yb], [x1, yt]];
+  for (let x = x1 - 0.012; x - 0.032 > x0; x -= 0.046) p.push([x, yt], [x - 0.005, yh], [x - 0.027, yh], [x - 0.032, yt]);
+  p.push([x0, yt]); return p;
+}
 const RIFLE = [
-  { name: "Receiver", box: [0, 0.02, 0, 1.1, 0.26, 0.13] },
-  { name: "Handguard", box: [0.9, 0, 0, 0.62, 0.19, 0.12] },
-  { name: "Barrel", cyl: [1.21, 0.03, 0, 0.72, 0.032] },
-  { name: "Stock", box: [-0.9, -0.03, 0, 0.66, 0.22, 0.1] },
-  { name: "Grip", box: [-0.24, -0.26, 0, 0.12, 0.3, 0.1], shear: 0.3 },
-  { name: "Magazine", box: [0.26, -0.33, 0, 0.16, 0.4, 0.09], shear: -0.32 },
-  { name: "Sight", box: [0.05, 0.2, 0, 0.5, 0.09, 0.06] },
+  { name: "Upper receiver", w: 0.11, pts: [[-0.42, 0.06], [0.48, 0.06], [0.48, 0.205], [-0.40, 0.205], [-0.425, 0.185]] },
+  { name: "Lower receiver", w: 0.1, pts: [[-0.44, 0.06], [-0.46, -0.02], [-0.40, -0.07], [0.12, -0.07], [0.17, -0.16], [0.38, -0.16], [0.40, -0.07], [0.47, 0.0], [0.48, 0.06]] },
+  { name: "Handguard", w: 0.13, pts: [[0.48, 0.015], [1.2, 0.015], [1.25, 0.05], [1.25, 0.18], [1.2, 0.215], [0.48, 0.215]] },
+  { name: "Rail", w: 0.075, pts: railPts(-0.38, 1.2, 0.2, 0.232, 0.252) },
+  { name: "Stock", w: 0.09, pts: [[-0.42, 0.185], [-0.42, 0.02], [-0.62, -0.01], [-1.08, -0.1], [-1.15, -0.09], [-1.17, -0.04], [-1.17, 0.17], [-1.14, 0.215], [-0.7, 0.2]] },
+  { name: "Grip", w: 0.085, pts: [[-0.17, -0.065], [-0.01, -0.065], [-0.04, -0.12], [-0.09, -0.37], [-0.13, -0.395], [-0.22, -0.39], [-0.24, -0.35], [-0.205, -0.12]] },
+  { name: "Magazine", w: 0.078, pts: [[0.165, -0.155], [0.375, -0.155], [0.385, -0.28], [0.43, -0.52], [0.41, -0.55], [0.21, -0.565], [0.19, -0.54], [0.165, -0.32]] },
+  { name: "Trigger guard", w: 0.034, pts: [[-0.06, -0.162], [0.168, -0.162], [0.168, -0.14], [-0.04, -0.14]] },
+  { name: "Trigger", w: 0.022, pts: [[0.04, -0.07], [0.075, -0.07], [0.07, -0.1], [0.056, -0.135], [0.046, -0.13], [0.05, -0.1]] },
+  { name: "Front sight", w: 0.045, pts: [[1.1, 0.232], [1.19, 0.232], [1.175, 0.265], [1.16, 0.33], [1.13, 0.33], [1.115, 0.265]] },
+  { name: "Rear sight", w: 0.065, pts: [[-0.32, 0.232], [-0.16, 0.232], [-0.17, 0.27], [-0.2, 0.305], [-0.28, 0.305], [-0.31, 0.27]] },
+  { name: "Barrel", lathe: [[1.25, 0.03], [1.52, 0.03], [1.52, 0.038], [1.555, 0.038], [1.555, 0.042], [1.7, 0.042], [1.715, 0.034], [1.715, 0.02]], y: 0.115 },
+  { name: "Buffer tube", lathe: [[-0.42, 0.036], [-0.7, 0.036], [-0.7, 0.03]], y: 0.12 },
 ];
-function rifleBuild() {
-  // every part unwraps to a rectangle of faces at one texel density; the rectangles are shelf-packed into the map
-  const items = RIFLE.map(p => {
-    if (p.cyl) { const [, , , len, r] = p.cyl; return { p, w: len, h: 2 * Math.PI * r }; }
-    const [, , , L, H, W] = p.box; return { p, w: 2 * L + 0.02, h: 2 * H + W + 0.04 };
-  });
-  const pack = sc => { let x = 0, y = 0, rowH = 0, pad = 0.012; const out = []; for (const it of [...items].sort((a, b) => b.h - a.h)) { const w = it.w * sc, h = it.h * sc; if (x + w + pad > 1) { x = 0; y += rowH + pad; rowH = 0; } out.push({ it, x: x + pad, y: y + pad, w, h }); x += w + pad; rowH = Math.max(rowH, h); } return { out, H: y + rowH + 2 * pad }; };
-  let lo = 0.05, hi = 3; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; pack(m).H <= 1 ? lo = m : hi = m; }
-  const { out } = pack(lo), sc = lo, pos = [], nrm = [], uv = [], idx = [], islands = [];
-  const quad = (P, n, U) => { const o = pos.length / 3; for (let i = 0; i < 4; i++) { pos.push(...P[i]); nrm.push(...n); uv.push(...U[i]); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
-  for (const { it, x, y } of out) {
-    const p = it.p;
-    if (p.cyl) {
-      const [x0, cy, cz, len, r] = p.cyl, seg = 32, base = pos.length / 3;
-      islands.push({ name: p.name, rects: [[x, y, len * sc, 2 * Math.PI * r * sc]] });
-      for (let j = 0; j <= seg; j++) for (let i = 0; i <= 1; i++) { const a = j / seg * 2 * Math.PI; pos.push(x0 + i * len, cy + r * Math.cos(a), cz + r * Math.sin(a)); nrm.push(0, Math.cos(a), Math.sin(a)); uv.push(x + i * len * sc, y + j / seg * 2 * Math.PI * r * sc); }
-      for (let j = 0; j < seg; j++) { const a = base + j * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
-      continue;
+// ear clipping, for the flat sides of a profile
+function earclip(P) {
+  const n = P.length, idx = [...Array(n).keys()], out = [];
+  const area = (a, b, c) => (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[c][0] - P[a][0]) * (P[b][1] - P[a][1]);
+  const inside = (p, a, b, c) => area(a, b, p) >= 0 && area(b, c, p) >= 0 && area(c, a, p) >= 0;
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 2000) {
+    let cut = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = idx[(i + idx.length - 1) % idx.length], b = idx[i], c = idx[(i + 1) % idx.length];
+      if (area(a, b, c) <= 1e-12) continue;
+      if (idx.some(q => q !== a && q !== b && q !== c && inside(q, a, b, c))) continue;
+      out.push(a, b, c); idx.splice(i, 1); cut = true; break;
     }
-    const [cx, cy, cz, L, H, W] = p.box, sh = p.shear || 0, hx = L / 2, hy = H / 2, hz = W / 2;
-    const V = (dx, dy, dz) => [cx + dx + sh * dy, cy + dy, cz + dz];
-    const R = (u0, v0, w, h) => [[u0, v0 + h], [u0 + w, v0 + h], [u0 + w, v0], [u0, v0]].map(([u, v]) => [x + u * sc, y + v * sc]);
-    const g = 0.01, rects = [];
-    const face = (P, n, u0, v0, w, h) => { quad(P, n, R(u0, v0, w, h)); rects.push([x + u0 * sc, y + v0 * sc, w * sc, h * sc]); };
-    face([V(-hx, -hy, hz), V(hx, -hy, hz), V(hx, hy, hz), V(-hx, hy, hz)], [0, 0, 1], 0, 0, L, H);
-    face([V(hx, -hy, -hz), V(-hx, -hy, -hz), V(-hx, hy, -hz), V(hx, hy, -hz)], [0, 0, -1], L + g, 0, L, H);
-    face([V(-hx, hy, hz), V(hx, hy, hz), V(hx, hy, -hz), V(-hx, hy, -hz)], [0, 1, 0], 0, H + g, L, W);
-    face([V(-hx, -hy, -hz), V(hx, -hy, -hz), V(hx, -hy, hz), V(-hx, -hy, hz)], [0, -1, 0], L + g, H + g, L, W);
-    face([V(hx, -hy, hz), V(hx, -hy, -hz), V(hx, hy, -hz), V(hx, hy, hz)], [1, 0, 0], 0, H + W + 2 * g, W, H);
-    face([V(-hx, -hy, -hz), V(-hx, -hy, hz), V(-hx, hy, hz), V(-hx, hy, -hz)], [-1, 0, 0], W + g, H + W + 2 * g, W, H);
-    islands.push({ name: p.name, rects });
+    if (!cut) break;
   }
-  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), idx: new Uint32Array(idx), islands };
+  if (idx.length === 3) out.push(idx[0], idx[1], idx[2]);
+  return out;
+}
+function rifleBuild() {
+  const B = 0.007;                                                 // bevel size
+  // each part becomes rectangles of faces at one texel density, shelf-packed into the map
+  const parts = RIFLE.map(p => {
+    if (p.lathe) {
+      const L = p.lathe; let len = 0, rmax = 0; for (let i = 1; i < L.length; i++) len += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); for (const q of L) rmax = Math.max(rmax, q[1]);
+      return { p, items: [{ w: len, h: 2 * Math.PI * rmax }] };
+    }
+    let pts = p.pts.slice(), A = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; A += x1 * y2 - x2 * y1; }
+    if (A < 0) pts.reverse();
+    const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]), bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    let per = 0; for (let i = 0; i < pts.length; i++) per += Math.hypot(pts[(i + 1) % pts.length][0] - pts[i][0], pts[(i + 1) % pts.length][1] - pts[i][1]);
+    const cw = bb[2] - bb[0], ch = bb[3] - bb[1];
+    return { p, pts, bb, per, items: [{ w: cw, h: ch }, { w: cw, h: ch }, { w: per, h: p.w + 2 * B * 1.4142 }] };
+  });
+  const items = []; parts.forEach((P, pi) => P.items.forEach((it, k) => items.push({ ...it, pi, k })));
+  const pack = sc => { let x = 0, y = 0, rowH = 0, pad = 0.01; const out = []; for (const it of [...items].sort((a, b) => b.h - a.h)) { const w = it.w * sc, h = it.h * sc; if (x + w + pad > 1) { x = 0; y += rowH + pad; rowH = 0; } out.push({ it, x, y }); x += w + pad; rowH = Math.max(rowH, h); } return { out, H: y + rowH }; };
+  let lo = 0.05, hi = 3; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; pack(m).H <= 1 ? lo = m : hi = m; }
+  const { out } = pack(lo), sc = lo, at = {}; for (const o of out) at[o.it.pi + ":" + o.it.k] = o;
+  const pos = [], nrm = [], uv = [], edge = [], idx = [], islands = [];
+  const vert = (P, n, U, e) => { pos.push(...P); nrm.push(...n); uv.push(...U); edge.push(e); return pos.length / 3 - 1; };
+  const norm3 = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); };
+  parts.forEach((P, pi) => {
+    const p = P.p, rects = [];
+    const R = k => { const o = at[pi + ":" + k], it = o.it; rects.push([o.x, o.y, it.w * sc, it.h * sc]); return (u, v) => [o.x + u * sc, o.y + v * sc]; };
+    if (p.lathe) {
+      const L = p.lathe, seg = 40, map = R(0), cy = p.y, rmax = Math.max(...L.map(q => q[1])); let u0 = 0;
+      for (let i = 1; i < L.length; i++) {
+        const [xa, ra] = L[i - 1], [xb, rb] = L[i], len = Math.hypot(xb - xa, rb - ra), nx = -(rb - ra) / len, nr = (xb - xa) / len, base = pos.length / 3;
+        for (let j = 0; j <= seg; j++) { const t = j / seg * 2 * Math.PI, c = Math.cos(t), sn = Math.sin(t), e = Math.abs(nx) > 0.5 ? 0.8 : 0;
+          vert([xa, cy + ra * c, ra * sn], [nx, nr * c, nr * sn], map(u0, j / seg * 2 * Math.PI * rmax), e); vert([xb, cy + rb * c, rb * sn], [nx, nr * c, nr * sn], map(u0 + len, j / seg * 2 * Math.PI * rmax), e); }
+        for (let j = 0; j < seg; j++) { const a = base + j * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+        u0 += len;
+      }
+      islands.push({ name: p.name, rects }); return;
+    }
+    const pts = P.pts, n = pts.length, h = p.w / 2, bb = P.bb;
+    const en = pts.map((q, i) => { const r = pts[(i + 1) % n], dx = r[0] - q[0], dy = r[1] - q[1], l = Math.hypot(dx, dy) || 1; return [dy / l, -dx / l]; });
+    // the bevel's inner outline: each corner pulled in along its two edges' normals
+    const ins = pts.map((q, i) => { const a = en[(i + n - 1) % n], b = en[i]; let mx = a[0] + b[0], my = a[1] + b[1]; const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml; const cs = Math.max(0.35, mx * b[0] + my * b[1]); return [q[0] - mx * B / cs, q[1] - my * B / cs]; });
+    const tri = earclip(ins);
+    // the two flat sides
+    for (const side of [1, -1]) {
+      const map = R(side > 0 ? 0 : 1), base = pos.length / 3;
+      for (const q of ins) vert([q[0], q[1], side * h], [0, 0, side], map(side > 0 ? q[0] - bb[0] : bb[2] - q[0], bb[3] - q[1]), 0);
+      for (let t = 0; t < tri.length; t += 3) side > 0 ? idx.push(base + tri[t], base + tri[t + 1], base + tri[t + 2]) : idx.push(base + tri[t], base + tri[t + 2], base + tri[t + 1]);
+    }
+    // the band round the edge, with its two bevels
+    const map = R(2), bv = B * 1.4142, hb = h - B; let u = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, q = pts[i], r = pts[j], qi = ins[i], ri = ins[j], l = Math.hypot(r[0] - q[0], r[1] - q[1]), [ex, ey] = en[i];
+      const nb = [ex, ey, 0], nf = norm3([ex, ey, 1]), nk = norm3([ex, ey, -1]);
+      const rows = [[qi, ri, -h, nk, 0, 1], [q, r, -hb, nk, bv, 1], [q, r, -hb, nb, bv, 0.25], [q, r, hb, nb, bv + 2 * hb, 0.25], [q, r, hb, nf, bv + 2 * hb, 1], [qi, ri, h, nf, 2 * bv + 2 * hb, 1]];
+      for (let k = 0; k < rows.length; k += 2) {
+        const A = rows[k], C = rows[k + 1], b0 = pos.length / 3;
+        vert([A[0][0], A[0][1], A[2]], A[3], map(u, A[4]), A[5]); vert([A[1][0], A[1][1], A[2]], A[3], map(u + l, A[4]), A[5]);
+        vert([C[1][0], C[1][1], C[2]], C[3], map(u + l, C[4]), C[5]); vert([C[0][0], C[0][1], C[2]], C[3], map(u, C[4]), C[5]);
+        idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      }
+      u += l;
+    }
+    islands.push({ name: p.name, rects });
+  });
+  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), edge: new Float32Array(edge), idx: new Uint32Array(idx), islands };
 }
 // wear tiers by float value, as in Valve's weapon finishes guide
 const WEAR = [[0.07, "Factory New"], [0.15, "Minimal Wear"], [0.37, "Field-Tested"], [0.44, "Well-Worn"], [1.01, "Battle-Scarred"]];
@@ -3787,25 +3852,102 @@ function skinView(v) {
 }
 // ----- weapon preview
 const SKIN_VS = `#version 300 es
-in vec3 a_pos; in vec3 a_nrm; in vec2 a_uv; uniform mat4 u_mvp; uniform mat4 u_model;
-out vec3 v_pos; out vec3 v_nrm; out vec2 v_uv;
-void main() { v_uv = a_uv; vec4 w = u_model * vec4(a_pos, 1.0); v_pos = w.xyz; v_nrm = mat3(u_model) * a_nrm; gl_Position = u_mvp * vec4(a_pos, 1.0); }`;
+in vec3 a_pos; in vec3 a_nrm; in vec2 a_uv; in float a_edge; uniform mat4 u_mvp; uniform mat4 u_model;
+out vec3 v_pos; out vec3 v_nrm; out vec2 v_uv; out float v_edge; out vec3 v_obj; out vec3 v_on;
+void main() { v_uv = a_uv; v_edge = a_edge; v_obj = a_pos; v_on = a_nrm; vec4 w = u_model * vec4(a_pos, 1.0); v_pos = w.xyz; v_nrm = mat3(u_model) * a_nrm; gl_Position = u_mvp * vec4(a_pos, 1.0); }`;
+// lacquered paint over steel, lit in a studio: physically based (GGX) with a clear coat on the paint, bare steel where
+// the paint has worn (the baked map's alpha, plus the bevelled edges first as the wear rises), a soft-box environment
+// for reflections, and a filmic tone curve
 const SKIN_FS = `#version 300 es
 precision highp float;
-in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; uniform sampler2D u_tex; uniform vec3 u_eye; out vec4 o;
+in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; in float v_edge; in vec3 v_obj; in vec3 v_on; uniform sampler2D u_tex; uniform vec3 u_eye; uniform float u_wear; out vec4 o;
+float box(vec2 p, vec2 c, vec2 hs, float r) { vec2 d = abs(p - c) - hs + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
+// machined detail on the flat sides: x = depth (negative cut in, positive raised), y = how dark the inside is, z = bare metal
+vec3 detail(vec3 q, float side) {
+  vec2 p = q.xy; float h = 0.0, dark = 0.0, bare = 0.0, s;
+  // vent slots along the handguard
+  if (p.x > 0.52 && p.x < 1.18 && p.y > 0.03 && p.y < 0.2) { float cx = 0.585 + floor((p.x - 0.54) / 0.088) * 0.088; s = box(p, vec2(cx + 0.02, 0.115), vec2(0.026, 0.05), 0.012); float m = 1.0 - smoothstep(-0.002, 0.002, s); h -= 0.006 * m; dark = max(dark, m * 0.82); }
+  // the ejection port, on the right
+  if (side > 0.0) { s = box(p, vec2(0.2, 0.13), vec2(0.13, 0.035), 0.006); float m = 1.0 - smoothstep(-0.002, 0.002, s); h -= 0.007 * m; dark = max(dark, m * 0.7); bare = max(bare, m);
+    float rim = 1.0 - smoothstep(0.0, 0.006, abs(s)); h += 0.0012 * rim; }
+  // pins and the selector
+  for (int i = 0; i < 4; i++) { vec2 c = i == 0 ? vec2(-0.34, 0.0) : i == 1 ? vec2(0.43, 0.0) : i == 2 ? vec2(-0.05, 0.12) : vec2(0.31, 0.03);
+    float d = length(p - c) - (i == 2 ? 0.011 : 0.014); float m = 1.0 - smoothstep(-0.002, 0.002, d); h += 0.0018 * m; bare = max(bare, m * 0.9); }
+  s = box(p, vec2(-0.13, -0.01), vec2(0.04, 0.012), 0.01); float sel = 1.0 - smoothstep(-0.002, 0.002, s); h += 0.003 * sel; dark = max(dark, sel * 0.25);
+  // ribs down the magazine
+  if (p.y < -0.18 && p.y > -0.52 && p.x > 0.17 && p.x < 0.43) { float r = abs(fract((p.y + 0.18) / 0.055) - 0.5); float m = 1.0 - smoothstep(0.06, 0.12, r); h -= 0.0022 * m; dark = max(dark, m * 0.3); }
+  // a lightening cut in the stock
+  s = box(p, vec2(-0.86, 0.085), vec2(0.17, 0.045), 0.03); float st = 1.0 - smoothstep(-0.002, 0.002, s); h -= 0.008 * st; dark = max(dark, st * 0.55);
+  return vec3(h, dark, bare);
+}
+float hsh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hsh(i), hsh(i + vec3(1, 0, 0)), f.x), mix(hsh(i + vec3(0, 1, 0)), hsh(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hsh(i + vec3(0, 0, 1)), hsh(i + vec3(1, 0, 1)), f.x), mix(hsh(i + vec3(0, 1, 1)), hsh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+vec3 env(vec3 R, float rough) {
+  float k = mix(160.0, 4.0, rough), g = mix(1.0, 0.18, rough);
+  vec3 c = mix(vec3(0.010, 0.011, 0.014), vec3(0.075, 0.08, 0.09), smoothstep(-0.3, 1.0, R.y));
+  c += vec3(1.0, 0.97, 0.92) * 3.2 * g * pow(max(0.0, dot(R, normalize(vec3(-0.25, 0.9, 0.35)))), k);         // soft box above
+  c += vec3(0.85, 0.9, 1.0) * 1.6 * g * pow(max(0.0, dot(R, normalize(vec3(0.95, 0.25, -0.2)))), k * 0.6);    // strip behind, right
+  c += vec3(0.9, 0.92, 1.0) * 1.1 * g * pow(max(0.0, dot(R, normalize(vec3(-0.9, 0.15, 0.5)))), k * 0.8);     // strip, left
+  c += vec3(0.25, 0.2, 0.16) * smoothstep(0.0, -0.6, R.y) * 0.5;                                               // warm floor bounce
+  return c;
+}
+float D(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (3.14159 * d * d); }
+float G(float nv, float nl, float a) { float k = (a + 1.0) * (a + 1.0) / 8.0; return nv / (nv * (1.0 - k) + k) * nl / (nl * (1.0 - k) + k); }
+vec3 F(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0); }
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
-  vec4 t = texture(u_tex, v_uv); float paint = t.a; vec3 N = normalize(v_nrm), V = normalize(u_eye - v_pos);
-  float h = dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)) * paint * 0.004 + (1.0 - paint) * -0.003;
+  vec4 t = texture(u_tex, v_uv);
+  float grit = vn(v_obj * 260.0), big = vn(v_obj * 38.0 + 7.0);
+  // paint comes off the edges first as the wear rises
+  float edgeWear = smoothstep(0.55, 0.9, v_edge * (0.55 + 0.6 * big) + u_wear * 0.9 - 0.25 + grit * 0.15);
+  float sideF = step(0.9, abs(v_on.z)); vec3 dt = sideF > 0.0 ? detail(v_obj, sign(v_on.z)) : vec3(0.0);
+  // the grip is stippled
+  float grip = sideF * step(v_obj.y, -0.08) * step(v_obj.x, 0.0) * step(-0.26, v_obj.x);
+  float paint = t.a * (1.0 - edgeWear) * (1.0 - dt.z);
+  vec3 N = normalize(v_nrm), V = normalize(u_eye - v_pos);
+  // a little height: orange peel in the paint, a step down where it has chipped to the metal, and the machined detail
+  float h = (vn(v_obj * 420.0) * 0.00025) * paint + (1.0 - paint) * -0.0025 + dt.x + grip * vn(v_obj * 900.0) * 0.0009;
   vec3 dpx = dFdx(v_pos), dpy = dFdy(v_pos), r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1);
   N = normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)); if (!gl_FrontFacing) N = -N;
-  vec3 L1 = normalize(vec3(-0.4, 0.8, 0.55)), L2 = normalize(vec3(0.7, 0.1, -0.5)), R = reflect(-V, N);
-  vec3 sky = mix(vec3(0.03, 0.035, 0.05), vec3(0.55, 0.6, 0.7), clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
-  float d1 = max(0.0, dot(N, L1)), d2 = max(0.0, dot(N, L2)), fres = pow(1.0 - max(0.0, dot(N, V)), 5.0);
-  vec3 metal = vec3(0.18, 0.185, 0.19) * (d1 * 0.8 + 0.2) + sky * (0.25 + 0.5 * fres) + pow(max(0.0, dot(reflect(-L1, N), V)), 70.0) * 0.9;
-  vec3 coat = t.rgb * (d1 * 0.9 + d2 * 0.25 + 0.12) + sky * fres * 0.25 + pow(max(0.0, dot(reflect(-L1, N), V)), 36.0) * 0.22;
-  vec3 c = mix(metal, coat, paint);
-  o = vec4(pow(vec3(1.0) - exp(-c * 1.4), vec3(0.95)), 1.0);
+  vec3 base = pow(t.rgb, vec3(2.2));
+  float metal = 1.0 - paint;
+  float rough = mix(0.22 + 0.25 * vn(vec3(v_obj.x * 6.0, v_obj.yz * 300.0)), 0.42 + 0.12 * big, paint);
+  vec3 albedo = mix(vec3(0.56, 0.57, 0.58), base, paint), f0 = mix(albedo, vec3(0.04), paint);
+  float nv = max(1e-3, dot(N, V)), a = rough * rough;
+  vec3 col = vec3(0.0);
+  vec3 Ls[3] = vec3[3](normalize(vec3(-0.35, 0.85, 0.45)), normalize(vec3(0.9, 0.3, -0.35)), normalize(vec3(-0.85, 0.1, 0.5)));
+  vec3 Lc[3] = vec3[3](vec3(3.0, 2.92, 2.78), vec3(1.4, 1.5, 1.7), vec3(0.8, 0.82, 0.9));
+  for (int i = 0; i < 3; i++) {
+    vec3 L = Ls[i], H = normalize(L + V); float nl = max(0.0, dot(N, L)), nh = max(0.0, dot(N, H)), vh = max(0.0, dot(V, H));
+    vec3 Fs = F(f0, vh), spec = D(nh, a) * G(nv, nl, a) * Fs / max(1e-3, 4.0 * nv * nl);
+    vec3 diff = (1.0 - Fs) * (1.0 - metal) * albedo / 3.14159;
+    // the clear coat over the paint
+    vec3 Hc = H; float cc = D(nh, 0.012) * G(nv, nl, 0.012) * F(vec3(0.04), vh).x / max(1e-3, 4.0 * nv * nl) * paint * 0.6;
+    col += (diff + spec + cc) * Lc[i] * nl;
+  }
+  // reflections drift across a panel, as they do from a studio a few metres away
+  vec3 R = normalize(reflect(-V, N) + v_pos * 0.22), Fe = F(f0, nv);
+  vec3 irr = mix(vec3(0.02, 0.021, 0.025), vec3(0.11, 0.115, 0.13), N.y * 0.5 + 0.5);
+  col += (1.0 - Fe) * (1.0 - metal) * albedo * irr + env(R, rough) * Fe * (1.0 - rough * 0.5) + env(R, 0.03) * F(vec3(0.04), nv).x * paint * 0.5;
+  // contact darkening low on the gun, and the insides of cuts
+  col *= mix(0.78, 1.0, smoothstep(-0.55, 0.1, v_obj.y)) * (1.0 - dt.y);
+  o = vec4(pow(aces(col * 1.1), vec3(1.0 / 2.2)), 1.0);
 }`;
+// the studio behind the gun: a dark sweep, lighter behind, with a soft shadow on the floor under it
+const SKIN_BG_FS = `#version 300 es
+precision highp float; in vec2 v_q; out vec4 o; uniform float u_yaw;
+void main() {
+  vec2 q = v_q; float r = length((q - vec2(0.5, 0.62)) * vec2(1.0, 1.25));
+  vec3 c = mix(vec3(0.085, 0.09, 0.1), vec3(0.012, 0.013, 0.016), smoothstep(0.0, 0.85, r));
+  float sw = mix(0.36, 0.14, abs(sin(u_yaw))), sh = exp(-pow((q.x - 0.5) / sw, 2.0) - pow((q.y - 0.17) / 0.035, 2.0));
+  c *= 1.0 - 0.75 * sh;
+  float g = fract(sin(dot(q * 900.0, vec2(12.9898, 78.233))) * 43758.5453) / 255.0;
+  o = vec4(c + g, 1.0);
+}`;
+const SKIN_BG_VS = `#version 300 es
+out vec2 v_q; void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); v_q = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 function skinGL() {
   if (SK.gl) return SK.gl;
   try {
@@ -3815,7 +3957,9 @@ function skinGL() {
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     const m = SK.model || (SK.model = rifleBuild()), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const buf = (data, name, n) => { const b = gl.createBuffer(), loc = gl.getAttribLocation(pr, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); };
-    buf(m.pos, "a_pos", 3); buf(m.nrm, "a_nrm", 3); buf(m.uv, "a_uv", 2);
+    buf(m.pos, "a_pos", 3); buf(m.nrm, "a_nrm", 3); buf(m.uv, "a_uv", 2); if (m.edge && gl.getAttribLocation(pr, "a_edge") >= 0) buf(m.edge, "a_edge", 1);
+    const bg = gl.createProgram(); gl.attachShader(bg, sh(gl.VERTEX_SHADER, SKIN_BG_VS)); gl.attachShader(bg, sh(gl.FRAGMENT_SHADER, SKIN_BG_FS)); gl.linkProgram(bg);
+    if (!gl.getProgramParameter(bg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(bg)); SK.bg = bg; SK.bgVao = gl.createVertexArray();
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW); gl.bindVertexArray(null);
     SK.gl = gl; SK.pr = pr; SK.vao = vao; SK.n = m.idx.length; SK.tex = gl.createTexture(); SK.aniso = gl.getExtension("EXT_texture_filter_anisotropic");
     return gl;
@@ -3831,10 +3975,12 @@ function skinUpload(atlas, M) {
 function skinDraw3D() {
   const gl = SK.gl; if (!gl) return;
   const cv = $("skinGL"), w = cv.width, h = cv.height;
-  gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(-0.35, 0.05, 0))), dist = 4.7, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
+  gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (SK.bg) { gl.disable(gl.DEPTH_TEST); gl.useProgram(SK.bg); gl.uniform1f(gl.getUniformLocation(SK.bg, "u_yaw"), SK.yaw); gl.bindVertexArray(SK.bgVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(-0.27, 0.12, 0))), dist = 4.9, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
   gl.useProgram(SK.pr); const U = n => gl.getUniformLocation(SK.pr, n);
-  gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist);
+  gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist); gl.uniform1f(U("u_wear"), SK.opts.wear);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.uniform1i(U("u_tex"), 0);
   gl.bindVertexArray(SK.vao); gl.drawElements(gl.TRIANGLES, SK.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
 }
@@ -5478,7 +5624,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
