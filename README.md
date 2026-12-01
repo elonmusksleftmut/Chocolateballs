@@ -262,6 +262,18 @@ The skin lab turns a look into a weapon skin that runs the Munker-White illusion
 - **Evolving it:** a (1+1) evolution mutates the three colours, stripe direction and count, how much of the look becomes test colour, and how the trails split into the two groups (by their original hue plus a smooth field). Stripes stay 6–40 px wide at 1024. Designs close to ones already in the catalogue score lower, so the catalogue doesn't repeat itself. "Live field" feeds the running field in as the source every 10 seconds, so the design follows the sim.
 - **Tiling:** the source is mirrored 2×2 and the stripes use whole-number directions and counts, so the pattern tiles without seams. The Pattern view shows it 2×2.
 - **The weapon and its map:** an original carbine, built from side profiles extruded with bevelled edges, plus turned parts for the barrel, muzzle and buffer tube. The parts are upper and lower receiver with magwell, handguard, toothed top rail, stock, angled grip, curved magazine, trigger and guard, and front and rear sights. Each part unwraps into its own UV islands (two flat sides and the band round its edge, bevels included), packed into one map. The "UV map" view draws the baked skin with every island outlined and named.
+- **Valve's own guns:** "Valve model" loads Valve's weapon models from your computer. Download `cs2_weapon_model_geometry.zip` from counter-strike.net (Workshop, Resources), then pick the zip or a single `.obj`. Choose a gun from the list (the AK-47 first). Nothing of Valve's is stored on this site: the model stays in your browser, which remembers the last one.
+  - The skin is baked across the gun's own UVs, which is how Custom Paint Job and Patina finishes map, so the 2048 px colour map export is laid out for that gun.
+  - Wear starts on the model's real creases.
+  - The "UV map" view draws the gun's own UV layout from its triangles.
+  - The machined detail below is only for the built-in carbine.
+- **Depth style:** "Depth" paints the pattern from the field's own trails, using the tricks that make a flat picture deep:
+  - the newest lines are in front and the oldest furthest back (time is depth, mixed with the layer's own depth);
+  - further lines are thinner, softer and lower in contrast, sinking into the base coat's haze;
+  - nearer lines cast shadows on the ones behind them;
+  - every line is shaded as a tube, with a light side, a shadow side and a highlight, lit from the upper left.
+  
+  It tiles without seams, as Valve's style guide asks.
 - **How it's lit:** physically based (GGX), in a studio.
   - **Paint:** lacquered, with a clear coat.
   - **Steel:** shows wherever the paint has worn. The bevelled edges wear first, more as the wear float rises, and chips step down to the metal.

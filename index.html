@@ -289,8 +289,10 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div>
         <div class="skview"><canvas id="skinGL" width="900" height="900"></canvas><canvas id="skin2D" width="900" height="900" hidden></canvas></div>
         <div class="btns" style="margin-top:10px">
-          <button id="skVWeapon" type="button" aria-pressed="true">Weapon</button><button id="skVPattern" type="button" aria-pressed="false">Pattern</button><button id="skVUV" type="button" aria-pressed="false">UV map</button><button id="skProof" type="button" aria-pressed="false">Proof</button>
+          <button id="skVWeapon" type="button" aria-pressed="true">Weapon</button><button id="skVPattern" type="button" aria-pressed="false">Pattern</button><button id="skVUV" type="button" aria-pressed="false">UV map</button><button id="skProof" type="button" aria-pressed="false">Proof</button><button id="skDepth" type="button" aria-pressed="false">Depth</button><button id="skValve" type="button">Valve model</button>
         </div>
+        <div class="ctl" id="skGunRow" hidden><label class="sel" for="skGun">Gun <select id="skGun"></select></label></div>
+        <input type="file" id="skValveFile" accept=".zip,.obj" hidden>
       </div>
       <div class="pside">
         <p class="cap" id="skCap"></p>
@@ -3792,7 +3794,7 @@ function skinBake(patData, Np, model, o, M) {
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const u = x / M, v = y / M, pu = ((u * c - v * sn) * sc + ox) % 1, pv = ((u * sn + v * c) * sc + oy) % 1;
       const px = Math.floor(((pu + 1) % 1) * Np), py = Math.floor(((pv + 1) % 1) * Np), k = (py * Np + px) * 4, q = (y * M + x) * 4;
-      const edge = Math.min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y) / (M * 0.012), wv = noise(x / M * 24, y / M * 24) * 0.75 + (1 - Math.min(1, edge)) * 0.45;
+      const edge = model.full ? 1 : Math.min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y) / (M * 0.012), wv = noise(x / M * 24, y / M * 24) * 0.75 + (1 - Math.min(1, edge)) * 0.45;
       const bare = wv > 1.1 - o.wear * 0.62, grime = 1 - o.wear * 0.22 * noise(x / M * 9 + 4, y / M * 9);
       out[q] = patData[k] * grime; out[q + 1] = patData[k + 1] * grime; out[q + 2] = patData[k + 2] * grime; out[q + 3] = bare ? 0 : 255;
     }
@@ -3817,6 +3819,7 @@ async function skinSetSource(img) {
   SK.dirty = true;
 }
 async function skinOpen(from) {
+  if (!SK.gunTried) { SK.gunTried = true; try { const g = await idb.get("skinGun"); if (g && g.text) { SK.model = objModel(g.text, g.name); if (SK.gl) skinMesh(SK.model); } } catch (e) {} }
   SK.from = from; SK.editing = from.P ? from.id : null;
   SK.P = from.P ? JSON.parse(JSON.stringify(from.P)) : null;
   if (from.opts) SK.opts = { ...from.opts };
@@ -3860,7 +3863,7 @@ void main() { v_uv = a_uv; v_edge = a_edge; v_obj = a_pos; v_on = a_nrm; vec4 w 
 // for reflections, and a filmic tone curve
 const SKIN_FS = `#version 300 es
 precision highp float;
-in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; in float v_edge; in vec3 v_obj; in vec3 v_on; uniform sampler2D u_tex; uniform vec3 u_eye; uniform float u_wear; out vec4 o;
+in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; in float v_edge; in vec3 v_obj; in vec3 v_on; uniform sampler2D u_tex; uniform vec3 u_eye; uniform float u_wear; uniform float u_detail; out vec4 o;
 float box(vec2 p, vec2 c, vec2 hs, float r) { vec2 d = abs(p - c) - hs + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 // machined detail on the flat sides: x = depth (negative cut in, positive raised), y = how dark the inside is, z = bare metal
 vec3 detail(vec3 q, float side) {
@@ -3902,7 +3905,7 @@ void main() {
   float grit = vn(v_obj * 260.0), big = vn(v_obj * 38.0 + 7.0);
   // paint comes off the edges first as the wear rises
   float edgeWear = smoothstep(0.55, 0.9, v_edge * (0.55 + 0.6 * big) + u_wear * 0.9 - 0.25 + grit * 0.15);
-  float sideF = step(0.9, abs(v_on.z)); vec3 dt = sideF > 0.0 ? detail(v_obj, sign(v_on.z)) : vec3(0.0);
+  float sideF = step(0.9, abs(v_on.z)) * u_detail; vec3 dt = sideF > 0.0 ? detail(v_obj, sign(v_on.z)) : vec3(0.0);
   // the grip is stippled
   float grip = sideF * step(v_obj.y, -0.08) * step(v_obj.x, 0.0) * step(-0.26, v_obj.x);
   float paint = t.a * (1.0 - edgeWear) * (1.0 - dt.z);
@@ -3955,15 +3958,22 @@ function skinGL() {
     const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
     const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, SKIN_VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, SKIN_FS)); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
-    const m = SK.model || (SK.model = rifleBuild()), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-    const buf = (data, name, n) => { const b = gl.createBuffer(), loc = gl.getAttribLocation(pr, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); };
-    buf(m.pos, "a_pos", 3); buf(m.nrm, "a_nrm", 3); buf(m.uv, "a_uv", 2); if (m.edge && gl.getAttribLocation(pr, "a_edge") >= 0) buf(m.edge, "a_edge", 1);
+    SK.gl = gl; SK.pr = pr; skinMesh(SK.model || (SK.model = rifleBuild()));
     const bg = gl.createProgram(); gl.attachShader(bg, sh(gl.VERTEX_SHADER, SKIN_BG_VS)); gl.attachShader(bg, sh(gl.FRAGMENT_SHADER, SKIN_BG_FS)); gl.linkProgram(bg);
     if (!gl.getProgramParameter(bg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(bg)); SK.bg = bg; SK.bgVao = gl.createVertexArray();
-    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW); gl.bindVertexArray(null);
-    SK.gl = gl; SK.pr = pr; SK.vao = vao; SK.n = m.idx.length; SK.tex = gl.createTexture(); SK.aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+    SK.tex = gl.createTexture(); SK.aniso = gl.getExtension("EXT_texture_filter_anisotropic");
     return gl;
   } catch (e) { return null; }
+}
+// put a weapon mesh on the GPU (the carbine, or a Valve model loaded from your computer)
+function skinMesh(m) {
+  const gl = SK.gl, pr = SK.pr; if (!gl) return;
+  if (SK.vao) { gl.deleteVertexArray(SK.vao); for (const b of SK.bufs || []) gl.deleteBuffer(b); }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao); SK.bufs = [];
+  const buf = (data, name, n) => { const loc = gl.getAttribLocation(pr, name); if (loc < 0) return; const b = gl.createBuffer(); SK.bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); };
+  buf(m.pos, "a_pos", 3); buf(m.nrm, "a_nrm", 3); buf(m.uv, "a_uv", 2); buf(m.edge || new Float32Array(m.pos.length / 3), "a_edge", 1);
+  const ib = gl.createBuffer(); SK.bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW); gl.bindVertexArray(null);
+  SK.vao = vao; SK.n = m.idx.length;
 }
 function skinUpload(atlas, M) {
   const gl = SK.gl; gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -3978,14 +3988,139 @@ function skinDraw3D() {
   gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   if (SK.bg) { gl.disable(gl.DEPTH_TEST); gl.useProgram(SK.bg); gl.uniform1f(gl.getUniformLocation(SK.bg, "u_yaw"), SK.yaw); gl.bindVertexArray(SK.bgVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(-0.27, 0.12, 0))), dist = 4.9, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
+  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(...((SK.model && SK.model.off) || [-0.27, 0.12, 0])))), dist = 4.9, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
   gl.useProgram(SK.pr); const U = n => gl.getUniformLocation(SK.pr, n);
-  gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist); gl.uniform1f(U("u_wear"), SK.opts.wear);
+  gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist); gl.uniform1f(U("u_wear"), SK.opts.wear); gl.uniform1f(U("u_detail"), SK.model && SK.model.full ? 0 : 1);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.uniform1i(U("u_tex"), 0);
   gl.bindVertexArray(SK.vao); gl.drawElements(gl.TRIANGLES, SK.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
 }
 // the pattern, the baked map, and the map drawn with its islands outlined and named
-function skinPattern(M, src) { return skinPaint(SK.P, src || SK.srcMid, SK.proof, M); }
+function skinPattern(M, src) { return SK.style === "depth" && SK.depthSrc ? depthArt(M, SK.depthSrc, SK.P) : skinPaint(SK.P, src || SK.srcMid, SK.proof, M); }
+// ----- the Depth style: the field's own trails painted with the tricks that make a flat picture deep. The newest lines
+// are in front and the oldest furthest back. Further lines are thinner, softer and lower in contrast, sinking into the
+// base coat's haze. Nearer lines cast shadows on the ones behind them. Every line is shaded as a tube, with a light side
+// and a shadow side, lit from the upper left. It tiles without seams.
+async function depthSource() {
+  if (!view) return null;
+  try {
+    const r = await simCall({ t: "bake" }), out = [];
+    r.members.forEach((m, li) => { const L = view.layers[li]; if (!L) return; const s = m.segs, n = s.length / 8, step = Math.max(1, Math.floor(n / 6000));
+      for (let j = Math.max(0, n - 6000 * step); j < n; j += step) { const k = j * 8; out.push([s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5], s[k + 7], L.colors[s[k + 6] | 0] ? L.colors[s[k + 6] | 0].rgb : [200, 200, 200], li]); } });
+    let b0 = Infinity, b1 = -Infinity, z1 = 1e-6; for (const q of out) { b0 = Math.min(b0, q[6]); b1 = Math.max(b1, q[6]); z1 = Math.max(z1, q[2], q[5]); }
+    for (const q of out) q.push(0.65 * (1 - (q[6] - b0) / Math.max(1, b1 - b0)) + 0.35 * ((q[2] + q[5]) / 2 / z1));
+    out.sort((a, b) => b[9] - a[9]);
+    return out;
+  } catch (e) { return null; }
+}
+function depthArt(M, D, P) {
+  const pad = Math.ceil(M * 0.06), W = M + 2 * pad, c0 = 0.27, sc = 1 / (1 - 2 * c0);
+  const base = fromOk(P ? [Math.min(0.22, P.A[0] * 0.4), P.A[1] * 0.5, P.A[2] * 0.5] : [0.15, 0, 0]).map(v => Math.round(Math.max(0, Math.min(1, v)) * 255));
+  const out = document.createElement("canvas"); out.width = out.height = M; const ox = out.getContext("2d");
+  ox.fillStyle = `rgb(${base})`; ox.fillRect(0, 0, M, M);
+  const slice = document.createElement("canvas"); slice.width = slice.height = W; const sx = slice.getContext("2d");
+  const lx = -0.6, ly = -0.8, K = 5;
+  for (let k = 0; k < K; k++) {
+    const d0 = 1 - (k + 1) / K, d1 = 1 - k / K, dm = (d0 + d1) / 2;
+    sx.setTransform(1, 0, 0, 1, 0, 0); sx.clearRect(0, 0, W, W); sx.lineCap = "round";
+    const segs = D.filter(q => q[9] > d0 && q[9] <= d1); if (!segs.length) continue;
+    const w = M * (0.0028 + 0.0075 * (1 - dm));
+    for (const q of segs) {
+      const ax = (q[0] - c0) * sc, ay = (q[1] - c0) * sc, bx = (q[3] - c0) * sc, by = (q[4] - c0) * sc;
+      const tx = bx - ax, ty = by - ay, tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl, lit = nx * lx + ny * ly > 0 ? 1 : -1;
+      const [r, g, b] = q[7], dark = `rgb(${r * 0.28 | 0},${g * 0.28 | 0},${b * 0.28 | 0})`, body = `rgb(${r},${g},${b})`, hi = `rgb(${r + (255 - r) * 0.65 | 0},${g + (255 - g) * 0.65 | 0},${b + (255 - b) * 0.65 | 0})`;
+      // copies wherever the tile wraps, so the pattern has no seams
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const x1 = (Math.floor(Math.min(ax, bx)) + i), y1 = (Math.floor(Math.min(ay, by)) + j);
+        const ofx = -Math.floor(Math.min(ax, bx)) + i, ofy = -Math.floor(Math.min(ay, by)) + j;
+        const X1 = (ax + ofx) * M + pad, Y1 = (ay + ofy) * M + pad, X2 = (bx + ofx) * M + pad, Y2 = (by + ofy) * M + pad;
+        if (Math.max(X1, X2) < -w || Math.min(X1, X2) > W + w || Math.max(Y1, Y2) < -w || Math.min(Y1, Y2) > W + w) continue;
+        sx.strokeStyle = dark; sx.lineWidth = w; sx.beginPath(); sx.moveTo(X1, Y1); sx.lineTo(X2, Y2); sx.stroke();
+        sx.strokeStyle = body; sx.lineWidth = w * 0.62; const o1 = w * 0.1 * lit; sx.beginPath(); sx.moveTo(X1 + nx * o1, Y1 + ny * o1); sx.lineTo(X2 + nx * o1, Y2 + ny * o1); sx.stroke();
+        sx.strokeStyle = hi; sx.lineWidth = w * 0.18; const o2 = w * 0.22 * lit; sx.beginPath(); sx.moveTo(X1 + nx * o2, Y1 + ny * o2); sx.lineTo(X2 + nx * o2, Y2 + ny * o2); sx.stroke();
+      }
+    }
+    // the haze: further slices sink toward the base coat
+    sx.globalCompositeOperation = "source-atop"; sx.fillStyle = `rgba(${base},${(0.72 * dm).toFixed(3)})`; sx.fillRect(0, 0, W, W); sx.globalCompositeOperation = "source-over";
+    // the shadow this slice casts on what is behind it, then the slice itself, softer the further back
+    const sh = M * (0.004 + 0.01 * (1 - dm));
+    ox.save(); ox.filter = `blur(${(M * 0.004 + M * 0.006 * (1 - dm)).toFixed(1)}px) brightness(0)`; ox.globalAlpha = 0.55;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) ox.drawImage(slice, -pad + sh * 0.6 + i * M, -pad + sh + j * M);
+    ox.restore();
+    ox.save(); const bl = M * 0.0035 * dm * dm * 2.2; if (bl > 0.3) ox.filter = `blur(${bl.toFixed(1)}px)`;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) ox.drawImage(slice, -pad + i * M, -pad + j * M);
+    ox.restore();
+  }
+  return ox.getImageData(0, 0, M, M);
+}
+// ----- Valve's own weapon models. Valve publishes them for skin makers (counter-strike.net, Workshop resources); you load
+// their zip, or one .obj, from your computer and it stays in your browser. The skin is baked across the model's own UVs,
+// which is how Custom Paint Job and Patina finishes map, and wear starts on its real creases.
+async function unzipEntries(buf) {
+  const u = new Uint8Array(buf), dv = new DataView(buf); let e = u.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("not a zip"); const n = dv.getUint16(e + 10, true); let o = dv.getUint32(e + 16, true); const out = [];
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(o + 10, true), csize = dv.getUint32(o + 20, true), nl = dv.getUint16(o + 28, true), xl = dv.getUint16(o + 30, true), cl = dv.getUint16(o + 32, true), lo = dv.getUint32(o + 42, true);
+    out.push({ name: new TextDecoder().decode(u.subarray(o + 46, o + 46 + nl)), method, csize, lo }); o += 46 + nl + xl + cl;
+  }
+  return out;
+}
+async function unzipRead(buf, e) {
+  const dv = new DataView(buf), lo = e.lo, start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = new Uint8Array(buf, start, e.csize);
+  if (e.method === 0) return data.slice();
+  const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return new Uint8Array(await new Response(ds).arrayBuffer());
+}
+function objModel(text, name) {
+  const V = [], T = [], N = [], pos = [], nrm = [], uv = [], idx = [], map = new Map();
+  const vert = key => { let i = map.get(key); if (i !== undefined) return i; const [a, b, c] = key.split("/").map(x => parseInt(x, 10));
+    const v = V[(a < 0 ? V.length + a : a - 1)] || [0, 0, 0], t = T[(b < 0 ? T.length + b : b - 1)] || [0, 0], n = N[(c < 0 ? N.length + c : c - 1)] || [0, 1, 0];
+    i = pos.length / 3; pos.push(v[2], v[1], -v[0]); nrm.push(n[2], n[1], -n[0]); uv.push(t[0], 1 - t[1]); map.set(key, i); return i; };
+  for (const line of text.split("\n")) {
+    const p = line.trim().split(/\s+/);
+    if (p[0] === "v") V.push([+p[1], +p[2], +p[3]]); else if (p[0] === "vt") T.push([+p[1], +p[2]]); else if (p[0] === "vn") N.push([+p[1], +p[2], +p[3]]);
+    else if (p[0] === "f") { const f = p.slice(1).map(vert); for (let k = 1; k + 1 < f.length; k++) idx.push(f[0], f[k], f[k + 1]); }
+  }
+  const n = pos.length / 3; if (!n || !idx.length) throw new Error("no faces in that file");
+  // lay it along x, muzzle to +x (the thin end), centred and about as long as the carbine
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], pos[i * 3 + a]); mx[a] = Math.max(mx[a], pos[i * 3 + a]); }
+  const len = mx[0] - mn[0], ext = lo => { let a = Infinity, b = -Infinity; for (let i = 0; i < n; i++) { const x = (pos[i * 3] - mn[0]) / len; if (lo ? x < 0.08 : x > 0.92) { a = Math.min(a, pos[i * 3 + 1]); b = Math.max(b, pos[i * 3 + 1]); } } return b - a; };
+  const flip = ext(true) < ext(false), s = 2.9 / len, cx = (mn[0] + mx[0]) / 2, cy = (mn[1] + mx[1]) / 2, cz = (mn[2] + mx[2]) / 2;
+  for (let i = 0; i < n; i++) { const k = i * 3; let x = (pos[k] - cx) * s, y = (pos[k + 1] - cy) * s, z = (pos[k + 2] - cz) * s; if (flip) { x = -x; z = -z; nrm[k] = -nrm[k]; nrm[k + 2] = -nrm[k + 2]; } pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; }
+  // creases: where one position carries different normals (a hard edge), or a face turns away from its corner's normal
+  const edge = new Float32Array(n), byPos = new Map();
+  for (let i = 0; i < n; i++) { const key = `${pos[i * 3].toFixed(4)},${pos[i * 3 + 1].toFixed(4)},${pos[i * 3 + 2].toFixed(4)}`; let g = byPos.get(key); if (!g) byPos.set(key, g = []); g.push(i); }
+  for (const g of byPos.values()) if (g.length > 1) { let m = 0; for (const a of g) for (const b of g) m = Math.max(m, 1 - (nrm[a * 3] * nrm[b * 3] + nrm[a * 3 + 1] * nrm[b * 3 + 1] + nrm[a * 3 + 2] * nrm[b * 3 + 2])); for (const a of g) edge[a] = Math.max(edge[a], Math.min(1, m * 1.6)); }
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]], e1 = [0, 1, 2].map(q => pos[b * 3 + q] - pos[a * 3 + q]), e2 = [0, 1, 2].map(q => pos[c * 3 + q] - pos[a * 3 + q]);
+    let fn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const l = Math.hypot(...fn) || 1; fn = fn.map(q => q / l);
+    for (const v of [a, b, c]) edge[v] = Math.max(edge[v], Math.min(1, (1 - Math.abs(fn[0] * nrm[v * 3] + fn[1] * nrm[v * 3 + 1] + fn[2] * nrm[v * 3 + 2])) * 3));
+  }
+  for (let i = 0; i < n; i++) edge[i] *= 0.5;                      // a detailed mesh is creased everywhere; only the sharpest wear first
+  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), edge, idx: new Uint32Array(idx), islands: [{ name, rects: [[0, 0, 1, 1]] }], full: true, off: [0, 0, 0], name };
+}
+const gunName = f => f.replace(/^.*\//, "").replace(/\.obj$/i, "").replace(/^weapon_(rif|smg|snip|pist|shot|mach)_/, "").replace(/_/g, " ").toUpperCase();
+async function skinValveLoad(file) {
+  const buf = await file.arrayBuffer();
+  if (/\.obj$/i.test(file.name)) { await skinUseGun(new TextDecoder().decode(buf), gunName(file.name)); return; }
+  const list = (await unzipEntries(buf)).filter(e => /\.obj$/i.test(e.name));
+  if (!list.length) { setText($("skCap"), "No weapon models in that file."); return; }
+  SK.zip = { buf, list }; const sel = $("skGun"); sel.innerHTML = "";
+  for (const e of list) { const o = document.createElement("option"); o.value = e.name; o.textContent = gunName(e.name); sel.append(o); }
+  const pick = list.find(e => /ak47/i.test(e.name)) || list[0]; sel.value = pick.name; $("skGunRow").hidden = false;
+  await skinUseGun(new TextDecoder().decode(await unzipRead(buf, pick)), gunName(pick.name));
+}
+async function skinUseGun(text, name) {
+  try { SK.model = objModel(text, name); } catch (e) { setText($("skCap"), `Couldn't read that model: ${e.message}`); return; }
+  skinMesh(SK.model); SK.dirty = true; skinView("weapon"); idb.set("skinGun", { text, name }).catch(() => {});
+}
+$("skValve").addEventListener("click", () => { const f = $("skValveFile"); f.value = ""; f.click(); });
+$("skValveFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) skinValveLoad(f); });
+$("skGun").addEventListener("change", async e => { if (!SK.zip) return; const ent = SK.zip.list.find(x => x.name === e.target.value); if (ent) await skinUseGun(new TextDecoder().decode(await unzipRead(SK.zip.buf, ent)), gunName(ent.name)); });
+$("skDepth").addEventListener("click", async () => {
+  const on = SK.style !== "depth"; SK.style = on ? "depth" : ""; $("skDepth").setAttribute("aria-pressed", String(on));
+  if (on && !SK.depthSrc) SK.depthSrc = await depthSource();
+  SK.dirty = true;
+});
 function skinAtlas(M, pat) { return skinBake(pat.data, pat.width, SK.model || (SK.model = rifleBuild()), SK.opts, M); }
 function skinUVCanvas(M, atlas) {
   const c = document.createElement("canvas"); c.width = c.height = M; const x = c.getContext("2d");
@@ -3994,6 +4129,13 @@ function skinUVCanvas(M, atlas) {
   for (let i = 0; i < M * M; i++) { const a = atlas[i * 4 + 3]; if (!atlas[i * 4] && !atlas[i * 4 + 1] && !atlas[i * 4 + 2] && !a) { d[i * 4] = 11; d[i * 4 + 1] = 13; d[i * 4 + 2] = 20; } else if (!a) { d[i * 4] = 70; d[i * 4 + 1] = 72; d[i * 4 + 2] = 76; } else { d[i * 4] = atlas[i * 4]; d[i * 4 + 1] = atlas[i * 4 + 1]; d[i * 4 + 2] = atlas[i * 4 + 2]; } d[i * 4 + 3] = 255; }
   x.putImageData(id, 0, 0);
   x.lineWidth = Math.max(1, M / 512); x.strokeStyle = "rgba(255,255,255,.85)"; x.fillStyle = "#fff"; x.font = `600 ${Math.round(M / 48)}px ui-monospace, monospace`; x.textBaseline = "top";
+  if (SK.model.full) {
+    // the model's own UV layout, drawn from its triangles
+    const m = SK.model, uv = m.uv, I = m.idx; x.lineWidth = Math.max(0.5, M / 2048); x.strokeStyle = "rgba(255,255,255,.55)"; x.beginPath();
+    for (let t = 0; t < I.length; t += 3) { const a = I[t] * 2, b = I[t + 1] * 2, c = I[t + 2] * 2; x.moveTo(uv[a] * M, uv[a + 1] * M); x.lineTo(uv[b] * M, uv[b + 1] * M); x.lineTo(uv[c] * M, uv[c + 1] * M); x.closePath(); }
+    x.stroke(); x.fillStyle = "rgba(5,6,10,.75)"; const tw = x.measureText(m.name).width; x.fillRect(4, 4, tw + 10, M / 40); x.fillStyle = "#fff"; x.fillText(m.name, 9, 6);
+    return c;
+  }
   for (const isl of SK.model.islands) {
     for (const [rx, ry, rw, rh] of isl.rects) x.strokeRect(rx * M + 0.5, ry * M + 0.5, rw * M - 1, rh * M - 1);
     const [rx, ry] = isl.rects[0]; x.fillStyle = "rgba(5,6,10,.75)"; const tw = x.measureText(isl.name).width; x.fillRect(rx * M + 4, ry * M + 4, tw + 10, M / 40); x.fillStyle = "#fff"; x.fillText(isl.name, rx * M + 9, ry * M + 6);
@@ -5624,7 +5766,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
