@@ -56,13 +56,16 @@ ${arcadeBody}
 </body>
 </html>
 `;
+// the band's audio-thread module, served at /band-worklet.js
+const band = readFileSync(join(here, "..", "band-worklet.js"), "utf8");
 const src = readFileSync(join(here, "src.js"), "utf8")
   .replace("const PAGE = __PAGE__;", () => `const PAGE = ${JSON.stringify(page)};`)
   .replace("const GAME = __GAME__;", () => `const GAME = ${JSON.stringify(game)};`)
   .replace("const TV = __TV__;", () => `const TV = ${JSON.stringify(tv)};`)
   .replace("const ARCADE = __ARCADE__;", () => `const ARCADE = ${JSON.stringify(arcade)};`)
+  .replace("const BAND = __BAND__;", () => `const BAND = ${JSON.stringify(band)};`)
   .replace("// __CORE__", () => core);
-if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("const TV = __TV__;") || src.includes("const ARCADE = __ARCADE__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
+if (src.includes("const PAGE = __PAGE__;") || src.includes("const GAME = __GAME__;") || src.includes("const TV = __TV__;") || src.includes("const ARCADE = __ARCADE__;") || src.includes("const BAND = __BAND__;") || src.includes("// __CORE__") || gameBody.includes("/*__CORE__*/")) throw new Error("page, game or core was not embedded");
 writeFileSync(join(here, "..", "game", "dist.html"), game);
 mkdirSync(join(here, "dist"), { recursive: true });
 writeFileSync(join(here, "dist", "worker.js"), src);

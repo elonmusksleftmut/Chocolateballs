@@ -5574,274 +5574,84 @@ $("bBakeSave").addEventListener("click", async () => {
 // motif, made from the colours the light just drew, in one mode of the key; the answer uses the same key's notes from a
 // different centre, and its path on the torus is the call's path turned around the anchor (the section's home note).
 // Each layer rephrases the bar its own way on the torus, and its light picks when it plays.
+// The band itself (composing and synthesis) runs on the audio thread, in band-worklet.js, so a busy or hidden page
+// can't make it stumble; this side only tells it what the field does. Its sound goes out through a media element, with
+// lock-screen controls, so it keeps playing with the screen off.
 const SFX = (() => {
-  const BASE = 110, BAR = 2.6, SX = BAR / 16;
-  const TIMBRE = [{ type: "sine", fm: 2, d: 1.5, g: 0.05 }, { type: "triangle", d: 1.1, lp: 2600, g: 0.05 }, { type: "sine", fm: 3.5, d: 1.9, g: 0.045 }, { type: "square", lp: 1100, d: 0.9, g: 0.022 }];
-  const CHORD = [[0], [0, 4], [0, 2], [0, 2, 4], [0, 1, 4], [0, 2, 4, 6], [0, 3, 5], [-3, 0], [-3, -1]];
-  const SETS = { major: [0, 2, 4, 5, 7, 9, 11], harm: [0, 2, 3, 5, 7, 8, 11], mel: [0, 2, 3, 5, 7, 9, 11] };
-  const KEYN = { major: "major", harm: "harmonic minor", mel: "melodic minor" };
-  const NAMES = { major: ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian"],
-    harm: ["harmonic minor", "locrian ♮6", "ionian ♯5", "dorian ♯4", "phrygian dominant", "lydian ♯2", "ultralocrian"],
-    mel: ["melodic minor", "dorian ♭2", "lydian augmented", "lydian dominant", "mixolydian ♭6", "locrian ♮2", "altered"] };
-  const NOTE = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"];
-  // the key's circle, each step a section of eight bars: [notes, offset from the end note, home degree]. It starts in
-  // the end note's minor, crosses to its relative major (where the end note is the major sixth), walks that key's fourth
-  // and fifth, comes back through melodic minor (whose major sixth leads up) and lands on the end note major
-  const PLAN = [["major", 3, 5], ["harm", 0, 0], ["major", 3, 0], ["major", 8, 0], ["major", 10, 0], ["mel", 0, 0], ["major", 0, 0]];
-  const CALLS = [0, 3, 5, 4];                                      // the calls' centres from home: one, four, six, five
-  const VOICINGS = [[0, 2, 4, 6], [0, 4, 6, 9], [0, 6, 9], [0, 4, 9, 13], [0, 3, 6, 9], [0, 2, 4, 8]]; // scale steps: close, drop-2, shell, spread, fourths, add nine
-  const PARTS = [[[0, 0], [4, 1, 2], [10, 3]], [[0, 0], [6, 2], [8, 1], [12, 3]], [[0, 0, 1], [8, 2, 3]], [[0, 0], [3, 1], [6, 2], [11, 3]]]; // [sixteenth, chord tones…]
-  const ROLE = ["shift", "mirror", "turn", "mirror"];
-  const TU = [], TV = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 4; v++) { const p = (4 * u + 3 * v) % 12; TU[p] = u; TV[p] = v; }
-  const wrap = (x, n) => { x = ((x % n) + n) % n; return x > n / 2 ? x - n : x; };
-  const tpc = (u, v) => (((4 * u + 3 * v) % 12) + 12) % 12;
-  const tmove = (a, b) => [wrap(TU[b] - TU[a], 3), wrap(TV[b] - TV[a], 4)];
-  const tdist = (a, b) => { const m = tmove(a, b); return Math.abs(m[0]) + Math.abs(m[1]); };
-  let ac = null, out = null, dest = null, bus = null, drone = null, on = false, prev = null, voices = 0, timer = 0, st = null, routed = 0, wetG = null;
-  const gates = [], levels = [];
-  const lanes = [], recent = [];
-  const fq = n => BASE * Math.pow(2, n / 12), pcOf = n => ((n % 12) + 12) % 12;
-  const near = (n, around) => n + 12 * Math.round((around - n) / 12);
-  const semi = (K, d, k) => { const x = d + k; return K.pc + K.S[((x % 7) + 7) % 7] + 12 * Math.floor(x / 7); };
-  const tonic = (K, d) => pcOf(semi(K, d, 0));
-  const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${NAMES[K.set][((d % 7) + 7) % 7]}`;
-  function impulse(sec) {
-    const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, n, ac.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
-    return b;
+  const BAR = 2.6;
+  let meter = null, ac = null, node = null, on = false, dest = null, el = null, viaEl = false, routed = 0, prev = null, seedId = null, nLayers = -1, offTimer = 0;
+  const bars = [], logs = [], lanes = [], gates = [], levels = [], pending = [];
+  const send = m => { if (node) node.port.postMessage(m); else { pending.push(m); if (pending.length > 200) pending.shift(); } };
+  function sync() {
+    const id = view ? view.id : ""; if (id !== seedId) { seedId = id; let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); send({ t: "seed", h: h >>> 0 }); }
+    const n = view ? view.layers.length : 3; if (n !== nLayers) { nLayers = n; send({ t: "layers", n }); }
   }
   function init() {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
-    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
-    out = ac.createGain(); out.gain.value = 0;
-    const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5; wetG = wet;
-    // a limiter last, so a pile of notes can't clip
-    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
-    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(lim); lim.connect(ac.destination); bus = ac.destination;
-    if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); lim.connect(dest); }
-  }
-  // a song goes straight to the speakers and to recordings, past the band's compressor
-  function ctx() { if (!ac) { try { init(); } catch (e) { return null; } } ac.resume(); return ac; }
-  function route(node, v) { if (v) { node.connect(bus); if (dest) node.connect(dest); routed++; } else { try { node.disconnect(); } catch (e) {} routed = Math.max(0, routed - 1); } }
-  function tone(t, f, o) {
-    if (voices > 56) return;
-    o = o || {}; const d = o.d || 1, a = o.a || 0.004;
-    const osc = ac.createOscillator(), v = ac.createGain(), lp = ac.createBiquadFilter();
-    osc.type = o.type || "sine"; osc.frequency.setValueAtTime(f, t);
-    if (o.glide) osc.frequency.exponentialRampToValueAtTime(f * o.glide, t + a + d);
-    if (o.fm) { const m = ac.createOscillator(), mg = ac.createGain(); m.frequency.value = f * o.fm; mg.gain.setValueAtTime(f * (o.fmi || 1.2), t); mg.gain.exponentialRampToValueAtTime(0.5, t + a + d); m.connect(mg); mg.connect(osc.frequency); m.start(t); m.stop(t + a + d + 0.05); }
-    lp.type = "lowpass"; lp.frequency.value = o.lp || 5000;
-    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(o.g || 0.05, t + a); v.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
-    osc.connect(lp); lp.connect(v);
-    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan || 0)); v.connect(p); p.connect(out); } else v.connect(out);
-    voices++; osc.onended = () => { voices--; };
-    osc.start(t); osc.stop(t + a + d + 0.05);
-  }
-  function startDrone() {
-    if (drone) return;
-    const g = ac.createGain(), lp = ac.createBiquadFilter(); g.gain.value = 0.018; lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.7;
-    const os = [fq(-12), fq(-12) * 1.0045, fq(-5)].map(f => { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); return o; });
-    lp.connect(g); g.connect(out); drone = { g, lp, os };
-  }
-  function stopDrone() { if (!drone) return; const d = drone; drone = null; d.g.gain.setTargetAtTime(0, ac.currentTime, 0.2); setTimeout(() => d.os.forEach(o => { try { o.stop(); } catch (e) {} }), 1200); }
-  // the drone follows each section's home
-  function retune(t, K) {
-    if (!drone) return;
-    const h = near(semi(K, K.home, 0), -10), fifth = h + semi(K, K.home, 4) - semi(K, K.home, 0);
-    [fq(h), fq(h) * 1.0045, fq(fifth)].forEach((f, i) => drone.os[i].frequency.setTargetAtTime(f, t, 1.2));
-  }
-  // ----- the motif: from the colours the light just drew, so it comes from what the field is doing
-  function newMotif(rnd) {
-    const src = recent.length >= 4 ? recent.slice(-8) : Array.from({ length: 8 }, () => Math.floor(rnd() * 12));
-    const MOVE = [-2, -1, 1, 2, 3, -3, 1, -1, 2, -2, 4, 0];
-    const slots = [2, 3, 4, 6, 7, 8, 10, 11, 12, 14];
-    for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
-    const n = 4 + Math.floor(rnd() * 3), ts = [0].concat(slots.slice(0, n - 1).sort((a, b) => a - b));
-    let k = [0, 2, 4][src[0] % 3];
-    const m = ts.map((t, i) => {
-      if (i) k = Math.max(-3, Math.min(7, k + MOVE[pcOf(src[i % src.length] - src[(i - 1) % src.length])]));
-      return { t, len: (ts[i + 1] || 16) - t, k };
-    });
-    m[m.length - 1].k = rnd() < 0.5 ? 1 : 4;                       // a call ends open, on its second or fifth
-    return m;
-  }
-  // ----- the torus: a phrase's path, and the same path turned around the anchor
-  function shape(pcs, anc) {
-    let wind = 0, diag = 0;
-    for (let i = 1; i < pcs.length; i++) {
-      const m = tmove(pcs[i - 1], pcs[i]); if (m[0] && m[1]) diag++;
-      const a = tmove(anc, pcs[i - 1]), b = tmove(anc, pcs[i]); wind += a[0] * b[1] - a[1] * b[0];
+    ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });   // bigger buffers: fewer dropouts
+    if (navigator.audioSession) try { navigator.audioSession.type = "playback"; } catch (e) {}
+    if (ac.createMediaStreamDestination) dest = ac.createMediaStreamDestination();
+    // out through a media element where possible (it may keep playing with the screen off); else straight out
+    if (dest && "srcObject" in HTMLMediaElement.prototype) { el = new Audio(); el.srcObject = dest.stream; el.setAttribute("playsinline", ""); viaEl = true; }
+    if (!ac.audioWorklet) throw new Error("no AudioWorklet");
+    ac.audioWorklet.addModule("/band-worklet.js").then(() => {
+      node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift(d.log); if (logs.length > 48) logs.pop(); } else if (d.t === "meter") meter = d; };
+      if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
+      while (pending.length) node.port.postMessage(pending.shift());
+    }).catch(() => { node = null; });
+    setInterval(() => { if (on) sync(); }, 1000);
+    if (navigator.mediaSession) {
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: "The band", artist: "Hexfield", album: "the field's own music" }); } catch (e) {}
+      for (const [a, v] of [["play", true], ["pause", false], ["stop", false]]) try { navigator.mediaSession.setActionHandler(a, () => (window.setSound || enable)(v)); } catch (e) {}
     }
-    return { wind, diag: diag / Math.max(1, pcs.length - 1) };
   }
-  // shift: the same moves, from the far side of the anchor; mirror: the moves flipped, so the path winds the other way;
-  // turn: the moves and the start turned a quarter round the anchor
-  function turned(pcs, anc, how) {
-    const T = how === "mirror" ? ([a, b]) => [-a, b] : how === "turn" ? ([a, b]) => [-b, a] : ([a, b]) => [a, b];
-    const R = how === "shift" ? ([a, b]) => [-a, -b] : T;
-    const r0 = R(tmove(anc, pcs[0])); let u = TU[anc] + r0[0], v = TV[anc] + r0[1]; const o = [tpc(u, v)];
-    for (let i = 1; i < pcs.length; i++) { const m = T(tmove(pcs[i - 1], pcs[i])); u += m[0]; v += m[1]; o.push(tpc(u, v)); }
-    return o;
-  }
-  // into the key, with the call's contour: where the call dropped three, the answer drops about three
-  function realise(pcs, ref, K, chroma, around) {
-    const inKey = new Set(K.S.map(s => (K.pc + s) % 12)), o = [];
-    for (let i = 0; i < pcs.length; i++) {
-      let p = pcs[i]; const step = i ? ref[i] - ref[i - 1] : 0, dir = step < 0 ? -1 : 1;
-      if (!inKey.has(p) && !(chroma && i % 2 === 1)) p = inKey.has(pcOf(p + dir)) ? pcOf(p + dir) : pcOf(p - dir);
-      let n = i ? p + 12 * Math.round((o[i - 1] + step - p) / 12) : near(p, around);
-      if (n > around + 14) n -= 12; if (n < around - 12) n += 12;
-      o.push(n);
-    }
-    return o;
-  }
-  // ----- one bar
-  function playBar(t) {
-    if (st.jump) { st.jump = false; st.bar = (Math.floor(st.bar / 8) + 1) * 8; }   // the picture asked for the next key
-    const b = st.bar % 8, sec = Math.floor(st.bar / 8);
-    if (b === 0 || !st.K) {
-      const [set, off, home] = PLAN[sec % PLAN.length];
-      st.K = { set, S: SETS[set], pc: (st.T + off) % 12, home }; st.rnd = NL.mulberry32((st.seed + sec * 7919) >>> 0);
-      st.motif = newMotif(st.rnd); st.ansD = null; st.call = null; retune(t, st.K);
-    }
-    const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home);
-    let d, notes, how;
-    if (call) {
-      d = K.home + CALLS[(b >> 1) % 4];
-      const top = near(semi(K, d, 0), 24), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
-      notes = b === 4 ? ks.map(k => top + k) : ks.map(k => semi(K, d, k) + top - semi(K, d, 0));
-      how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif";
-      st.call = { d, notes, b };
-    } else {
-      const c = st.call, pcs = c.notes.map(pcOf), sp = shape(pcs, anc);
-      const rule = Math.abs(sp.wind) >= 2 ? "mirror" : sp.diag >= 0.5 ? "turn" : "shift";
-      const ap = turned(pcs, anc, rule), end = ap[ap.length - 1];
-      // the answer's mode: the same notes from a centre a fifth, fourth or sixth from the call's, never the call's own;
-      // of those, the one whose home is nearest on the torus to where the turned path ends. The last answer comes home
-      if (b === 7) d = K.home;
-      else d = [4, 3, 5].map(x => c.d + x).filter(x => st.ansD == null || (((x - st.ansD) % 7) + 7) % 7).sort((x, y) => tdist(tonic(K, x), end) - tdist(tonic(K, y), end))[0];
-      st.ansD = d; ap[ap.length - 1] = tonic(K, d);
-      notes = realise(ap, c.notes, K, b === 3, near(semi(K, d, 0), 24));
-      how = rule === "mirror" ? `the call wound ${sp.wind > 0 ? "counter-clockwise" : "clockwise"} round ${NOTE[anc]}, so the answer winds back the other way`
-        : rule === "turn" ? `the call ran diagonal, so the answer turns a quarter round ${NOTE[anc]}` : `the call's moves, made again from the far side of ${NOTE[anc]}`;
-    }
-    const B = { t, K, d, notes, lines: [], call, n: st.bar, chord: [0, 2, 4].map(k => pcOf(semi(K, d, k))) };
-    st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
-    st.log.unshift({ bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") });
-    if (st.log.length > 48) st.log.pop();
-    const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
-    // when the field isn't drawing (paused, hidden, or between fields), the layers play their own lines on a rhythm
-    if (performance.now() - st.lastPluck > 2500) {
-      const AUTO = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 3, 6, 11], [1, 5, 9, 13]], nl = Math.min(3, view ? view.layers.length : 3);
-      for (let i = 0; i < nl; i++) { if (gates[i] === false) continue; const line = lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => tone(t + pos * SX, fq(line[k % line.length]), { ...tb, g: tb.g * 0.75 * (levels[i] ?? 1), pan: (i - 1) * 0.5 })); }
-    }
-    M.forEach((m, i) => {
-      const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
-      tone(at, fq(n), { type: "sine", fm: 2, fmi: 0.6, a: 0.006, d: Math.max(0.3, m.len * SX * 1.5), g: 0.034, pan });
-      // accents on the strong notes: 3-5-7 stacked above, or 2-4-6
-      if (m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) {
-        const j = K.S.indexOf(pcOf(n - K.pc));
-        if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { type: "triangle", d: 0.9, g: 0.016, lp: 3000, pan: pan * 1.5 }));
-      }
-      if (b === 3 && i && m.t % 4 === 0) tone(at - SX * 0.5, fq(n - 1), { type: "sine", fm: 2, fmi: 0.4, d: 0.18, g: 0.016, pan }); // a chromatic lean into the beat
-    });
-    chord(t, K, d, sec, b);
-  }
-  // the chord in parts: the bass on the one, the rest of the voicing broken across the bar, voice-led from the last
-  function chord(t, K, d, sec, b) {
-    const V = VOICINGS[(sec * 3 + b) % VOICINGS.length], P = PARTS[(sec + b) % PARTS.length];
-    let ns = V.map(s => semi(K, d, s)); const mean = ns.reduce((a, x) => a + x, 0) / ns.length;
-    const sh = [-24, -12, 0, 12, 24].sort((x, y) => Math.abs(mean + x - st.vm) - Math.abs(mean + y - st.vm))[0];
-    ns = ns.map(n => n + sh); st.vm = 0.7 * (mean + sh) + 0.3 * 12;
-    const bass = near(semi(K, d, 0), -6);
-    tone(t, fq(bass), { type: "triangle", d: BAR * 0.5, g: 0.075, lp: 520 });
-    tone(t + 8 * SX, fq(bass + 12), { type: "triangle", d: BAR * 0.3, g: 0.035, lp: 700 });
-    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) tone(t + pos * SX + q * 0.014, fq(ns[j]), { type: "triangle", a: 0.01, d: Math.max(0.4, (16 - pos) * SX), g: 0.02, lp: 2400, pan: (j - 1.5) * 0.25 }); });
-  }
-  // each layer's own line for a bar: the bar's phrase turned its way around the anchor, in its own register
-  function lineFor(i, B) {
-    if (B.lines[i]) return B.lines[i];
-    const anc = tonic(B.K, B.K.home), pcs = B.notes.map(pcOf), around = [12, 19, 24, 16][i % 4];
-    return (B.lines[i] = realise(turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around)));
-  }
-  function tick() {
-    if (!on || !ac) return;
-    const now = ac.currentTime, id = view ? view.id : "";
-    let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-    const T = (h >>> 0) % 12;
-    if (!st || st.id !== id) st = { id, T, seed: h >>> 0, bar: 0, next: now + 0.15, log: [], bars: [], vm: 12, lastPluck: st ? st.lastPluck : 0, K: null, cur: null, call: null };
-    if (st.next < now) st.next = now + 0.1;                       // back from a pause: carry on from here
-    // a bar ahead (more when hidden, where timers slow down), so a busy page can't make the band stumble
-    const ahead = document.hidden ? 3.2 : 1.2;
-    while (st.next < now + ahead) { playBar(st.next); st.bar++; st.next += BAR; }
-  }
+  // a song goes straight out and to recordings, past the band
+  function ctx() { if (!ac) { try { init(); } catch (e) { return null; } } ac.resume(); if (viaEl && el.paused) el.play().catch(() => {}); return ac; }
+  function route(n, v) { if (v) { if (viaEl) n.connect(dest); else { n.connect(ac.destination); if (dest) n.connect(dest); } routed++; } else { try { n.disconnect(); } catch (e) {} routed = Math.max(0, routed - 1); } }
   function enable(v) {
     if (v && !ac) { try { init(); } catch (e) { return false; } }
     if (!ac) return false;
-    on = v; const t = ac.currentTime;
-    clearInterval(timer);
-    if (v) { ac.resume(); out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0.9, t, 0.15); startDrone(); if (st && st.K) retune(t, st.K); timer = setInterval(tick, 80); }
-    else { out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.1); stopDrone(); }
+    on = v; clearTimeout(offTimer); sync(); send({ t: "on", v });
+    if (v) { ac.resume(); if (viaEl) el.play().catch(() => { viaEl = false; if (node) { node.connect(ac.destination); } }); }
+    else if (viaEl) offTimer = setTimeout(() => { if (!on && !routed) el.pause(); }, 1500);   // after the fade
+    if (navigator.mediaSession) try { navigator.mediaSession.playbackState = v ? "playing" : "paused"; } catch (e) {}
     return true;
   }
-  // a layer's light: when it draws, the layer plays the next note of its line, on the bar's sixteenths
+  // a layer's light: when it draws, the band plays the next note of its line on the bar's next sixteenth
   function segs(L, s) {
-    if (!on || !s || s.length < 8 || !view || document.hidden) return;
-    const now = performance.now(), ln = lanes[L.i] || (lanes[L.i] = { next: 0, flow: 0, ai: 0 });
-    ln.flow = ln.flow * 0.8 + (s.length / 8) * 0.2;
-    if (now < ln.next) return;
-    const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(view.layers.length);
-    ln.next = now + 1000 / per * (0.5 + Math.random());
-    const j = Math.floor(Math.random() * (s.length / 8)) * 8;
-    recent.push(Math.round(s[j + 6]) % 12); if (recent.length > 32) recent.shift();
-    if (!st) return; st.lastPluck = now; if (gates[L.i] === false) return;     // the picture has this voice covered for the beat
-    const q = ac.currentTime + 0.04, B = st.bars.filter(x => x.t <= q).pop() || st.bars[0]; if (!B) return;
-    const at = q <= B.t ? B.t : B.t + Math.ceil((q - B.t) / SX) * SX;
-    // at most two plucks on a sixteenth, so light that arrives in a burst after a hiccup doesn't pile up
-    const slot = Math.round(at / SX), used = st.slots || (st.slots = new Map()); if ((used.get(slot) || 0) >= 2) return; used.set(slot, (used.get(slot) || 0) + 1);
-    if (used.size > 64) for (const k of used.keys()) { if (k < slot - 32) used.delete(k); }
-    const line = lineFor(L.i, B); let n = line[ln.ai++ % line.length];
-    if (Math.random() < 0.2) { const k = B.K.S.indexOf(pcOf(n - B.K.pc)); if (k >= 0) n += semi(B.K, k, Math.random() < 0.5 ? 1 : -1) - semi(B.K, k, 0); } // a little improvising round it
+    if (!on || !node || !s || s.length < 8 || !view || document.hidden) return;
+    const now = performance.now(), ln = lanes[L.i] || (lanes[L.i] = { next: 0, flow: 0 });
+    ln.flow = ln.flow * 0.8 + (s.length / 8) * 0.2; if (now < ln.next) return;
+    const per = Math.max(1.2, Math.min(7, 1 + ln.flow / 6)) / Math.sqrt(view.layers.length); ln.next = now + 1000 / per * (0.5 + Math.random());
+    sync(); const j = Math.floor(Math.random() * (s.length / 8)) * 8;
     const zMax = Math.max(1e-6, ...view.layers.map(l => (l.z0 || 0) + (l.Lz || 0))), far = view.space === "3d" ? Math.min(1, s[j + 5] / zMax) : 0;
-    const tb = TIMBRE[L.i % 4];
-    tone(at, fq(n), { ...tb, pan: (s[j + 3] * 2 - 1) * 0.8, g: tb.g * (1 - 0.6 * far) * (levels[L.i] ?? 1), lp: (tb.lp || 5000) * (1 - 0.7 * far) });
-  }
-  // a note of the bar playing now: scale step k of its mode, near a register
-  function here(k, around) {
-    const c = st && st.cur; if (!c) return fq(around + [0, 2, 3, 5, 7, 8, 10][((k % 7) + 7) % 7] + 12 * Math.floor(k / 7));
-    return fq(semi(c.K, c.d, k) + near(semi(c.K, c.d, 0), around) - semi(c.K, c.d, 0));
+    send({ t: "pluck", i: L.i, c: Math.round(s[j + 6]), pan: (s[j + 3] * 2 - 1) * 0.8, far });
   }
   function stats(id, s) {
     if (!s || !s.members) return;
     const cur = { id, cdisc: s.cdisc || 0, m: s.members.map(m => ({ d: m.discoveries, b: m.bans + m.crossBans, e: m.evo || 0, k: m.found && m.found[0] ? m.found[0].kind : 0 })) };
-    if (drone && s.diversity != null) drone.lp.frequency.setTargetAtTime(260 + 900 * s.diversity, ac.currentTime, 1.5);
+    if (on && s.diversity != null) send({ t: "div", v: s.diversity });
     if (on && prev && prev.id === id && !document.hidden) {
-      const t = ac.currentTime + 0.02, n = cur.m.length;
-      cur.m.forEach((m, i) => {
-        const p = prev.m[i]; if (!p) return;
-        const pan = n > 1 ? (i / (n - 1)) * 1.2 - 0.6 : 0;
-        if (m.d > p.d) (CHORD[m.k] || [0]).forEach(step => tone(t + Math.max(0, step) * 0.03, here(step, 31), { type: "sine", fm: 2.76, fmi: 0.8, a: 0.003, d: m.k === 0 ? 1.6 : 3.2, g: m.k === 0 ? 0.035 : 0.07, pan }));
-        if (m.b > p.b) tone(t + 0.05, 92, { type: "sine", glide: 0.5, d: 0.45, g: 0.16, lp: 400, pan });
-        if (m.e > p.e) for (let k = 0; k < 7; k++) tone(t + k * 0.075, here(k, 14), { type: "triangle", d: 1.4, g: 0.045, lp: 3200, pan: pan + (k - 3) * 0.1 });
-      });
-      if (cur.cdisc > prev.cdisc && cur.cdisc - prev.cdisc < 5) {
-        const who = ((s.cfound && s.cfound[0] && s.cfound[0].who) || "").split(" + ").map(x => NL.LAYER_NAMES.indexOf(x)).filter(i => i >= 0);
-        (who.length ? who : cur.m.map((_, i) => i)).forEach((i, q) => { for (const k of [0, 2, 4]) tone(t + q * 0.12, here(k + 2 * (i % 3), 14), { type: "triangle", a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - who.length / 2) * 0.4 }); });
-      }
+      const ev = [], n = cur.m.length;
+      cur.m.forEach((m, i) => { const p = prev.m[i]; if (!p) return; const pan = n > 1 ? (i / (n - 1)) * 1.2 - 0.6 : 0;
+        if (m.d > p.d) ev.push({ k: "disc", kind: m.k, pan }); if (m.b > p.b) ev.push({ k: "ban", pan }); if (m.e > p.e) ev.push({ k: "evo", pan }); });
+      if (cur.cdisc > prev.cdisc && cur.cdisc - prev.cdisc < 5) { const who = ((s.cfound && s.cfound[0] && s.cfound[0].who) || "").split(" + ").map(x => NL.LAYER_NAMES.indexOf(x)).filter(i => i >= 0); ev.push({ k: "shared", who: who.length ? who : cur.m.map((_, i) => i) }); }
+      if (ev.length) send({ t: "stat", ev });
     }
     prev = cur;
   }
   // the bar clock, for the picture: which bar, how far into it, call or answer, and the key's home note
   function clock() {
-    if (!on || !st || !ac) return null; const now = ac.currentTime, B = st.bars.filter(x => x.t <= now).pop(); if (!B) return null;
-    return { now, t0: B.t, BAR, p: Math.min(1, (now - B.t) / BAR), call: !!B.call, pc: tonic(B.K, B.d), bar: st.bar, beats: B.n * 4 + (now - B.t) / (BAR / 4), chord: B.chord, key: pcOf(B.K.pc + B.K.S[B.K.home]) };
+    if (!on || !ac || !bars.length) return null; const now = ac.currentTime, B = bars.filter(x => x.t0 <= now).pop(); if (!B) return null;
+    return { now, t0: B.t0, BAR, p: Math.min(1, (now - B.t0) / BAR), call: B.call, pc: B.pc, bar: B.n, beats: B.n * 4 + (now - B.t0) / (BAR / 4), chord: B.chord, key: B.key };
   }
-  const jump = () => { if (st) st.jump = true; };
-  const gate = (i, open) => { gates[i] = open; };
-  const level = (i, v) => { levels[i] = v; };
-  const room = a => { if (wetG && ac) wetG.gain.setTargetAtTime(0.5 + 0.35 * a, ac.currentTime, 2); };
-  return { enable, segs, stats, ctx, route, clock, jump, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => st ? st.log.slice() : [] };
+  const jump = () => send({ t: "jump" });
+  const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };
+  const level = (i, v) => { v = Math.round(v * 20) / 20; if (levels[i] !== v) { levels[i] = v; send({ t: "level", i, v }); } };
+  const room = a => send({ t: "room", a });
+  return { enable, segs, stats, ctx, route, clock, jump, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
 })();
+window.setSound = v => setSound(v);
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
   $("bSound").setAttribute("aria-pressed", String(v)); if ($("mSound")) $("mSound").setAttribute("aria-pressed", String(v));
@@ -6695,7 +6505,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
