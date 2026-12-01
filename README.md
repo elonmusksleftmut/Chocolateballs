@@ -9,11 +9,9 @@ Open `index.html` in a browser to run it solo. No build step.
 The field fills the screen, nothing scrolls, and there are four buttons:
 
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
-- **Sound:** the field's own band (see Sound).
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
-- **Bake:** the Bake.
-
-Everything else (the instrument panel with stats, layers, settings and sharing) is behind the `P` key, along with the other keys listed under Shared fields.
+- **Skins:** the skin lab (see Skins).
+- **More:** a sheet with Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -262,7 +260,16 @@ The skin lab turns a look into a weapon skin that runs the Munker-White illusion
 - **Evolving it:** a (1+1) evolution mutates the three colours, stripe direction and count, how much of the look becomes test colour, and how the trails split into the two groups (by their original hue plus a smooth field). Stripes stay 6–40 px wide at 1024. Designs close to ones already in the catalogue score lower, so the catalogue doesn't repeat itself. "Live field" feeds the running field in as the source every 10 seconds, so the design follows the sim.
 - **Tiling:** the source is mirrored 2×2 and the stripes use whole-number directions and counts, so the pattern tiles without seams. The Pattern view shows it 2×2.
 - **The weapon and its map:** an original carbine, built from side profiles extruded with bevelled edges, plus turned parts for the barrel, muzzle and buffer tube. The parts are upper and lower receiver with magwell, handguard, toothed top rail, stock, angled grip, curved magazine, trigger and guard, and front and rear sights. Each part unwraps into its own UV islands (two flat sides and the band round its edge, bevels included), packed into one map. The "UV map" view draws the baked skin with every island outlined and named.
-- **Valve's own guns:** "Valve model" loads Valve's weapon models from your computer. Download `cs2_weapon_model_geometry.zip` from counter-strike.net (Workshop, Resources), then pick the zip or a single `.obj`. Choose a gun from the list (the AK-47 first). Nothing of Valve's is stored on this site: the model stays in your browser, which remembers the last one.
+- **The simple controls:** the gun preview, a Gun list, and four buttons:
+  - **Style:** Illusion or Depth.
+  - **New:** a new look.
+  - **Wear:** taps through Factory New, Minimal Wear, Field-Tested, Well-Worn and Battle-Scarred.
+  - **Get pack:** the Workshop pack.
+  
+  ✕ closes the lab. Everything else is under "More options".
+- **Valve's own guns:** the Gun list holds all 35 of Valve's CS2 weapon models (Valve publishes them for skin makers), and the AK-47 loads the first time the lab opens.
+  - Valve's server doesn't let other sites read its file, so hexfield.org reads it for you at the moment you pick a gun: only that gun's compressed bytes (about 0.3 to 1.5 MB), using range requests. Nothing is stored on the site; your browser unpacks the gun and remembers the last one.
+  - "From a file…" loads Valve's zip or one `.obj` from your device instead.
   - The skin is baked across the gun's own UVs, which is how Custom Paint Job and Patina finishes map, so the 2048 px colour map export is laid out for that gun.
   - Wear starts on the model's real creases.
   - The "UV map" view draws the gun's own UV layout from its triangles.
@@ -280,6 +287,7 @@ The skin lab turns a look into a weapon skin that runs the Munker-White illusion
   - **Detail:** machined into the flat sides with real relief: vent slots along the handguard, an ejection port, pins and a selector, ribs down the magazine, a stippled grip and a lightening cut in the stock.
   - **Studio:** reflections come from soft boxes and drift across each panel. A filmic tone curve, a dark backdrop and a soft shadow on the floor finish it.
 - **Wear and pattern seed**, as on CS skins: the seed sets where the pattern lands (offset and rotation). The wear float strips paint from edges and exposed spots first: Factory New below 0.07, Minimal Wear below 0.15, Field-Tested below 0.37, Well-Worn below 0.44, Battle-Scarred above (Valve's ranges). Bare metal renders as metal.
+- **Workshop pack with a Valve gun loaded:** besides the tiling pattern, it holds the pattern laid across that gun's own UVs at 2048 px with alpha 128, for a Custom Paint Job fitted to the gun. It's clean, since the game adds wear and grime. With the Depth style, the pattern is the Depth painting.
 - **Exports (2048 px PNG):** the tiling pattern; the colour map baked on the rifle's UVs, with alpha 0 where the metal shows; and the UV map with islands.
 - **Catalogue:** saved skins keep their design, source, wear, seed, scale and illusion strength in the browser (up to 100). Click one to reopen it.
 - **Workshop pack** (one zip, built to Valve's weapon finishes guide on counter-strike.net):

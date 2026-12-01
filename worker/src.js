@@ -45,9 +45,46 @@ export default {
       }
       return new Response("Every arena is full.", { status: 503 });
     }
+    if (url.pathname === "/valve/guns" || url.pathname === "/valve/gun") return valve(url);
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   },
 };
+
+// Valve's CS2 weapon models, which Valve publishes for skin makers (counter-strike.net, Workshop resources). Valve's
+// server doesn't let other sites read the file, so this reads it for a visitor at the moment they ask: the zip's
+// directory, or the compressed bytes of the one gun they picked, using range requests. Nothing is stored here; the
+// visitor's browser unpacks the gun.
+const VALVE_GUNS = "https://media.steampowered.com/apps/csgo/images/workshop/workshop/cs2_weapon_model_geometry.zip";
+let valveDirCache = null;
+async function valveDir() {
+  if (valveDirCache && Date.now() - valveDirCache.at < 3600000) return valveDirCache.list;
+  const r = await fetch(VALVE_GUNS, { headers: { Range: "bytes=-65536" } });
+  if (r.status !== 206) throw new Error("Valve's server didn't answer");
+  const total = Number((r.headers.get("content-range") || "").split("/")[1]), tail = new Uint8Array(await r.arrayBuffer()), base = total - tail.length;
+  const dv = new DataView(tail.buffer); let e = tail.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("no zip directory");
+  const n = dv.getUint16(e + 10, true), cdOff = dv.getUint32(e + 16, true); if (cdOff < base) throw new Error("zip directory too large");
+  let o = cdOff - base; const list = [];
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(o + 10, true), csize = dv.getUint32(o + 20, true), size = dv.getUint32(o + 24, true), nl = dv.getUint16(o + 28, true), xl = dv.getUint16(o + 30, true), cl = dv.getUint16(o + 32, true), lo = dv.getUint32(o + 42, true);
+    const name = new TextDecoder().decode(tail.subarray(o + 46, o + 46 + nl)); if (/\.obj$/i.test(name)) list.push({ name, method, csize, size, lo });
+    o += 46 + nl + xl + cl;
+  }
+  valveDirCache = { at: Date.now(), list };
+  return list;
+}
+async function valve(url) {
+  try {
+    const list = await valveDir();
+    if (url.pathname === "/valve/guns") return json(list.map(g => ({ name: g.name, size: g.csize })));
+    const g = list.find(x => x.name === url.searchParams.get("name"));
+    if (!g || g.csize > 8000000) return json({ error: "No such gun." }, 404);
+    const r = await fetch(VALVE_GUNS, { headers: { Range: `bytes=${g.lo}-${g.lo + 30 + 1024 + g.csize}` } });
+    if (r.status !== 206) return json({ error: "Valve's server didn't answer." }, 502);
+    const u = new Uint8Array(await r.arrayBuffer()), dv = new DataView(u.buffer), start = 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+    return new Response(u.subarray(start, start + g.csize), { headers: { "content-type": "application/octet-stream", "x-method": String(g.method), "cache-control": "no-store" } });
+  } catch (err) { return json({ error: String(err && err.message || err) }, 502); }
+}
 
 async function proxy(req, env, url) {
   if (!env.SUPABASE_URL || !env.SUPABASE_KEY) return json({ error: "Shared fields are not connected yet." }, 503);

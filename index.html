@@ -32,6 +32,14 @@ body.more .app>.panel{display:block}
 .dock button:hover{border-color:rgba(255,255,255,.34)}
 .dock button[aria-pressed=true]{background:var(--glow);color:#05060a;border-color:var(--glow)}
 .dock button:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+.sheet{position:fixed;inset:0;z-index:7;background:rgba(5,6,10,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(84px + env(safe-area-inset-bottom,0px))}
+.sheetbox{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;max-width:420px}
+.sheetbox button{font:600 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:rgba(16,19,28,.92);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:22px 12px;cursor:pointer}
+.sheetbox button[aria-pressed=true]{background:var(--glow);color:#05060a}
+.skeasy{display:grid;gap:12px}
+.skeasy select{min-width:0}
+.linkbtn{background:none;border:0;color:var(--dim);font:500 12px/1 var(--body);text-decoration:underline;text-underline-offset:3px;padding:4px 0;cursor:pointer;justify-self:start}
+.panelclose{position:fixed;top:max(10px,env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));z-index:8;font:600 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#05060a;background:var(--glow);border:0;border-radius:999px;padding:10px 14px;cursor:pointer}
 
 .stage{position:relative;min-width:0;min-height:0;display:grid;place-items:center;
   padding-block:28px 74px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
@@ -285,16 +293,24 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
     </div>
   </div>
   <div class="props" id="skinLab" hidden role="dialog" aria-modal="true" aria-label="Skin lab">
+    <button id="skX" type="button" class="panelclose" aria-label="Close the skin lab">✕</button>
     <div class="pbox">
       <div>
         <div class="skview"><canvas id="skinGL" width="900" height="900"></canvas><canvas id="skin2D" width="900" height="900" hidden></canvas></div>
-        <div class="btns" style="margin-top:10px">
+        <div class="btns" id="skViews" style="margin-top:10px" hidden>
           <button id="skVWeapon" type="button" aria-pressed="true">Weapon</button><button id="skVPattern" type="button" aria-pressed="false">Pattern</button><button id="skVUV" type="button" aria-pressed="false">UV map</button><button id="skProof" type="button" aria-pressed="false">Proof</button><button id="skDepth" type="button" aria-pressed="false">Depth</button><button id="skValve" type="button">Valve model</button>
         </div>
         <div class="ctl" id="skGunRow" hidden><label class="sel" for="skGun">Gun <select id="skGun"></select></label></div>
         <input type="file" id="skValveFile" accept=".zip,.obj" hidden>
       </div>
       <div class="pside">
+        <div class="skeasy">
+          <p class="cap" id="skLine"></p>
+          <label class="sel" for="skGunE">Gun <select id="skGunE"><option value="">Hexfield carbine</option></select></label>
+          <div class="btns"><button id="skStyle" type="button">Illusion</button><button id="skNewE" type="button">New</button><button id="skWearE" type="button">Factory New</button><button id="skPackE" type="button" class="primary">Get pack</button></div>
+          <button id="skMoreE" type="button" class="linkbtn" aria-expanded="false">More options</button>
+        </div>
+        <div id="skAdv" hidden>
         <p class="cap" id="skCap"></p>
         <div class="skstat"><span>Illusion</span><b id="skShift">0</b><i id="skSw"></i></div>
         <div class="btns" style="margin:12px 0"><button id="skEvolve" type="button" class="primary" aria-pressed="false">Evolve</button><button id="skLive" type="button" aria-pressed="false">Live field</button><button id="skNew" type="button">New start</button></div>
@@ -307,16 +323,28 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <p class="cap" id="skWearName" style="margin:6px 0 0"></p>
         <div class="swatches" id="skSrc"></div>
         <div class="btns" style="margin-top:14px"><button id="skSave" type="button" class="primary">Save to catalogue</button><button id="skExPat" type="button">Pattern</button><button id="skExTex" type="button">Texture</button><button id="skExUV" type="button">UV map</button><button id="skPack" type="button" class="primary">Workshop pack</button><button id="skClose" type="button">Close</button></div>
+        </div>
       </div>
     </div>
   </div>
 
   <nav class="dock" aria-label="Controls">
     <button id="dSong" type="button" aria-pressed="false">Song</button>
-    <button id="dSound" type="button" aria-pressed="false">Sound</button>
     <button id="dRec" type="button" aria-pressed="false">Record</button>
-    <button id="dBake" type="button">Bake</button>
+    <button id="dSkin" type="button">Skins</button>
+    <button id="dMore" type="button" aria-expanded="false">More</button>
   </nav>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="More">
+    <div class="sheetbox">
+      <button id="mSound" type="button" aria-pressed="false">Sound</button>
+      <button id="mBake" type="button">Bake</button>
+      <button id="mStill" type="button">Save picture</button>
+      <button id="mSkip" type="button">New field</button>
+      <button id="mView" type="button">Change view</button>
+      <button id="mPanel" type="button">Everything else</button>
+    </div>
+  </div>
+  <button id="panelClose" type="button" class="panelclose" hidden>Close</button>
   <input type="file" id="songFile" accept="audio/*" hidden>
   <aside class="panel">
 
@@ -3819,7 +3847,7 @@ async function skinSetSource(img) {
   SK.dirty = true;
 }
 async function skinOpen(from) {
-  if (!SK.gunTried) { SK.gunTried = true; try { const g = await idb.get("skinGun"); if (g && g.text) { SK.model = objModel(g.text, g.name); if (SK.gl) skinMesh(SK.model); } } catch (e) {} }
+  if (!SK.gunTried) { SK.gunTried = true; try { const g = await idb.get("skinGun"); if (g && g.text) { SK.model = objModel(g.text, g.name); SK.model.file = g.file || ""; if (SK.gl) skinMesh(SK.model); } } catch (e) {} }
   SK.from = from; SK.editing = from.P ? from.id : null;
   SK.P = from.P ? JSON.parse(JSON.stringify(from.P)) : null;
   if (from.opts) SK.opts = { ...from.opts };
@@ -3831,7 +3859,7 @@ async function skinOpen(from) {
   skinSliders(); skinSrcList(); skinShow();
 }
 function skinShow() {
-  closeProps();
+  closeProps(); skinGuns(); setTimeout(skinEasySync, 0);
   if (!skinGL()) { $("skVWeapon").hidden = true; SK.view = SK.view === "weapon" ? "pattern" : SK.view; }
   skinView(SK.view); $("skinLab").hidden = false; SK.dirty = true;
   if (!SK.raf) SK.raf = requestAnimationFrame(skinLoop);
@@ -3988,7 +4016,7 @@ function skinDraw3D() {
   gl.viewport(0, 0, w, h); gl.clearColor(0.02, 0.024, 0.04, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   if (SK.bg) { gl.disable(gl.DEPTH_TEST); gl.useProgram(SK.bg); gl.uniform1f(gl.getUniformLocation(SK.bg, "u_yaw"), SK.yaw); gl.bindVertexArray(SK.bgVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(...((SK.model && SK.model.off) || [-0.27, 0.12, 0])))), dist = 4.9, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
+  const model = m4.mul(m4.rotX(SK.pitch), m4.mul(m4.rotY(SK.yaw), m4.trans(...((SK.model && SK.model.off) || [-0.27, 0.12, 0])))), dist = 4.3, mvp = m4.mul(m4.persp(0.62, w / h, 0.1, 30), m4.mul(m4.trans(0, 0, -dist), model));
   gl.useProgram(SK.pr); const U = n => gl.getUniformLocation(SK.pr, n);
   gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist); gl.uniform1f(U("u_wear"), SK.opts.wear); gl.uniform1f(U("u_detail"), SK.model && SK.model.full ? 0 : 1);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.uniform1i(U("u_tex"), 0);
@@ -4098,7 +4126,11 @@ function objModel(text, name) {
   for (let i = 0; i < n; i++) edge[i] *= 0.5;                      // a detailed mesh is creased everywhere; only the sharpest wear first
   return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), edge, idx: new Uint32Array(idx), islands: [{ name, rects: [[0, 0, 1, 1]] }], full: true, off: [0, 0, 0], name };
 }
-const gunName = f => f.replace(/^.*\//, "").replace(/\.obj$/i, "").replace(/^weapon_(rif|smg|snip|pist|shot|mach)_/, "").replace(/_/g, " ").toUpperCase();
+const GUN_NAMES = { ak47: "AK-47", m4a4: "M4A4", m4a1_silencer: "M4A1-S", sg556: "SG 553", aug: "AUG", famas: "FAMAS", galilar: "Galil AR", awp: "AWP", ssg08: "SSG 08", g3sg1: "G3SG1", scar20: "SCAR-20",
+  mag7: "MAG-7", nova: "Nova", sawedoff: "Sawed-Off", xm1014: "XM1014", bizon: "PP-Bizon", mac10: "MAC-10", mp5sd: "MP5-SD", mp7: "MP7", mp9: "MP9", p90: "P90", ump45: "UMP-45",
+  m249: "M249", negev: "Negev", cz75a: "CZ75-Auto", deagle: "Desert Eagle", elite: "Dual Berettas", fiveseven: "Five-SeveN", glock18: "Glock-18", hkp2000: "P2000", p250: "P250",
+  revolver: "R8 Revolver", taser: "Zeus x27", tec9: "Tec-9", usp_silencer: "USP-S" };
+const gunName = f => { const k = f.replace(/^.*\//, "").replace(/\.obj$/i, "").replace(/^weapon_(rif|smg|snip|pist|shot|mach)_/, ""); return GUN_NAMES[k] || k.replace(/_/g, " ").toUpperCase(); };
 async function skinValveLoad(file) {
   const buf = await file.arrayBuffer();
   if (/\.obj$/i.test(file.name)) { await skinUseGun(new TextDecoder().decode(buf), gunName(file.name)); return; }
@@ -4109,13 +4141,63 @@ async function skinValveLoad(file) {
   const pick = list.find(e => /ak47/i.test(e.name)) || list[0]; sel.value = pick.name; $("skGunRow").hidden = false;
   await skinUseGun(new TextDecoder().decode(await unzipRead(buf, pick)), gunName(pick.name));
 }
-async function skinUseGun(text, name) {
-  try { SK.model = objModel(text, name); } catch (e) { setText($("skCap"), `Couldn't read that model: ${e.message}`); return; }
-  skinMesh(SK.model); SK.dirty = true; skinView("weapon"); idb.set("skinGun", { text, name }).catch(() => {});
+async function skinUseGun(text, name, file) {
+  try { SK.model = objModel(text, name); SK.model.file = file || ""; } catch (e) { setText($("skCap"), `Couldn't read that model: ${e.message}`); return; }
+  skinMesh(SK.model); SK.dirty = true; skinView("weapon"); idb.set("skinGun", { text, name, file: file || "" }).catch(() => {}); if ($("skGunE")) { if (file) $("skGunE").value = file; skinEasySync(); }
 }
-$("skValve").addEventListener("click", () => { const f = $("skValveFile"); f.value = ""; f.click(); });
+// Valve's guns, read for you from Valve's server through ours (only the gun you pick); a file from your device also works
+async function skinValveList() {
+  setText($("skCap"), "Getting Valve's guns…");
+  try {
+    const list = await (await fetch("/valve/guns")).json(); if (!Array.isArray(list) || !list.length) throw new Error("no list");
+    SK.zip = { remote: true, list }; const sel = $("skGun"); sel.innerHTML = "";
+    for (const g of list) { const o = document.createElement("option"); o.value = g.name; o.textContent = gunName(g.name); sel.append(o); }
+    const pick = list.find(g => /ak47/i.test(g.name)) || list[0]; sel.value = pick.name; $("skGunRow").hidden = false;
+    await skinRemoteGun(pick.name);
+  } catch (e) { setText($("skCap"), ""); const f = $("skValveFile"); f.value = ""; f.click(); }
+}
+async function skinRemoteGun(name) {
+  setText($("skCap"), `Loading the ${gunName(name)}…`);
+  try {
+    const r = await fetch("/valve/gun?name=" + encodeURIComponent(name)); if (!r.ok) throw new Error("not found");
+    let body = r.body; if (r.headers.get("x-method") === "8") body = body.pipeThrough(new DecompressionStream("deflate-raw"));
+    await skinUseGun(await new Response(body).text(), gunName(name), name); setText($("skCap"), "");
+  } catch (e) { setText($("skCap"), `Couldn't get the ${gunName(name)} from Valve just now.`); }
+}
+$("skValve").addEventListener("click", () => skinValveList());
+// ----- the simple controls: a gun, a style, a new look, a wear, and the pack
+const WEARS = [0.03, 0.1, 0.25, 0.4, 0.7];
+async function skinGuns() {
+  if (SK.gunsTried) return; SK.gunsTried = true;
+  const sel = $("skGunE");
+  try {
+    const list = await (await fetch("/valve/guns")).json(); if (!Array.isArray(list)) throw new Error("no list");
+    SK.zip = { remote: true, list };
+    for (const g of list) { const o = document.createElement("option"); o.value = g.name; o.textContent = gunName(g.name); sel.append(o); }
+  } catch (e) {}
+  const f = document.createElement("option"); f.value = "@file"; f.textContent = "From a file…"; sel.append(f);
+  if (SK.model && SK.model.file) sel.value = SK.model.file;
+  else if (SK.zip && !(SK.model && SK.model.full)) { const ak = SK.zip.list.find(g => /ak47/i.test(g.name)); if (ak) { sel.value = ak.name; await skinRemoteGun(ak.name); } }
+}
+function skinEasySync() {
+  const depth = SK.style === "depth"; setText($("skStyle"), depth ? "Depth" : "Illusion");
+  setText($("skWearE"), wearName(SK.opts.wear));
+  setText($("skLine"), `${SK.model && SK.model.full ? SK.model.name : "Hexfield carbine"} · ${depth ? "Depth" : "Illusion"} · ${wearName(SK.opts.wear)}`);
+}
+$("skGunE").addEventListener("change", async e => {
+  const v = e.target.value;
+  if (v === "@file") { const f = $("skValveFile"); f.value = ""; f.click(); return; }
+  if (!v) { SK.model = rifleBuild(); skinMesh(SK.model); idb.del("skinGun"); SK.dirty = true; skinEasySync(); return; }
+  await skinRemoteGun(v); skinEasySync();
+});
+$("skStyle").addEventListener("click", async () => { $("skDepth").click(); setTimeout(skinEasySync, 50); });
+$("skNewE").addEventListener("click", async () => { if (SK.style === "depth") { SK.depthSrc = await depthSource(); SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; } else $("skNew").click(); });
+$("skWearE").addEventListener("click", () => { const i = (WEARS.findIndex(w => wearName(w) === wearName(SK.opts.wear)) + 1) % WEARS.length, e = $("skWear"); e.value = String(WEARS[i]); e.dispatchEvent(new Event("input")); skinEasySync(); });
+$("skPackE").addEventListener("click", () => $("skPack").click());
+$("skMoreE").addEventListener("click", () => { const open = $("skAdv").hidden; $("skAdv").hidden = !open; $("skViews").hidden = !open; $("skMoreE").setAttribute("aria-expanded", String(open)); setText($("skMoreE"), open ? "Fewer options" : "More options"); });
+$("skX").addEventListener("click", () => skinClose());
 $("skValveFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) skinValveLoad(f); });
-$("skGun").addEventListener("change", async e => { if (!SK.zip) return; const ent = SK.zip.list.find(x => x.name === e.target.value); if (ent) await skinUseGun(new TextDecoder().decode(await unzipRead(SK.zip.buf, ent)), gunName(ent.name)); });
+$("skGun").addEventListener("change", async e => { if (!SK.zip) return; if (SK.zip.remote) return skinRemoteGun(e.target.value); const ent = SK.zip.list.find(x => x.name === e.target.value); if (ent) await skinUseGun(new TextDecoder().decode(await unzipRead(SK.zip.buf, ent)), gunName(ent.name)); });
 $("skDepth").addEventListener("click", async () => {
   const on = SK.style !== "depth"; SK.style = on ? "depth" : ""; $("skDepth").setAttribute("aria-pressed", String(on));
   if (on && !SK.depthSrc) SK.depthSrc = await depthSource();
@@ -4261,9 +4343,12 @@ async function skinPack() {
   const P = { ...SK.P, T: okPbr(SK.P.T), A: okPbr(SK.P.A), B: okPbr(SK.P.B) };
   // tiling patterns use the smallest power of two that keeps the stripes sharp
   const M = stripePx(P, 1024) >= 8 ? 1024 : 2048, src = skinSource(SK.srcImg, Math.min(1024, M)), lab = skinLabels(P, src, M);
-  const full = skinPaint(P, src, false, M);
+  const depth = SK.style === "depth" && SK.depthSrc, full = depth ? depthArt(M, SK.depthSrc, P) : skinPaint(P, src, false, M);
   // durability: alpha below 128 makes paint last longer; the test colour carries the illusion, so it wears slowest
-  for (let i = 0; i < M * M; i++) full.data[i * 4 + 3] = lab[i] >= 2 ? 72 : 128;
+  for (let i = 0; i < M * M; i++) full.data[i * 4 + 3] = depth ? 128 : lab[i] >= 2 ? 72 : 128;
+  // fitted to a loaded Valve gun: the pattern laid across its own UVs at 2048, clean (the game adds wear and grime)
+  let fit = null; const gun = SK.model && SK.model.full ? SK.model.name.toLowerCase().replace(/[^a-z0-9]+/g, "_") : "";
+  if (gun) { const a = skinBake(full.data, M, SK.model, { ...SK.opts, wear: 0 }, 2048); for (let i = 3; i < a.length; i += 4) a[i] = 128; fit = new ImageData(a, 2048, 2048); }
   // layers: base coat colour0 = stripe A; red = stripe B; green = the test colour
   const layers = new ImageData(M, M);
   for (let i = 0; i < M * M; i++) { const L = lab[i]; layers.data[i * 4] = L === 1 ? 255 : 0; layers.data[i * 4 + 1] = L >= 2 ? 255 : 0; layers.data[i * 4 + 2] = 0; layers.data[i * 4 + 3] = 255; }
@@ -4274,13 +4359,14 @@ async function skinPack() {
   const readme = [`${$("skName").value} — Munker-White weapon finish from hexfield.org`, "",
     `Illusion strength ${Math.round(SK.best ? SK.best.shift : 0)} (Oklab assimilation model). Colours kept inside Valve's 55-220 albedo range.`, "",
     `${name}.tga — Custom Paint Job pattern (style 7), ${M}x${M}, 32-bit: full colour, alpha = durability (72 on the illusion colour so it wears last, 128 default).`,
-    `${name}_layers.tga — layered pattern, ${M}x${M}, 24-bit: red = stripe B opacity, green = illusion colour opacity, over the base coat (stripe A).`,
+    depth ? `Depth style: the field's trails painted with depth (newest in front, further ones thinner, softer and hazier, nearer ones casting shadows). Seamless.` : `${name}_layers.tga — layered pattern, ${M}x${M}, 24-bit: red = stripe B opacity, green = illusion colour opacity, over the base coat (stripe A).`,
+    gun ? `${name}_${gun}_fitted.tga — the same pattern laid across the ${SK.model.name}'s own UVs, 2048x2048, 32-bit, alpha 128: for a Custom Paint Job fitted to that gun (no tiling or offsets).` : "",
     `${name}_custom.txt and ${name}_spray.txt — Workbench settings with the pattern scale, random offset and rotation ranges, and colours.`, "",
     "Steps (Valve's weapon finishes FAQ): enable the developer console, type workshop_workbench, load a settings file,",
     "compile the TGA for the game where the Workbench asks for it, preview on a weapon, then publish to the CS2 Workshop.",
     "If Valve picks the finish for a Weapon Case, they split the key-sale revenue with the authors (shares are set when uploading)."].join("\n");
-  const files = [[`${name}.tga`, tga(full, true)], [`${name}_layers.tga`, tga(layers, false)], [`${name}_custom.txt`, enc.encode(workbench(7, P, o, name, scale))], [`${name}_spray.txt`, enc.encode(workbench(3, P, o, name, scale))],
-    [`${name}_preview.png`, new Uint8Array(await prevBlob.arrayBuffer())], ["README.txt", enc.encode(readme)]];
+  const files = [[`${name}.tga`, tga(full, true)], ...(depth ? [] : [[`${name}_layers.tga`, tga(layers, false)]]), ...(fit ? [[`${name}_${gun}_fitted.tga`, tga(fit, true)]] : []), [`${name}_custom.txt`, enc.encode(workbench(7, P, o, name, scale))], [`${name}_spray.txt`, enc.encode(workbench(3, P, o, name, scale))],
+    [`${name}_preview.png`, new Uint8Array(await prevBlob.arrayBuffer())], ["README.txt", enc.encode(readme.split("\n").filter((l, i, a) => l || a[i - 1]).join("\n"))]];
   const blob = zipStore(files), url = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = url; a.download = `${name}_workshop.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   SK.lastPack = { name, size: blob.size, M, files: files.map(f => [f[0], f[1].length]) };
@@ -4943,7 +5029,7 @@ const SFX = (() => {
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
-  $("bSound").setAttribute("aria-pressed", String(v)); if ($("dSound")) $("dSound").setAttribute("aria-pressed", String(v));
+  $("bSound").setAttribute("aria-pressed", String(v)); if ($("mSound")) $("mSound").setAttribute("aria-pressed", String(v));
 }
 $("bSound").addEventListener("click", () => setSound(!SFX.on()));
 // ----- evolving rules: stalled layers move to rules they have never used (your locked choices stay)
@@ -5039,19 +5125,30 @@ function visTick() {
 function dockSync() {
   const song = !!VIS.el;
   setText($("dSong"), song ? "Stop song" : "Song"); $("dSong").setAttribute("aria-pressed", String(song));
-  $("dSound").setAttribute("aria-pressed", String(SFX.on()));
+  $("mSound").setAttribute("aria-pressed", String(SFX.on()));
   setText($("dRec"), rec.on ? "Stop" : "Record"); $("dRec").setAttribute("aria-pressed", String(rec.on));
 }
 $("dSong").addEventListener("click", () => { if (VIS.el) { songStop(); return; } SFX.ctx(); const f = $("songFile"); f.value = ""; f.click(); });
 $("songFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) songStart(f); });
-$("dSound").addEventListener("click", () => { setSound(!SFX.on()); dockSync(); });
+const sheet = v => { $("sheet").hidden = !v; $("dMore").setAttribute("aria-expanded", String(v)); };
+function panelOpen(v) { document.body.classList.toggle("more", v); $("panelClose").hidden = !v; resize(false); }
+$("dMore").addEventListener("click", () => { dockSync(); sheet($("sheet").hidden); });
+$("sheet").addEventListener("click", e => { if (e.target.id === "sheet") sheet(false); });
+$("mSound").addEventListener("click", () => { setSound(!SFX.on()); dockSync(); });
+$("mBake").addEventListener("click", () => { sheet(false); openBake(); });
+$("mStill").addEventListener("click", () => { sheet(false); saveStill(); });
+$("mSkip").addEventListener("click", () => { sheet(false); if (view && view.shared) { if (!$("bComp").hidden) $("bComp").click(); else skipField("skipped by hand"); } else skipField("skipped by hand"); });
+$("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home(); else iso(); });
+$("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
+$("panelClose").addEventListener("click", () => panelOpen(false));
+$("dSkin").addEventListener("click", () => $("bSkinLab").click());
 $("dRec").addEventListener("click", () => {
   if (rec.on) { stopRecording(); dockSync(); return; }
   if (VIS.el) { VIS.el.currentTime = 0; VIS.el.play().catch(() => {}); }
   startRecording(); if (rec.on && VIS.el) { rec.song = true; clearTimeout(rec.limit); rec.limit = setTimeout(stopRecording, Math.min(20 * 60, (VIS.el.duration || 300) + 2) * 1000); }
   dockSync();
 });
-$("dBake").addEventListener("click", () => openBake());
+
 $("bTimeline").addEventListener("click", () => openTimeline());
 const B64A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 function encodeFp(fp) { let s = ""; for (const v of fp) s += B64A[v < 0 ? 63 : Math.round(Math.min(1, v) * 62)]; return s; }
@@ -5715,8 +5812,8 @@ document.addEventListener("keydown", e => {
   else if (k === "e") setEvolve(!set.evolve);
   else if (k === "a") setSound(!SFX.on());
   else if (k === "b" && $("bake").hidden) openBake();
-  else if (k === "p") { document.body.classList.toggle("more"); resize(false); }
-  else if (k === "escape") { if (!$("bake").hidden) closeBake(); else if (!$("skinLab").hidden) skinClose(); else if (!$("props").hidden) closeProps(); else closeViewer(); }
+  else if (k === "p") panelOpen(!document.body.classList.contains("more"));
+  else if (k === "escape") { if (!$("sheet").hidden) sheet(false); else if (document.body.classList.contains("more")) panelOpen(false); else if (!$("bake").hidden) closeBake(); else if (!$("skinLab").hidden) skinClose(); else if (!$("props").hidden) closeProps(); else closeViewer(); }
 });
 // orbit: drag to turn, wheel or pinch to zoom, double-click to return to the one-point view
 const pointers = new Map(); let pinch0 = 0, zoom0 = 1;
