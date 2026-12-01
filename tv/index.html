@@ -392,7 +392,8 @@ function shotFor(ln, W) {
   if (ln.arcade) return "crowd";
   const sp = W && [W.host, ...W.cast, W.gary].find(c => c && c.name === ln.who);
   if (ln.quiz || /^The answer is|leads with/.test(ln.text)) return "board";
-  if (ln.cue) return /applause|laugh|gasps|bells|beeps|silence/.test(ln.text) ? "crowd" : /theme|title|studio|jingle|road/.test(ln.text) ? "stage" : null;
+  if (ln.morse) return "board"; if (ln.who === "Dr. Glib") return "human";
+  if (ln.cue) return /applause|laugh|gasps|bells|beeps|silence|murmurs/.test(ln.text) ? "crowd" : /theme|title|studio|jingle|road|stage|timer|hum/.test(ln.text) ? "stage" : null;
   if (sp) return sp.kind; if (/Announcer/.test(ln.who)) return "stage"; if (W_.alien.includes(ln.who)) return "alien";
   return null;
 }
@@ -626,6 +627,12 @@ function draw(now) {
     tx.globalAlpha = 1; tx.drawImage(paint, 0, 0);
     tx.globalAlpha = 0.12; tx.imageSmoothingEnabled = true; tx.drawImage(small, 0, 0, 640, 480); tx.globalAlpha = 1;
   } else { tx.imageSmoothingEnabled = !burst; tx.drawImage(small, 0, 0, 640, 480); }
+  // the Q-Morse hum, as a wave across the picture (flat when it has died)
+  WOB.a += ((WOB.want ? 1 : 0) - WOB.a) * 0.05;
+  if (WOB.a > 0.01 || (WOB.dead && now - WOB.dead < 4000)) {
+    tx.save(); tx.strokeStyle = WOB.want ? "rgba(120,255,200,0.85)" : "rgba(255,90,90,0.85)"; tx.shadowColor = tx.strokeStyle; tx.shadowBlur = 12; tx.lineWidth = 3; tx.beginPath();
+    for (let x = 0; x <= 640; x += 4) { const y = 120 + Math.sin(x * 0.045 + now / 140) * 34 * WOB.a * (1 + 0.4 * Math.sin(now / 430)); x ? tx.lineTo(x, y) : tx.moveTo(x, y); } tx.stroke(); tx.restore();
+  }
   // grain and a slow rolling bar, so even a settled picture breathes like a tube
   const bar = ((now / 18) % 560) - 40; tx.fillStyle = "rgba(255,255,255,0.035)"; tx.fillRect(0, bar, 640, 26);
   if (M && $("stat") && now - (S.stAt || 0) > 500) { S.stAt = now; $("stat").textContent = ` · ${S.fed} film frames · ${M.frames} ${S.shot} shots learnt · ${Math.round((1 - eps) * 100)}% dreamt${S.hand ? handLabel() : ""}`; }
@@ -667,6 +674,24 @@ function song(s, out, bar) {
     if (b) for (let i = 0; i < s.meter; i++) { if (r() < 0.25) continue; mel += [-2, -1, -1, 1, 1, 2, 0][(r() * 7) | 0]; mel = Math.max(scale.length, Math.min(scale.length * 3, mel)); note(tb + i * beat, hz(mel), beat * (r() < 0.3 ? 1.8 : 0.85), s.wave, 0.035, out); }
   }
 }
+// the Q-Morse hum: a sine wobbling on two slow wobbles, on for the whole infomercial; drawn across the picture too.
+// "die": it sinks and goes flat, and the line on screen goes flat
+const WOB = { a: 0, want: 0, dead: 0, nodes: null };
+function wobble(how, quick) {
+  if (how === "on") { WOB.want = 1; WOB.dead = 0; const out = fxBus(); if (!out || S.sound === "mute" || WOB.nodes) return;
+    const t = ac.currentTime, o = ac.createOscillator(), l1 = ac.createOscillator(), l2 = ac.createOscillator(), g1 = ac.createGain(), g2 = ac.createGain(), v = ac.createGain();
+    o.type = "sine"; o.frequency.value = 523; l1.frequency.value = 6.3; g1.gain.value = 28; l2.frequency.value = 0.37; g2.gain.value = 60; v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.03, t + 0.4);
+    l1.connect(g1); g1.connect(o.frequency); l2.connect(g2); g2.connect(o.frequency); o.connect(v); v.connect(out); for (const x of [o, l1, l2]) x.start(t); WOB.nodes = { o, l1, l2, v }; return; }
+  WOB.want = 0; if (how === "die") WOB.dead = performance.now();
+  const N = WOB.nodes; WOB.nodes = null; if (!N || !ac) return; const t = ac.currentTime, d = quick ? 0.1 : how === "die" ? 1.6 : 0.6;
+  if (how === "die") N.o.frequency.exponentialRampToValueAtTime(60, t + d); N.v.gain.setTargetAtTime(0, t, d / 4); setTimeout(() => { for (const x of [N.o, N.l1, N.l2]) try { x.stop(); } catch (e) {} }, d * 1000 + 300);
+}
+function morseSound(text) {
+  const out = fxBus(); if (!out || S.sound === "mute") return 0; let t = ac.currentTime + 0.1; const u = 0.075;
+  for (const w of text.toUpperCase().split(" ")) { for (const c of w) { for (const s of MORSE[c] || "") { const d = s === "." ? u : u * 3; note(t, 760, d, "square", 0.04, out); t += d + u; } t += u * 2; } t += u * 4; }
+  return t - ac.currentTime;
+}
+function morseLen(text) { let n = 0; for (const w of text.toUpperCase().split(" ")) { for (const c of w) { for (const s of MORSE[c] || "") n += (s === "." ? 1 : 3) + 1; n += 2; } n += 4; } return n * 0.075; }
 function cueSound(text, B, ln) {
   const out = fxBus(); if (!out || S.sound === "mute") return; const t = ac.currentTime + 0.05, id = (B && B.id) || "show";
   if (ln && ln.song) { if (SUB.band) SUB.band.gain.setTargetAtTime(0, t, 0.1); SUB.band = ac.createGain(); SUB.band.connect(out); song(ln.song, SUB.band, SUB.bar / 1000); }
@@ -680,6 +705,8 @@ function cueSound(text, B, ln) {
   else if (/beeps/.test(text)) { for (let i = 0; i < 9; i++) note(t + rnd() * 0.9, 600 + ((rnd() * 8) | 0) * 110, 0.12, "square", 0.04, out); }
   else if (/gasps/.test(text)) { for (let i = 0; i < 40; i++) noiseHit(t + rnd() * 0.25, 0.35, 700 + rnd() * 700, 2, 0.12, out); }
   else if (/floats/.test(text)) glide(t, 220, 880, 1.6, "sine", 0.1, out);
+  else if (/timer/.test(text)) { for (let i = 0; i < 10; i++) note(t + i, i === 9 ? 1046 : 1568, 0.05, "square", 0.04, out); note(t + 10, 784, 1.2, "triangle", 0.1, out); }
+  else if (/murmurs/.test(text)) { for (let i = 0; i < 70; i++) noiseHit(t + rnd() * 1.6, 0.18, 300 + rnd() * 500, 3, 0.07, out); }
   else if (/backwards/.test(text)) { for (let i = 0; i < 6; i++) noiseHit(t + i * 0.25, 0.02, 2500 - i * 200, 6, 0.4, out); }
   else if (/applause/.test(text)) { for (let i = 0; i < 160; i++) noiseHit(t + rnd() * 1.8, 0.03 + rnd() * 0.03, 1500 + rnd() * 2500, 1.2, 0.18 * (1 - i / 220), out); }
   else if (/laugh/.test(text)) { for (let p = 0; p < 6; p++) for (let i = 0; i < 4; i++) noiseHit(t + p * 0.09 + i * 0.19 + rnd() * 0.04, 0.12, 600 + p * 140 + rnd() * 200, 4, 0.22, out); }
@@ -836,7 +863,7 @@ function alienWord(w, W) {
 }
 function alienLine(text, W) {
   if (!W || !W.cast) return text;
-  const names = new Set([W.host, ...W.cast, ...(W.alumni || []), ...(W.gary ? [W.gary] : [])].map(c => c.name).concat(W_.products).flatMap(x => x.split(/[\s-]/)));
+  const names = new Set([W.host, ...W.cast, ...(W.alumni || []), ...(W.gary ? [W.gary] : [])].map(c => c.name).concat(W_.products, ["Q-Morse", "Dr. Glib", "Riemann", "Glib", "P", "NP"]).flatMap(x => x.split(/[\s-]/)));
   return text.replace(/[A-Za-z][A-Za-z']*/g, m => names.has(m) || /^[A-Z]{1,3}$/.test(m) ? m : alienWord(m, W));
 }
 // ----- an episode is run, not written. The host opens, then for each contestant: a segment following their journey
@@ -974,6 +1001,69 @@ function askOffer(price) {
   };
   pay.addEventListener("click", () => done(true)); keep.addEventListener("click", () => done(false)); Q.timer = setTimeout(() => done(false), 9000); Q.answer = o => done(o === "pay"); Q.q = { opts: ["pay", "keep"], a: "keep", offer: price };
 }
+// ----- the Q-Morse 3000: an infomercial for a Morse beeper whose every beep is every state at once, all sounding in
+// unison. A beep that's on means "not A", and possibly any of twenty other states. An annoying wobbling hum runs the
+// whole time; if the hum dies, someone has solved Riemann, and the beeps decode into a conversation.
+const MORSE = { A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-", V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--.." };
+const dots = t => t.toUpperCase().split(" ").map(w => [...w].map(c => (MORSE[c] || "").replace(/\./g, "·").replace(/-/g, "—")).join(" ")).join("  /  ");
+function qmorse(seed) {
+  const r = mul(seed), pick = a => a[(r() * a.length) | 0], dies = r() < 0.4, L = [], Q = "Q-Morse 3000";
+  L.push({ who: "", text: "[jingle]", cue: true, logo: Q });
+  L.push({ who: "Announcer", text: "Tired of saying exactly one thing? Introducing the Q-Morse 3000. Every beep is in every state at once." });
+  L.push({ who: "", text: "[a hum, in unison]", cue: true, wobble: "on" });
+  L.push({ who: Q, text: dots("A"), morse: "A", meaning: "On. Which means: not A. Possibly B, C, D… or any of twenty other states." });
+  L.push({ who: "Announcer", text: "Hear that hum? That's unison: every state sounding together. It never stops. That's how you know it's working." });
+  L.push({ who: pick(W_.alien), text: pick(["I sent my mother hello. She received every word except A. She's never been happier.", "I used to mean things. Now I mean everything. My lawyer is thrilled.", "It said yes, no and soup at the same time. Best date of my life."]) });
+  L.push({ who: Q, text: dots("HI"), morse: "HI", meaning: "Not HI. Or HO. Or a small soup. Twenty other states, all true until you listen." });
+  if (dies) {
+    L.push({ who: "", text: "[the hum stops]", cue: true, wobble: "die" });
+    L.push({ who: "Announcer", text: "Wait. The hum's gone. The sine is dead. That can only mean one thing… someone has solved Riemann." });
+    L.push({ who: Q, text: dots("CAN WE TALK"), morse: "CAN WE TALK", meaning: "CAN WE TALK? (It decodes. Conversation is possible.)" });
+    L.push({ who: "Announcer", text: "It's… talking. Q-Morse, what do you want to say, now that you can say one thing?" });
+    L.push({ who: Q, text: dots("ORDER NOW"), morse: "ORDER NOW", meaning: "ORDER NOW." });
+    L.push({ who: "Announcer", text: "Even solved, it's an advert. Q-Morse 3000. Order now." });
+  } else {
+    L.push({ who: "Announcer", text: "The hum goes on. Riemann remains unsolved. Conversation is not possible. Order now!" });
+    L.push({ who: "Announcer", text: "Q-Morse 3000. Means everything. Says nothing. Side effects include a hum.", wobble: "off" });
+  }
+  return { title: Q, lines: L, ad: true };
+}
+// ----- Dr. Glib, a daytime talk show. Two specials, in turn: a procrastinator who can check any finished to-do list in a
+// second but can't start one (does P equal NP?), and the reverse, a precrastinator who finds every answer instantly
+// but can never check one. Each answers the philosophy of it plainly, without maths, before a ten-second timer runs out.
+function drGlib(which, W, seed) {
+  const r = mul(seed), pick = a => a[(r() * a.length) | 0], g = pick(W.cast), D = "Dr. Glib", L = [], say = (who, text) => L.push({ who: who.name || who, text }), cue = (t, x) => L.push({ who: "", text: t, cue: true, ...x });
+  cue("[jingle]", { logo: D }); cue("[the Dr. Glib stage]"); cue("[applause]");
+  if (which === "pnp") {
+    say(D, `Today on ${D}: does P equal NP? For the procrastinator. My guest, ${g.name}, can check any to-do list in a second, and can't do a single thing on it.`);
+    say(g, "Hand me a finished list and I'll tell you it's right, instantly. I just can't make one.");
+    say(D, "So checking is easy, and doing is hard. If checking is easy, should doing be easy too? That's the whole question, isn't it?"); cue("[the audience murmurs]");
+    say(g, "I figure if I wait long enough, someone will prove they're the same thing. Then I won't have to start.");
+    say(D, "And how's that working out for you?"); say(g, "It's been fifty years."); cue("[the crowd gasps]");
+    L.push({ who: D, text: "Which does our guest find easy?", quiz: { opts: ["Checking a finished list", "Making the list", "Both, after a nap"].sort(() => r() - 0.5), a: "Checking a finished list", pts: 150 } });
+    say(D, "Checking. Now, ten seconds on the clock, and no maths."); cue("[a ten-second timer]");
+    say(D, "Knowing a good answer when you see it isn't the same as having one. Seeing is recognising what fits; finding is trying what might.");
+    say(D, "Finding takes luck or insight, and nobody has shown that insight can be made into a routine. If it could, waiting would be rational: the doing would get as easy as the checking.");
+    say(D, "Until someone shows that, start the list."); cue("[applause]");
+    return { title: "Does P = NP? For the Procrastinator", lines: L };
+  }
+  say(D, `Today on ${D}, the reverse: the Precrastinator, ready to solve life. ${g.name} finds every answer, to everything, instantly.`);
+  say(g, "I've solved life. All of it. This morning."); say(D, "That's wonderful. Is it right?");
+  say(g, "No idea. I can't check any of them."); cue("[the audience murmurs]");
+  say(g, "I married the first person I found. I found them instantly."); cue("[the crowd gasps]");
+  say(D, "So you're the question in reverse. Answers come free, and checking costs you everything.");
+  L.push({ who: D, text: "What can't the Precrastinator do?", quiz: { opts: ["Check an answer", "Find an answer", "Stop finding answers"].sort(() => r() - 0.5), a: "Check an answer", pts: 150 } });
+  say(D, "Check. Ten seconds on the clock, and no maths."); cue("[a ten-second timer]");
+  say(D, "Answers are cheap when you can't tell good from bad. The hard part of life isn't finding an answer; it's knowing it's the right one.");
+  say(D, "Finding and knowing are different kinds of work. Whether one can always be turned into the other is the oldest question you didn't know you were asking.");
+  say(D, "And we answered it in finite time: nobody knows, and now you know why."); cue("[applause]");
+  return { title: "The Precrastinator: Ready to Solve Life", lines: L };
+}
+function startSpecial() {
+  closeQuiz(); closeEgg(); wobble("off", true); const W = world(), n = TAPE.daytime.n = (TAPE.daytime.n || 0) + 1, E = drGlib(n % 2 ? "pnp" : "reverse", W, strHash("glib:" + n));
+  SUB.bible = W; SUB.ep = { show: "Dr. Glib", fmt: "talk", ep: n, title: E.title, lines: E.lines, special: true }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
+  $("title").textContent = `Dr. Glib · ${E.title}`; try { drawLogo($("bug"), "Dr. Glib", strHash("Dr. Glib"), ""); } catch (e) {} showRating(); TAPE.save();
+}
 // the break: a commercial for something that doesn't exist, with its own logo
 function advert(seed) {
   const r = mul(seed), pick = a => a[(r() * a.length) | 0], p = pick(W_.products), L = [];
@@ -1062,6 +1152,7 @@ function voiceFor(B, who) {
 function showLine(ln) {
   const el = $("subs"); el.textContent = ""; if (!ln) return;
   if (ln.who) { const b = document.createElement("b"); b.textContent = `${ln.who.toUpperCase()}: `; el.append(b); }
+  if (ln.morse) { el.append(document.createTextNode(ln.text)); const m = document.createElement("small"); m.textContent = ln.meaning; el.append(m); return; }
   if (ln.cue || !SUB.bible) { el.append(document.createTextNode(ln.text)); return; }
   el.append(document.createTextNode(alienLine(ln.text, SUB.bible)));
   const tr = document.createElement("small"); tr.textContent = ln.text; el.append(tr);
@@ -1075,11 +1166,13 @@ function subsTick(now) {
   if (ln.song) SUB.bar = 60000 / (88 + (ln.song.seed % 40)) * ln.song.meter;
   if (ln.cue) cueSound(ln.text, SUB.bible, ln);
   if (/title card/.test(ln.text)) titleCard(); if (ln.logo) titleCard(ln.logo);
+  if (ln.wobble) wobble(ln.wobble); if (ln.morse) morseSound(ln.morse);
+  if (/ten-second timer/.test(ln.text)) { const el = $("rating"); let k = 10; el.hidden = false; el.textContent = "⏱ 10"; clearInterval(SUB.tick); SUB.tick = setInterval(() => { k--; el.textContent = k > 0 ? `⏱ ${k}` : "⏱ TIME"; if (k <= 0) { clearInterval(SUB.tick); setTimeout(() => { el.hidden = true; }, 1500); } }, 1000); }
   if (ln.eggShow) showEgg(ln.eggShow); if (ln.eggRun) runEgg(); if (ln.eggHide) setTimeout(closeEgg, 1200);
   if (ln.quiz) askQuiz(ln.quiz); if (ln.premium && !SUB.playing) askOffer(ln.premium);
-  const words = ln.text.split(/\s+/).length, dur = ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
+  const words = ln.text.split(/\s+/).length, dur = ln.morse ? morseLen(ln.morse) * 1000 + 2200 : ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
   SUB.next = now + dur;
-  if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric) {
+  if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric && !ln.morse) {
     const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(alienLine(ln.text, B));
     if (vv.v) u.voice = vv.v; u.pitch = vv.pitch; u.rate = vv.rate; SUB.speaking = true;
     u.onend = u.onerror = () => { SUB.speaking = false; SUB.next = performance.now() + 350; };
@@ -1133,7 +1226,7 @@ function scoreSync() { const P = TAPE.player, el = $("score"); el.hidden = !P.pl
 function onTune() { if (!SUB.playing && !SUB.ep) startEpisode(); }
 function bugSync() { const W = world(); drawLogo($("bug"), W.name, W.font, ""); }
 function startEpisode() {
-  closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
+  wobble("off", true); closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
   closeEgg(); const W = world(); SUB.bible = W; const arc = readArcade(); const E = runEpisode(W, arc); for (const a of arc) TAPE.aired.push(a.id); while (TAPE.aired.length > 60) TAPE.aired.shift(); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
   SUB.ep = { show: W.name, fmt: "gameshow", ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
   $("title").textContent = `S${W.season} · Ep ${W.ep}: ${E.title}`; bugSync(); showRating();
@@ -1142,7 +1235,8 @@ function epDone() {
   const W = SUB.bible;
   if (SUB.playing) { tapePlayNext(); return; }
   if (SUB.ep.zoo) { endZoo(); return; }
-  if (SUB.ep.ad) { startEpisode(); return; }
+  if (SUB.ep.ad) { wobble("off", true); if (W.ep % 4 === 0 && TAPE.daytime.ep !== W.ep) { TAPE.daytime.ep = W.ep; startSpecial(); } else startEpisode(); return; }
+  if (SUB.ep.special) { TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Daytime", show: "Dr. Glib", fmt: "talk", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() }); TAPE.save(); counterSync(); startEpisode(); return; }
   // the finished episode goes on the tape: the script, when it aired, and a few frames of what the cameras dreamt
   TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Live", show: W.name, fmt: "gameshow", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
   if (TAPE.history.length > 400) TAPE.history.shift();
@@ -1152,7 +1246,7 @@ function epDone() {
     if (SUB.playing) return;
     // the break: an advert for something that doesn't exist, or every other break a public service announcement,
     // unless Galactic Premium has been paid for
-    const P = TAPE.psa, A = P.premium > 0 || W.ep % 2 === 0 ? advert(strHash(W.ep + ":" + Date.now())) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
+    const P = TAPE.psa, k = W.ep % 3, A = k === 0 ? qmorse(strHash(W.ep + ":qm:" + Date.now())) : k === 1 || P.premium > 0 ? advert(strHash(W.ep + ":" + Date.now())) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
     if (P.premium > 0) P.premium--;
     SUB.ep = { show: A.psa ? "Public Service" : "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
     $("title").textContent = `${A.psa ? "Public Service" : "Commercial break"} · ${A.title}`;
@@ -1164,9 +1258,9 @@ function epDone() {
 // and the counter opens its index to search. Eject saves the whole tape as a file (each channel's learnt picture, the
 // shows, where each one is up to, and the history) and erases it from this browser; insert loads a tape back and the
 // shows carry on where they left off. Nothing is kept on the server.
-const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, aired: [], psa: { premium: 0, unpaid: 0 }, pos: -1,
-  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player, aired: this.aired, psa: this.psa }); } catch (e) {} },
-  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; this.psa = t.psa || { premium: 0, unpaid: 0 }; TV.W = null; scoreSync(); },
+const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, aired: [], psa: { premium: 0, unpaid: 0 }, daytime: { n: 0, ep: -1 }, pos: -1,
+  async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player, aired: this.aired, psa: this.psa, daytime: this.daytime }); } catch (e) {} },
+  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; this.psa = t.psa || { premium: 0, unpaid: 0 }; this.daytime = t.daytime || { n: 0, ep: -1 }; TV.W = null; scoreSync(); },
 };
 const kv = {
   db: null,
@@ -1200,7 +1294,7 @@ async function eject() {
   if (!TAPE.history.length) { $("tapeFile").value = ""; $("tapeFile").click(); return; }     // a blank tape: the slot takes one
   toast("Ejecting…");
   const models = {}; for (const [id, M] of S.models) if (M.frames) models[id] = packModel(M);
-  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, psa: TAPE.psa, history: TAPE.history, models };
+  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, psa: TAPE.psa, daytime: TAPE.daytime, history: TAPE.history, models };
   const data = await gz(new TextEncoder().encode(JSON.stringify(tape)), true), blob = new Blob([data], { type: "application/octet-stream" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `free-cable-${new Date().toISOString().slice(0, 10)}.tape`; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -1269,7 +1363,7 @@ requestAnimationFrame(step);
   KN.ch.tabs = CAMS.slice(); knobTabs("ch"); srcSync(); tune(0); teach(); onTune();
   try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+window.__tv = { qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
   run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
   quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();

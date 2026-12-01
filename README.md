@@ -511,8 +511,17 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - **Bottom right:** each channel's station logo, generated like the show's (Free Cable Live, KZRP Crowdcast, Channel Zib, The Board Network, Moonbase One, and YOU-TV).
   - **Top left, after the channel:** for nine seconds at the start of each episode and after each turn of the dial, a rating: an invented code (TV-Z, G-9, PG-Ω…) with two warnings, such as Tentacles, Mild gravity, Lasers, Existential dread, Beeping, Sarcasm or Elbows.
 - **Adverts:** breaks play a commercial, with its own logo, for something that doesn't exist ("Try new Canned Tuesday, now with real artificial flavour!").
+- **The Q-Morse 3000:** every third break is an infomercial for a Morse beeper whose every beep is in every state at once, "all sounding in unison".
+  - **The beeps:** each plays as real Morse (dots and dashes on screen). Its quantum reading sits underneath ("On. Which means: not A. Possibly B, C, D… or any of twenty other states.").
+  - **The hum:** an annoying hum (a sine wobbling on two slower wobbles) runs the whole time and is drawn as a wave across the picture.
+  - **If the hum dies** (about two times in five): the wave goes flat, the announcer realises someone has solved Riemann, and the beeps decode into a conversation ("CAN WE TALK?" … "ORDER NOW."). Otherwise: "Riemann remains unsolved. Conversation is not possible. Order now!"
+- **Dr. Glib:** after every fourth episode's break, a daytime talk-show special airs (an original host), alternating two episodes:
+  - **"Does P = NP? For the Procrastinator":** a contestant can check any finished to-do list in a second but can't start one, and has spent fifty years waiting for someone to prove the two are the same.
+  - **"The Precrastinator: Ready to Solve Life":** the reverse. A contestant finds every answer instantly but can never check one ("I married the first person I found").
+  
+  Each has a quiz for you. Each then answers the philosophy plainly, with no maths, before a ten-second timer on screen runs out: knowing a good answer when you see it isn't the same as having one; finding takes luck or insight, and nobody has shown insight can be made into a routine; whether finding can always be turned into knowing is the open question. Specials go on the tape too.
 - **Public service announcements and Galactic Premium:** every other break is an Intergalactic Public Service Announcement ("Only you can prevent black holes").
-  - **The offer:** each one opens by offering Galactic Premium, "the service that does not run this service", for points from your quiz score. It's never money, and it costs ★150 plus ★50 for each one you've sat through, capped at six.
+  - **The offer:** (these now take the third of each three breaks, after the Q-Morse 3000 and an advert) each one opens by offering Galactic Premium, "the service that does not run this service", for points from your quiz score. It's never money, and it costs ★150 plus ★50 for each one you've sat through, capped at six.
   - **Pay:** the announcement stops, and the next three breaks are adverts only.
   - **Keep the service:** it runs, threatening that it will run until you pay, and the next one is a part longer each time (up to eight parts).
   
