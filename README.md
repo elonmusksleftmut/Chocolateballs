@@ -403,7 +403,15 @@ In More. The scene is drawn as grey mass, and its colour comes from a grid of ra
 - **The exclusive rule:** inside a body, only the rows of that body's colour pass through, and every other row is grey. The grey takes the colour of the rows running through it (Munker-White assimilation). Each body's colour is its layer's leading colour; no two bodies share one, so if two layers lead with the same hue, the later one moves to the next free hue. The front body hides the bodies behind it, so their rows stop at its edge.
 - **Three directions:** the back array drifts up, the middle one drifts down, and the front one streams out from eye level, with rows finer near the horizon and wider toward the edges, like flying over a striped floor.
 - **Speed is closeness:** each layer's rows move at a speed set by how fast that layer is drawing (0.4 to 3.6 rows a second). The fastest layer is the front, so the stripe speeds and the depth order follow the sim's own motion.
-- **Depth mode** keeps all its light in one buffer, so it gets one body and one array, drawn in its final pass. There, a region's colour is read from the blurred light, so a whole region agrees on one colour.
+- **Speed per particle:** each layer keeps a speed map from its particles' actual movement, frame to frame. Where a body's particles move faster than the layer's average, its rows run ahead; where slower, they lag. So the rows bend across the body like contour lines on a surface, showing which parts are nearer. The bend relaxes with a 1.5-second time constant and is capped at four rows, so it stays the same on slow and fast devices.
+- **With the band:**
+  - the rows move to its beat: half a row a beat at the back, one in the middle, two in front;
+  - the six hues start at the band's key, round the circle of fifths;
+  - the bodies show the chord bar by bar: the front body its root, the middle its fifth, the back its third.
+  
+  With a song playing instead, the rows move to the song's beat.
+- **What you see is what you hear:** twice a second, the part of each body that no nearer body hides sets how loud that layer's voice plays in the band (from a quarter to full).
+- **Depth mode** keeps all its light in one buffer, so it gets one body and one array, drawn in its final pass. Its bend comes from every layer's particles together, and with the band it shows the chord's root. There, a region's colour is read from the blurred light, so a whole region agrees on one colour.
 - The rows are fine (112 across the flat view, about 120 in depth mode) so they blend at viewing distance; the effect is stronger the further away the screen is. Particles and outlines are hidden while it's on, and recordings capture what's on screen.
 
 ## Channels (hexfield.org/tv)
