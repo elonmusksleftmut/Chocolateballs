@@ -3300,6 +3300,110 @@ function techArt(T, M, o) {
   }
   return c;
 }
+// ----- penmanship. The drawing works only from what it believes the structure is: the moment's ink density, smoothed
+// into a height map, and its flow. It lays that belief down faintly first, then is held to it:
+//  1. sfumato: many thin glazes, one per contour level of the belief, blurred, so tone and edges come up soft;
+//  2. a framework of contour lines round the structure, the way a map draws a hill;
+//  3. loose cross-hatching for tone: along the flow first, then across it, then the diagonals as the structure gets
+//     denser, each hatch jittered by the turns the sim actually made;
+// with a pen's habits: a curve is a run of straights, each carried past its joint by more than half the pen's width
+// with flat ends so corners stay sharp; strokes go back to front, and above eye level from the top down toward it,
+// below it from the bottom up; every stroke first cuts a thin gap of ground, so the lines it crosses read finer behind it.
+function penArt(T, M, o) {
+  o = o || {}; const rnd = NL.mulberry32(((o.seed || 1) * 2654435761) >>> 0), G = 32, B = 96, seamless = o.seamless !== false;
+  const c = document.createElement("canvas"); c.width = c.height = M; const x = c.getContext("2d");
+  const pal = T.pal.map(p => ({ ok: toOk(p.rgb.map(v => v / 255)), w: p.w })), W = pal.reduce((a, p) => a + p.w, 0) || 1;
+  let ga = 0, gb = 0; for (const p of pal) { ga += p.ok[1] * p.w / W; gb += p.ok[2] * p.w / W; }
+  const ground = fromOk([0.23, ga * 0.45, gb * 0.45]).map(v => Math.round(v * 255));
+  const inkAt = (k, d) => { const p = pal[k % pal.length].ok; return fromOk([0.66 + (p[0] - 0.62) * 0.3 - d * 0.16, p[1] * 0.62, p[2] * 0.62]).map(v => Math.round(v * 255)); };
+  x.fillStyle = `rgb(${ground})`; x.fillRect(0, 0, M, M);
+  // the belief: a smooth height map of the structure, and its flow, wrapping at the edges
+  const D = new Float32Array(B * B), FX = new Float32Array(B * B), FY = new Float32Array(B * B);
+  const g = (a, i, j) => a[((j % G + G) % G) * G + ((i % G + G) % G)];
+  const flowAt = (i, j, k) => { const c = ((j % G + G) % G) * G + ((i % G + G) % G); return T.flow[c * 2 + k] * T.coh[c]; };   // doubled-angle flow, weighted by how organised it was
+  for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) {
+    const u = (i + 0.5) / B * G - 0.5, v = (j + 0.5) / B * G - 0.5, i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0;
+    const bl = (a, f) => { const q = (ii, jj) => f ? f(ii, jj) : g(a, ii, jj); return (q(i0, j0) * (1 - fu) + q(i0 + 1, j0) * fu) * (1 - fv) + (q(i0, j0 + 1) * (1 - fu) + q(i0 + 1, j0 + 1) * fu) * fv; };
+    D[j * B + i] = Math.max(0, bl(T.dens) - 0.03);
+    FX[j * B + i] = bl(null, (ii, jj) => flowAt(ii, jj, 0)); FY[j * B + i] = bl(null, (ii, jj) => flowAt(ii, jj, 1));
+  }
+  for (let pass = 0; pass < 3; pass++) { const t = D.slice(); for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { let a = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) a += t[((j + dj + B) % B) * B + (i + di + B) % B]; D[j * B + i] = a / 9; } }
+  let dmax = 0; for (const v of D) dmax = Math.max(dmax, v); if (dmax > 0) for (let k = 0; k < D.length; k++) D[k] = Math.pow(D[k] / dmax, 0.8);
+  for (let pass = 0; pass < 4; pass++) { const ax = FX.slice(), ay = FY.slice(); for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { let sx = 0, sy = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const q = ((j + dj + B) % B) * B + (i + di + B) % B; sx += ax[q]; sy += ay[q]; } FX[j * B + i] = sx; FY[j * B + i] = sy; } }
+  // tone: the structure's own range inside the shape, stretched, so its variations show (outside it stays empty)
+  const inside = []; for (const v of D) if (v > 0.06) inside.push(v); inside.sort((a, b) => a - b);
+  const lo = inside.length ? inside[Math.floor(inside.length * 0.15)] : 0, hi = inside.length ? inside[Math.floor(inside.length * 0.97)] : 1;
+  const TN = new Float32Array(B * B); for (let k = 0; k < D.length; k++) TN[k] = D[k] <= 0.06 ? 0 : Math.max(0.02, Math.min(1, (D[k] - lo) / Math.max(1e-3, hi - lo)));
+  const dAt = (u, v) => { const i = ((Math.floor(u * B) % B) + B) % B, j = ((Math.floor(v * B) % B) + B) % B; return TN[j * B + i]; };
+  // hatching keeps a steady angle, as an artist's does, and bends toward the flow only where the flow was organised
+  let fm = 1e-6; for (let k = 0; k < FX.length; k++) fm = Math.max(fm, Math.hypot(FX[k], FY[k]));
+  const BASE = 0.6;
+  const thAt = (u, v) => { const i = ((Math.floor(u * B) % B) + B) % B, j = ((Math.floor(v * B) % B) + B) % B, q = j * B + i;
+    const f = Math.atan2(FY[q], FX[q]) / 2, coh = Math.min(1, Math.hypot(FX[q], FY[q]) / fm * 1.4); let d = f - BASE; d = Math.atan2(Math.sin(2 * d), Math.cos(2 * d)) / 2; return BASE + d * coh; };
+  // marching squares on the belief, wrapping
+  const contour = (L, cb) => {
+    for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) {
+      const a = TN[j * B + i], b = TN[j * B + (i + 1) % B], cc = TN[((j + 1) % B) * B + (i + 1) % B], d = TN[((j + 1) % B) * B + i];
+      const k = (a > L ? 8 : 0) | (b > L ? 4 : 0) | (cc > L ? 2 : 0) | (d > L ? 1 : 0); if (k === 0 || k === 15) continue;
+      const t = (p, q) => (L - p) / ((q - p) || 1e-6), T_ = [i + t(a, b), j], R = [i + 1, j + t(b, cc)], Bo = [i + t(d, cc), j + 1], Le = [i, j + t(a, d)];
+      const S = { 1: [Le, Bo], 2: [Bo, R], 3: [Le, R], 4: [T_, R], 5: [Le, T_, Bo, R], 6: [T_, Bo], 7: [Le, T_], 8: [Le, T_], 9: [T_, Bo], 10: [T_, R, Le, Bo], 11: [T_, R], 12: [Le, R], 13: [Bo, R], 14: [Le, Bo] }[k];
+      for (let q = 0; q < S.length; q += 2) cb(S[q][0] / B, S[q][1] / B, S[q + 1][0] / B, S[q + 1][1] / B);
+    }
+  };
+  // a straight, carried past both ends by more than half the pen's width, flat-ended, copied where the tile wraps
+  const straight = (ax, ay, bx, by, w, style) => {
+    const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1, e = w * 0.55 / M, ex = dx / l * e, ey = dy / l * e;
+    ax -= ex; ay -= ey; bx += ex; by += ey;
+    const ox = Math.floor(Math.min(ax, bx)), oy = Math.floor(Math.min(ay, by)); ax -= ox; bx -= ox; ay -= oy; by -= oy;
+    x.strokeStyle = style; x.lineWidth = w; const m = w / M + 0.002;
+    for (let i = seamless ? -1 : 0; i <= (seamless ? 1 : 0); i++) for (let j = seamless ? -1 : 0; j <= (seamless ? 1 : 0); j++) {
+      if (Math.max(ax, bx) + i < -m || Math.min(ax, bx) + i > 1 + m || Math.max(ay, by) + j < -m || Math.min(ay, by) + j > 1 + m) continue;
+      x.beginPath(); x.moveTo((ax + i) * M, (ay + j) * M); x.lineTo((bx + i) * M, (by + j) * M); x.stroke();
+    }
+  };
+  x.lineCap = "butt"; x.lineJoin = "miter";
+  // 0. the underdrawing: what it thinks the structure is, laid down faintly
+  for (const L of [0.2, 0.45, 0.7]) contour(L, (a, b, cc, d) => straight(a, b, cc, d, M * 0.0008, "rgba(170,190,215,0.16)"));
+  // 1. sfumato: thin blurred glazes, one per level, built small (so they stay soft) and laid over the whole sheet once
+  const TS = 256, pad = 32, tone = document.createElement("canvas"); tone.width = tone.height = TS + 2 * pad; const tx = tone.getContext("2d");
+  const mask = document.createElement("canvas"); mask.width = mask.height = B; const mx = mask.getContext("2d"), md = mx.createImageData(B, B);
+  for (let k = 0; k < 14; k++) {
+    const L = 0.06 + k * 0.065, col = inkAt(k, L);
+    for (let q = 0; q < B * B; q++) { const a = Math.max(0, Math.min(1, (TN[q] - L) / 0.06 + 0.5)); md.data[q * 4] = col[0]; md.data[q * 4 + 1] = col[1]; md.data[q * 4 + 2] = col[2]; md.data[q * 4 + 3] = a * 255; }
+    mx.putImageData(md, 0, 0); tx.globalAlpha = 0.055;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) tx.drawImage(mask, pad + i * TS, pad + j * TS, TS, TS);
+  }
+  const tone2 = document.createElement("canvas"); tone2.width = tone2.height = TS; const t2 = tone2.getContext("2d");
+  t2.filter = `blur(${(TS * 0.012).toFixed(1)}px)`; t2.drawImage(tone, -pad, -pad);
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high"; x.drawImage(tone2, 0, 0, M, M);
+  // 2. the framework: contour lines round the structure
+  for (let k = 1; k <= 6; k++) { const L = k / 7.5, col = inkAt(k + 3, L); contour(L, (a, b, cc, d) => straight(a, b, cc, d, M * 0.0011, `rgba(${col},0.32)`)); }
+  // 3. loose cross-hatching, held to the belief: along the flow, across it, then the diagonals as it gets denser
+  const turnC = (() => { const r = new Float32Array(36); let t = 0; for (let i = 0; i < 36; i++) { t += T.turn[i]; r[i] = t; } return r; })();
+  const jitter = () => { const r = rnd() * turnC[35]; let lo = 0, hi = 35; while (lo < hi) { const m = (lo + hi) >> 1; if (turnC[m] < r) lo = m + 1; else hi = m; } return ((lo + rnd()) / 36 * 2 - 1) * Math.PI; };
+  const lenMode = (() => { let m = 0; for (let b = 1; b < 24; b++) if (T.len[b] > T.len[m]) m = b; return Math.pow(2, (m + 0.5) * 11 / 24 - 11); })();
+  const LAYERS = [[0.04, 0], [0.38, Math.PI / 2], [0.62, Math.PI / 4], [0.84, -Math.PI / 4]], strokes = [];
+  const sp = 1 / Math.max(40, Math.min(80, M / 16));
+  LAYERS.forEach(([t0, off], li) => {
+    for (let v = 0; v < 1; v += sp) for (let u = 0; u < 1; u += sp) {
+      const pu = u + rnd() * sp, pv = v + rnd() * sp, d = dAt(pu, pv); if (d < t0 || rnd() > Math.min(1, (d - t0) / 0.12)) continue;
+      // a hatch: two to four straights, a curve broken into angles, loosened by the sim's own turns
+      const n = 2 + ((rnd() * 2) | 0), segL = Math.max(sp * 0.55, Math.min(sp * 1.5, lenMode * 0.5)) * (0.7 + rnd() * 0.6);
+      let th = thAt(pu, pv) + off + jitter() * 0.06, qx = pu, qy = pv; const pts = [[qx, qy]];
+      for (let s2 = 0; s2 < n; s2++) { th += jitter() * 0.05; qx += Math.cos(th) * segL; qy += Math.sin(th) * segL; pts.push([qx, qy]); }
+      const mid = pts[pts.length >> 1]; if (dAt(qx, qy) < t0 * 0.5) continue;     // a hatch that runs off the structure isn't drawn
+      strokes.push({ pts, d, w: M * (0.0008 + 0.0009 * d), col: inkAt(li, d), al: (0.34 + 0.28 * d).toFixed(3), y: ((mid[1] % 1) + 1) % 1 });
+    }
+  });
+  // back to front (sparser = further back), and within a depth, from the top down to eye level and from the bottom up to it
+  strokes.sort((a, b) => (Math.floor(a.d * 6) - Math.floor(b.d * 6)) || (Math.abs(b.y - 0.5) - Math.abs(a.y - 0.5)));
+  for (const k of strokes) {
+    const gap = `rgba(${ground},0.32)`, ink = `rgba(${k.col},${k.al})`;
+    for (let i = 0; i + 1 < k.pts.length; i++) straight(k.pts[i][0], k.pts[i][1], k.pts[i + 1][0], k.pts[i + 1][1], k.w * 1.7, gap);
+    for (let i = 0; i + 1 < k.pts.length; i++) straight(k.pts[i][0], k.pts[i][1], k.pts[i + 1][0], k.pts[i + 1][1], k.w, ink);
+  }
+  return c;
+}
 async function techCapture(reason) {
   if (MT.busy || !view) return null; MT.busy = true;
   try {
@@ -4217,7 +4321,7 @@ function skinDraw3D() {
 }
 // the pattern, the baked map, and the map drawn with its islands outlined and named
 function skinPattern(M, src) {
-  if (SK.style === "moment" && SK.tech) return techArt(SK.tech, M, { seed: SK.opts.seed + 1 }).getContext("2d").getImageData(0, 0, M, M);
+  if (SK.style === "moment" && SK.tech) return penArt(SK.tech, M, { seed: SK.opts.seed + 1 }).getContext("2d").getImageData(0, 0, M, M);
   return SK.style === "depth" && SK.depthSrc ? depthArt(M, SK.depthSrc, SK.P) : skinPaint(SK.P, src || SK.srcMid, SK.proof, M);
 }
 // ----- the Depth style: the field's own trails painted with the tricks that make a flat picture deep. The newest lines
@@ -4546,7 +4650,7 @@ async function skinPack() {
   // tiling patterns use the smallest power of two that keeps the stripes sharp
   const M = stripePx(P, 1024) >= 8 ? 1024 : 2048, src = skinSource(SK.srcImg, Math.min(1024, M)), lab = skinLabels(P, src, M);
   const moment = SK.style === "moment" && SK.tech, depth = (SK.style === "depth" && SK.depthSrc) || moment;
-  const full = moment ? techArt(SK.tech, M, { seed: SK.opts.seed + 1 }).getContext("2d").getImageData(0, 0, M, M) : depth ? depthArt(M, SK.depthSrc, P) : skinPaint(P, src, false, M);
+  const full = moment ? penArt(SK.tech, M, { seed: SK.opts.seed + 1 }).getContext("2d").getImageData(0, 0, M, M) : depth ? depthArt(M, SK.depthSrc, P) : skinPaint(P, src, false, M);
   // durability: alpha below 128 makes paint last longer; the test colour carries the illusion, so it wears slowest
   for (let i = 0; i < M * M; i++) full.data[i * 4 + 3] = depth ? 128 : lab[i] >= 2 ? 72 : 128;
   // fitted to a loaded Valve gun: the pattern laid across its own UVs at 2048, clean (the game adds wear and grime)
@@ -5354,7 +5458,7 @@ $("mStill").addEventListener("click", () => { sheet(false); saveStill(); });
 // a drawing in the hand of the latest moment complexity emerged (or of the field as it is now, if none has yet)
 async function drawLikeIt() {
   await techLoad(); const T = MT.list[0] || await techCapture("drawn now"); if (!T) return null;
-  const c = techArt(T, 2048, { seed: (Math.random() * 1e9) | 0 });
+  const c = penArt(T, 2048, { seed: (Math.random() * 1e9) | 0 });
   const blob = await new Promise(r => c.toBlob(r, "image/png"));
   openViewer(URL.createObjectURL(blob), `drawn in the hand of ${T.field} at step ${commas(T.step)} · strokes ${T.run.toFixed(1)} long between turns · 2048 px`, `hexfield-hand-${T.field}-${T.step}.png`);
   return T;
@@ -6089,7 +6193,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const T = await drawLikeIt(); return !!T; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

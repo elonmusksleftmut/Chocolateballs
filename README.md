@@ -354,6 +354,17 @@ The rendering learns its hand from the moments complexity emerges.
   
   Your browser keeps the newest 12.
 - **Draw like it** (in More): new pens draw a 2048 px picture with that hand. They start where the ink gathered and take stroke lengths and turns from the moment, leaning into its flow where the flow was organised. Pressure swells and tapers along each stroke. They work in thin glazes, with the colours pulled toward the middle of the value range and made quieter, over a ground made of those colours, so tone builds gently instead of in hard contrast. It wraps without seams.
+- **Penmanship:** Draw like it and Moment skins draw only from what they believe the structure is: the moment's ink density, smoothed into a height map with its tones stretched inside the shape, and its flow. The belief goes down first as a faint underdrawing; the drawing is then held to it, in three layers:
+  1. **Sfumato:** 14 thin, blurred glazes, one per contour level of the belief. They're built small and scaled up, so tone and edges come up soft.
+  2. **Framework:** contour lines round the structure, the way a map draws a hill.
+  3. **Cross-hatching** for tone, loose like a sketch. The first layer runs along a steady angle that bends toward the flow only where the flow was organised. Then come layers across it, then the diagonals as the structure gets denser. Each hatch is jittered by the turns the sim actually made, and hatches that run off the structure aren't drawn.
+  
+  The pen's habits:
+  - **Sharp corners:** a curve is a run of straights, each carried past its joint by more than half the pen's width with flat ends, so corners stay sharp.
+  - **Order:** strokes go back to front (sparser structure first). Above eye level they work from the top down toward it, below it from the bottom up.
+  - **Overlaps:** every stroke first cuts a thin gap of ground, so the lines it crosses read finer, behind it.
+  
+  A 2048 px drawing takes about 2 seconds.
 - **Moment skins:** in the skin lab, Style cycles Illusion, Depth and Moment. Moment is a seamless "Draw like it" pattern; New moves to the next kept moment.
 - **The rendering takes it up:** each emergence moves the live drawing 12% further into the hand, and every minute of drawing a little more, until the old way is replaced:
   - colours shift toward a softened palette that leans to the moment's own colours;
