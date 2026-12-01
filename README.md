@@ -281,11 +281,14 @@ The skin lab turns a look into a weapon skin that runs the Munker-White illusion
   - every line is shaded as a tube, with a light side, a shadow side and a highlight, lit from the upper left.
   
   It tiles without seams, as Valve's style guide asks.
-- **Procedural finishes:** Style also cycles through five finishes generated on the GPU, sharp at 2048 px and seamless (every noise and cell pattern repeats exactly across the tile). New gives a new seed.
+- **Procedural finishes:** Style also cycles through six finishes generated on the GPU, sharp at 2048 px and seamless (every noise and cell pattern repeats exactly across the tile). New gives a new seed.
   - **Crystal:** faceted gems (amethyst, sapphire, emerald, ruby), each cell its own stone, with bevelled bright edges, smaller facets inside, and sparkle points.
   - **Fire:** domain-warped flames from deep red through orange to white heat, with embers.
   - **Ice:** deep blue cells under frost, bright cracks and finer ones, streaks, and bubbles.
   - **Munker:** Munker-White that works. Magenta and green stripes, and shards of one yellow test colour. Each shard is about eight rows (four stripe pairs) tall, the three-to-five crossings the effect needs. Half the shards are laid over the magenta stripes and half over the green, so the same yellow reads two ways.
+  - **Holo:** Munker-White for foil: magenta and cyan stripes, 96 rows and 12 shards of pale gold a tile, so each shard is still about four stripe pairs tall.
+    - **Off-ratio on purpose:** on the gun's map, the pattern is scaled so each stripe falls on a deliberately non-whole number of texels, and kept unrotated so the stripes run along the map. The rows land 2, 3, 2, 3 texels wide, and beat into moiré bands in the skin itself. New cycles the ratio (2.5, 2.25, 1.75 and 3.5 texels a stripe) along with the seed.
+    - **The preview is a holographic imprint:** a second grating, a twelfth finer than the stripes, slides over them. Where it lines up with one stripe colour, that colour comes forward, so broad moiré fringes sweep the gun. As each fringe passes, it pulls the shards' test colour from one stripe colour toward the other, so the Munker-White shift strobes. Any point swings about 0.6 times a second, in soft brightness changes of about 20%, under a rainbow foil sheen that shifts with the viewing angle and rides the fringes.
   - **Flesh:** skin with blotches and colour under it, rolls of fat with creases between them, wrinkles running with the surface, faint veins, pores, and fine hairs.
   
   The preview animates: crystal glints and an oil-slick sheen as it turns, fire glowing from within and wavering with heat shimmer, ice shimmering with a cold rim, and skin with light scattering under it, slowly breathing. The finish you export is the still pattern.

@@ -4430,7 +4430,7 @@ const wearName = f => WEAR.find(([lim]) => f < lim)[1];
 // bake the pattern into the weapon's map: the pattern seed sets offset and rotation, wear strips paint from edges and
 // exposed spots first (alpha 0 = bare metal)
 function skinBake(patData, Np, model, o, M) {
-  const out = new Uint8ClampedArray(M * M * 4), r = NL.mulberry32((o.seed * 2654435761) >>> 0), ox = r(), oy = r(), th = r() * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th), sc = o.scale;
+  const out = new Uint8ClampedArray(M * M * 4), r = NL.mulberry32((o.seed * 2654435761) >>> 0), ox = r(), oy = r(), th0 = r() * Math.PI * 2, th = o.norot ? 0 : th0, c = Math.cos(th), sn = Math.sin(th), sc = o.scale;
   const noise = (x, y) => vn3(x, y, 1.7) * 0.6 + vn3(x * 2.1, y * 2.1, 9.1) * 0.3 + vn3(x * 5.3, y * 5.3, 3.3) * 0.1;
   for (const isl of model.islands) for (const [rx, ry, rw, rh] of isl.rects) {
     const x0 = Math.floor(rx * M), y0 = Math.floor(ry * M), x1 = Math.ceil((rx + rw) * M), y1 = Math.ceil((ry + rh) * M);
@@ -4506,7 +4506,7 @@ void main() { v_uv = a_uv; v_edge = a_edge; v_obj = a_pos; v_on = a_nrm; vec4 w 
 // for reflections, and a filmic tone curve
 const SKIN_FS = `#version 300 es
 precision highp float;
-in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; in float v_edge; in vec3 v_obj; in vec3 v_on; uniform sampler2D u_tex; uniform vec3 u_eye; uniform float u_wear; uniform float u_detail; uniform float u_time; uniform int u_anim; out vec4 o;
+in vec3 v_pos; in vec3 v_nrm; in vec2 v_uv; in float v_edge; in vec3 v_obj; in vec3 v_on; uniform sampler2D u_tex; uniform vec3 u_eye; uniform float u_wear; uniform float u_detail; uniform float u_time; uniform int u_anim; uniform float u_rowsUV; out vec4 o;
 float box(vec2 p, vec2 c, vec2 hs, float r) { vec2 d = abs(p - c) - hs + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 // machined detail on the flat sides: x = depth (negative cut in, positive raised), y = how dark the inside is, z = bare metal
 vec3 detail(vec3 q, float side) {
@@ -4588,6 +4588,15 @@ void main() {
     if (u_anim == 1) col += (0.5 + 0.5 * cos(6.2831853 * (nv * 1.6 + u_time * 0.08 + vec3(0.0, 0.33, 0.67)))) * 0.1 * paint;
     else col += vec3(0.35, 0.65, 1.0) * pow(1.0 - nv, 3.0) * 0.4 * paint;
   } else if (u_anim == 2) col += base * pow(lum, 1.6) * (1.5 + 0.6 * sin(u_time * 9.0 + v_obj.x * 18.0) * sin(u_time * 5.3 + v_obj.y * 23.0)) * paint;
+  else if (u_anim == 6) {
+    // a holographic imprint: a second grating a twelfth finer than the stripes slides over them; where it lines up with
+    // one stripe colour that colour comes forward, so broad moire fringes sweep the gun and pull the shards' test colour
+    // from one stripe colour toward the other as they pass (about 0.6 times a second at any point), under a foil sheen
+    float F1 = u_rowsUV, F2 = F1 * (1.0 + 1.0 / 12.0), ph = u_time * 0.6;
+    float m = 0.5 + 0.5 * cos(6.2831853 * (v_uv.y * F2 + ph)), fr = 0.5 + 0.5 * cos(6.2831853 * (v_uv.y * (F2 - F1) + ph));
+    col *= 0.8 + 0.2 * m * paint + 0.2 * (1.0 - paint);
+    col += (0.5 + 0.5 * cos(6.2831853 * (nv * 1.4 + fr * 0.5 + u_time * 0.05 + vec3(0.0, 0.33, 0.67)))) * 0.16 * paint * (0.4 + 0.6 * fr);
+  }
   else if (u_anim == 5) col += base * vec3(0.55, 0.12, 0.08) * (0.7 + 0.3 * sin(u_time * 1.3)) * paint * (0.4 + 0.6 * max(0.0, dot(N, vec3(0.0, 0.0, 1.0))));
   // contact darkening low on the gun, and the insides of cuts
   col *= mix(0.78, 1.0, smoothstep(-0.55, 0.1, v_obj.y)) * (1.0 - dt.y);
@@ -4647,6 +4656,7 @@ function skinDraw3D() {
   gl.useProgram(SK.pr); const U = n => gl.getUniformLocation(SK.pr, n);
   gl.uniformMatrix4fv(U("u_mvp"), false, mvp); gl.uniformMatrix4fv(U("u_model"), false, model); gl.uniform3f(U("u_eye"), 0, 0, dist); gl.uniform1f(U("u_wear"), SK.opts.wear); gl.uniform1f(U("u_detail"), SK.model && SK.model.full ? 0 : 1);
   gl.uniform1f(U("u_time"), performance.now() / 1000); gl.uniform1i(U("u_anim"), PROC_STYLES[SK.style] && SK.style !== "munker" ? PROC_STYLES[SK.style] : 0);
+  gl.uniform1f(U("u_rowsUV"), HOLO_ROWS * holoScale(1024));
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, SK.tex); gl.uniform1i(U("u_tex"), 0);
   gl.bindVertexArray(SK.vao); gl.drawElements(gl.TRIANGLES, SK.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
 }
@@ -4660,7 +4670,7 @@ function skinDraw3D() {
 //    pairs tall, half of them laid over one stripe colour and half over the other, so the same colour reads two ways;
 //  flesh: skin with blotches and colour under it, rolls of fat with creases, wrinkles running with the flow of the
 //    surface, faint veins, pores, and fine hairs.
-const PROC_STYLES = { crystal: 1, fire: 2, ice: 3, munker: 4, flesh: 5 };
+const PROC_STYLES = { crystal: 1, fire: 2, ice: 3, munker: 4, flesh: 5, holo: 6 };
 const PROC_FS = `#version 300 es
 precision highp float; out vec4 o; uniform float u_size; uniform int u_style; uniform float u_seed;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21) + u_seed * 0.0137); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -4705,6 +4715,12 @@ void main() {
     col = onA > 0.5 ? A : B;
     // half the shards replace the A stripes with the test colour, half replace the B stripes
     float take = inside * (side > 0.5 ? onA : 1.0 - onA); col = mix(col, T, take);
+  } else if (u_style == 6) {
+    // holo: finer Munker-White for the foil, 96 rows and 12 shards a tile, still about four stripe pairs a shard
+    float row = floor(uv.y * 96.0), onA = mod(row, 2.0) < 1.0 ? 1.0 : 0.0;
+    vec3 A = vec3(0.9, 0.2, 0.75), B = vec3(0.15, 0.75, 0.85), T = vec3(0.95, 0.85, 0.45);
+    vec4 v = voro(uv * 12.0, 12.0, rr); float inside = smoothstep(0.02, 0.04, v.y - v.x), side = step(0.5, v.z);
+    col = mix(onA > 0.5 ? A : B, T, inside * (side > 0.5 ? onA : 1.0 - onA));
   } else {
     vec2 q = uv;
     float blot = fbm(q * 3.0, vec2(3.0)), red = fbm(q * 7.0 + 3.0, vec2(7.0));
@@ -4900,7 +4916,7 @@ async function skinGuns() {
   else if (SK.zip && !(SK.model && SK.model.full)) { const ak = SK.zip.list.find(g => /ak47/i.test(g.name)); if (ak) { sel.value = ak.name; await skinRemoteGun(ak.name); } }
 }
 function skinEasySync() {
-  const depth = SK.style === "depth", moment = SK.style === "moment", NAMES_ = { crystal: "Crystal", fire: "Fire", ice: "Ice", munker: "Munker", flesh: "Flesh" }; setText($("skStyle"), NAMES_[SK.style] || (depth ? "Depth" : moment ? "Moment" : "Illusion"));
+  const depth = SK.style === "depth", moment = SK.style === "moment", NAMES_ = { crystal: "Crystal", fire: "Fire", ice: "Ice", munker: "Munker", holo: "Holo", flesh: "Flesh" }; setText($("skStyle"), NAMES_[SK.style] || (depth ? "Depth" : moment ? "Moment" : "Illusion"));
   setText($("skWearE"), wearName(SK.opts.wear));
   setText($("skLine"), `${SK.model && SK.model.full ? SK.model.name : "Hexfield carbine"} · ${NAMES_[SK.style] || (depth ? "Depth" : moment ? "Moment" : "Illusion")} · ${wearName(SK.opts.wear)}`);
 }
@@ -4911,14 +4927,14 @@ $("skGunE").addEventListener("change", async e => {
   await skinRemoteGun(v); skinEasySync();
 });
 $("skStyle").addEventListener("click", async () => {
-  const ORDER = ["", "depth", "moment", "crystal", "fire", "ice", "munker", "flesh"], next = ORDER[(ORDER.indexOf(SK.style || "") + 1) % ORDER.length];
+  const ORDER = ["", "depth", "moment", "crystal", "fire", "ice", "munker", "holo", "flesh"], next = ORDER[(ORDER.indexOf(SK.style || "") + 1) % ORDER.length];
   if (PROC_STYLES[next]) { SK.style = next; $("skDepth").setAttribute("aria-pressed", "false"); }
   else if (next === "depth") { SK.style = ""; $("skDepth").click(); }
   else if (next === "moment") { SK.style = "moment"; $("skDepth").setAttribute("aria-pressed", "false"); await techLoad(); if (!SK.tech) SK.tech = MT.list[0] || await techCapture("drawn now"); if (!SK.tech) SK.style = ""; }
   else SK.style = "";
   SK.dirty = true; setTimeout(skinEasySync, 50);
 });
-$("skNewE").addEventListener("click", async () => { if (PROC_STYLES[SK.style]) { SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; return; } if (SK.style === "moment") { const i = MT.list.indexOf(SK.tech); SK.tech = MT.list[(i + 1) % Math.max(1, MT.list.length)] || SK.tech; SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; return; } if (SK.style === "depth") { SK.depthSrc = await depthSource(); SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; } else $("skNew").click(); });
+$("skNewE").addEventListener("click", async () => { if (PROC_STYLES[SK.style]) { SK.opts.seed = Math.floor(Math.random() * 1000); if (SK.style === "holo") SK.holoRatio = HOLO_RATIOS[(HOLO_RATIOS.indexOf(SK.holoRatio || 2.5) + 1) % HOLO_RATIOS.length]; SK.dirty = true; return; } if (SK.style === "moment") { const i = MT.list.indexOf(SK.tech); SK.tech = MT.list[(i + 1) % Math.max(1, MT.list.length)] || SK.tech; SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; return; } if (SK.style === "depth") { SK.depthSrc = await depthSource(); SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; } else $("skNew").click(); });
 $("skWearE").addEventListener("click", () => { const i = (WEARS.findIndex(w => wearName(w) === wearName(SK.opts.wear)) + 1) % WEARS.length, e = $("skWear"); e.value = String(WEARS[i]); e.dispatchEvent(new Event("input")); skinEasySync(); });
 $("skPackE").addEventListener("click", () => $("skPack").click());
 $("skMoreE").addEventListener("click", () => { const open = $("skAdv").hidden; $("skAdv").hidden = !open; $("skViews").hidden = !open; $("skMoreE").setAttribute("aria-expanded", String(open)); setText($("skMoreE"), open ? "Fewer options" : "More options"); });
@@ -4930,7 +4946,11 @@ $("skDepth").addEventListener("click", async () => {
   if (on && !SK.depthSrc) SK.depthSrc = await depthSource();
   SK.dirty = true;
 });
-function skinAtlas(M, pat) { return skinBake(pat.data, pat.width, SK.model || (SK.model = rifleBuild()), SK.opts, M); }
+// Holo: 96 rows a tile, scaled so each stripe falls on a chosen, deliberately non-whole number of texels of the
+// gun's map, so the rows land 2, 3, 2, 3 texels wide and beat into moiré already in the skin
+const HOLO_RATIOS = [2.5, 2.25, 1.75, 3.5], HOLO_ROWS = 96;
+const holoScale = M => M / (HOLO_ROWS * (SK.holoRatio || 2.5));
+function skinAtlas(M, pat) { const holo = SK.style === "holo"; return skinBake(pat.data, pat.width, SK.model || (SK.model = rifleBuild()), holo ? { ...SK.opts, scale: holoScale(M), norot: true } : SK.opts, M); }
 function skinUVCanvas(M, atlas) {
   const c = document.createElement("canvas"); c.width = c.height = M; const x = c.getContext("2d");
   x.fillStyle = "#0b0d14"; x.fillRect(0, 0, M, M);
@@ -5076,7 +5096,7 @@ async function skinPack() {
   for (let i = 0; i < M * M; i++) full.data[i * 4 + 3] = depth ? 128 : lab[i] >= 2 ? 72 : 128;
   // fitted to a loaded Valve gun: the pattern laid across its own UVs at 2048, clean (the game adds wear and grime)
   let fit = null; const gun = SK.model && SK.model.full ? SK.model.name.toLowerCase().replace(/[^a-z0-9]+/g, "_") : "";
-  if (gun) { const a = skinBake(full.data, M, SK.model, { ...SK.opts, wear: 0 }, 2048); for (let i = 3; i < a.length; i += 4) a[i] = 128; fit = new ImageData(a, 2048, 2048); }
+  if (gun) { const a = skinBake(full.data, M, SK.model, SK.style === "holo" ? { ...SK.opts, wear: 0, scale: holoScale(2048), norot: true } : { ...SK.opts, wear: 0 }, 2048); for (let i = 3; i < a.length; i += 4) a[i] = 128; fit = new ImageData(a, 2048, 2048); }
   // layers: base coat colour0 = stripe A; red = stripe B; green = the test colour
   const layers = new ImageData(M, M);
   for (let i = 0; i < M * M; i++) { const L = lab[i]; layers.data[i * 4] = L === 1 ? 255 : 0; layers.data[i * 4 + 1] = L >= 2 ? 255 : 0; layers.data[i * 4 + 2] = 0; layers.data[i * 4 + 3] = 255; }
@@ -5087,7 +5107,7 @@ async function skinPack() {
   const readme = [`${$("skName").value} — Munker-White weapon finish from hexfield.org`, "",
     `Illusion strength ${Math.round(SK.best ? SK.best.shift : 0)} (Oklab assimilation model). Colours kept inside Valve's 55-220 albedo range.`, "",
     `${name}.tga — Custom Paint Job pattern (style 7), ${M}x${M}, 32-bit: full colour, alpha = durability (72 on the illusion colour so it wears last, 128 default).`,
-    proc ? `${SK.style[0].toUpperCase() + SK.style.slice(1)} style, seed ${SK.opts.seed}: generated on the GPU at ${M} px, seamless.${SK.style === "munker" ? " Munker-White: each shard is about four stripe pairs tall, half over each stripe colour." : ""} The preview animates; the finish itself is still.` : moment ? `Moment style: drawn in the hand of ${SK.tech.field} at step ${SK.tech.step}, the moment complexity emerged (its stroke lengths, turns, flow and colours, kept soft). Seamless.` : depth ? `Depth style: the field's trails painted with depth (newest in front, further ones thinner, softer and hazier, nearer ones casting shadows). Seamless.` : `${name}_layers.tga — layered pattern, ${M}x${M}, 24-bit: red = stripe B opacity, green = illusion colour opacity, over the base coat (stripe A).`,
+    proc ? `${SK.style[0].toUpperCase() + SK.style.slice(1)} style, seed ${SK.opts.seed}: generated on the GPU at ${M} px, seamless.${SK.style === "munker" ? " Munker-White: each shard is about four stripe pairs tall, half over each stripe colour." : ""}${SK.style === "holo" ? ` Holo: on the fitted map each stripe falls on ${SK.holoRatio || 2.5} texels, so the rows beat into moire in the skin itself.` : ""} The preview animates; the finish itself is still.` : moment ? `Moment style: drawn in the hand of ${SK.tech.field} at step ${SK.tech.step}, the moment complexity emerged (its stroke lengths, turns, flow and colours, kept soft). Seamless.` : depth ? `Depth style: the field's trails painted with depth (newest in front, further ones thinner, softer and hazier, nearer ones casting shadows). Seamless.` : `${name}_layers.tga — layered pattern, ${M}x${M}, 24-bit: red = stripe B opacity, green = illusion colour opacity, over the base coat (stripe A).`,
     gun ? `${name}_${gun}_fitted.tga — the same pattern laid across the ${SK.model.name}'s own UVs, 2048x2048, 32-bit, alpha 128: for a Custom Paint Job fitted to that gun (no tiling or offsets).` : "",
     `${name}_custom.txt and ${name}_spray.txt — Workbench settings with the pattern scale, random offset and rotation ranges, and colours.`, "",
     "Steps (Valve's weapon finishes FAQ): enable the developer console, type workshop_workbench, load a settings file,",
