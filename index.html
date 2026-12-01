@@ -256,6 +256,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <span class="corner bl" id="cornerB"></span>
       <span class="corner br" id="cornerH"></span>
       <canvas id="rim"></canvas>
+      <canvas id="pulse" hidden></canvas>
       <canvas id="trail"></canvas>
       <canvas id="gl" hidden></canvas>
       <canvas id="memo" class="memo" width="128" height="128" hidden></canvas>
@@ -345,6 +346,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mStill" type="button">Save picture</button>
       <button id="mSkip" type="button">New field</button>
       <button id="mView" type="button">Change view</button>
+      <button id="mPulse" type="button" aria-pressed="false">Pulse</button>
       <button id="mTv" type="button">Channels</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
@@ -2249,6 +2251,8 @@ const FS_COMPOSITE = `#version 300 es
 precision highp float;
 uniform sampler2D u_acc; uniform sampler2D u_ndl; uniform float u_lod; uniform float u_exp; uniform float u_ndlOn; uniform float u_dim; uniform float u_glow;
 uniform float u_hand; uniform vec3 u_ground;
+uniform float u_pon; uniform float u_rows; uniform vec3 u_sA; uniform vec3 u_sB; uniform vec3 u_c1; uniform vec3 u_c2;
+uniform vec3 u_o1; uniform vec3 u_o2;   // hold, void, claim for the first-order and second-order stripes
 in vec2 v_uv; out vec4 o;
 // hue-preserving tone map: the brightest channel is compressed and the others follow, so overlaps keep their colour
 vec3 tm(vec3 a, float k) { float m = max(a.r, max(a.g, a.b)); return m > 1e-6 ? a * ((1.0 - exp(-m * k)) / m) : vec3(0.0); }
@@ -2271,6 +2275,20 @@ void main() {
   c = max(c, texture(u_ndl, v_uv).rgb * u_ndlOn);
   c *= u_dim;
   vec3 bg = mix(vec3(5.0, 6.0, 10.0) / 255.0, u_ground, u_hand * 0.85);
+  if (u_pon > 0.5) {
+    // Munker-White twice, behind the light. Spatially: alternate rows in two faint colours. In time: thin rows hold a
+    // colour for a bar, then fade to void (the eye fills it with the complementary afterimage); thicker second-order
+    // rows do the same a bar later, and where their void lies over the first's it is laid on top with a thin gap at its
+    // edges, so the first-order edges read finer behind it. Rows about to go void are claimed first: their lines come up.
+    float r = floor(gl_FragCoord.y / u_rows), f1 = mod(r, 2.0) < 1.0 ? 1.0 : 0.0;
+    float r2 = floor(gl_FragCoord.y / (u_rows * 3.0)), f2 = mod(r2 + 1.0, 2.0) < 1.0 ? 1.0 : 0.0;
+    float e2 = fract(gl_FragCoord.y / (u_rows * 3.0)), edge2 = f2 * (1.0 - smoothstep(0.0, 0.06, min(e2, 1.0 - e2)));
+    bg = mix(bg, f1 > 0.5 ? u_sA : u_sB, 0.16);
+    bg = mix(bg, u_c1, f1 * u_o1.x * 0.7); bg *= 1.0 - f1 * u_o1.y * 0.9;
+    bg = mix(bg, u_c2, f2 * u_o2.x * 0.45); bg *= 1.0 - f2 * u_o2.y * 0.92;
+    bg = mix(bg, u_ground, edge2 * max(u_o2.y, u_o2.x) * 0.8);
+    c *= 1.0 + 0.35 * max(f1 * u_o1.z, f2 * u_o2.z);
+  }
   o = vec4(c + bg * (1.0 - max(c.r, max(c.g, c.b))), 1.0);
 }`;
 function glProg(vs, fs) {
@@ -2515,7 +2533,7 @@ function composite(T, outFbo, w, h, dim) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.acc.tex); gl.uniform1i(U(P.comp, "u_acc"), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.ndl.tex); gl.uniform1i(U(P.comp, "u_ndl"), 1);
   gl.activeTexture(gl.TEXTURE0);
-  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt); gl.uniform1f(U(P.comp, "u_hand"), HAND.A); gl.uniform3f(U(P.comp, "u_ground"), HAND.ground[0] / 255, HAND.ground[1] / 255, HAND.ground[2] / 255);
+  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt); gl.uniform1f(U(P.comp, "u_hand"), HAND.A); pulseUniforms(gl, P); gl.uniform3f(U(P.comp, "u_ground"), HAND.ground[0] / 255, HAND.ground[1] / 255, HAND.ground[2] / 255);
   gl.uniform1f(U(P.comp, "u_ndlOn"), set.memView && view.space === "3d" ? 1 : 0); gl.uniform1f(U(P.comp, "u_dim"), dim);
   gl.bindVertexArray(GLR.empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -2642,6 +2660,7 @@ function strokeSegs(L, s) {
     const key = (s[k + 6] * 3 + zb) * 3 + cls;
     let b = buckets.get(key); if (!b) buckets.set(key, b = []); b.push(i);
   }
+  const tctx = PULSE.on && !view.gl ? pulseLayer(L).getContext("2d") : window.tctxMain;
   tctx.globalCompositeOperation = L.blend.op; tctx.lineCap = "round"; tctx.lineJoin = "round";
   const lw = 1.2 * W / S, glaze = 1 - A * (1 - HAND.glaze), wcls = [1 - 0.3 * A, 1 + 0.5 * A, 1 - 0.15 * A];
   for (const [key, idx] of buckets) {
@@ -2672,6 +2691,113 @@ function canvasAfterglow(steps) {
   if (!k) return;
   tctx.globalCompositeOperation = "destination-out"; tctx.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; tctx.fillRect(0, 0, W, W);
   tctx.globalCompositeOperation = "source-over";
+  if (PULSE.on) for (const L of view.layers) if (L.pc) { const x = L.pc.getContext("2d"); x.globalCompositeOperation = "destination-out"; x.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; x.fillRect(0, 0, W, W); x.globalCompositeOperation = "source-over"; }
+}
+// ================= Pulse =================
+// Light that pulses slowly, never faster than 2.5 times a second and always in smooth fades (fast or hard flicker can
+// trigger seizures), only when you turn it on, and held still if your device asks for reduced motion.
+//  - Depth by rate: in the flat view each layer pulses at its own rate, the back slowest and the front fastest, so the
+//    eye groups them into depths. The back layer is also composited at half resolution, a little softer.
+//  - Interrupted rhythm as occlusion: the back layer keeps a steady pulse, and where the front layer's structure lies
+//    over it, that pulse skips on the front's beat, so the missing beats read as something passing in front.
+//  - Munker-White twice: still stripes in two faint colours, and stripes in time (a colour held for a bar, then a fade to
+//    void the eye fills with its complement), in two orders whose fades overlap, with the overlap rule where they meet,
+//    and the rows about to go void claimed beforehand so the lines are already there when the afterimage arrives.
+//  - Locked to the music: the band's bar clock drives it; the held colour is the band's key on the circle of fifths;
+//    calls hold, answers fade. With your own song it follows the song's beat.
+const PULSE = { on: false, rm: matchMedia("(prefers-reduced-motion: reduce)").matches, st: null, scratch: null };
+window.tctxMain = tctx;
+function pulseLayer(L) {
+  if (!L.pc || L.pc.width !== W) { const c = document.createElement("canvas"); c.width = c.height = W; if (L.pc) c.getContext("2d").drawImage(L.pc, 0, 0, W, W); L.pc = c; }
+  return L.pc;
+}
+const okHue = (h, L, C) => fromOk([L, C * Math.cos(h), C * Math.sin(h)]).map(v => Math.round(v * 255));
+function pulseState(now) {
+  const ck = SFX.clock(), rm = PULSE.rm;
+  let half, t, call, p, pc = 0;
+  if (ck) { half = ck.BAR; t = ck.now; call = ck.call; p = ck.p; pc = ck.pc; }
+  else if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) {
+    const sorted = VIS.ibis.slice().sort((a, b) => a - b), ibi = sorted[sorted.length >> 1] / 1000; half = Math.max(1.2, ibi * 4);
+    t = now / 1000; const k = ((now - (VIS.anchor || 0)) / 1000) / half; call = Math.floor(k) % 2 === 0; p = k - Math.floor(k);
+  } else { half = 2.4; t = now / 1000; const k = t / half; call = Math.floor(k) % 2 === 0; p = k - Math.floor(k); }
+  const sm = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+  // first order: hold on the call, void on the answer, smooth at both changes, claimed in the last part of the hold
+  const o1 = rm ? [0.35, 0, 0] : call ? [sm(0, 0.36, p), 0, sm(0.5, 0.98, p)] : [1 - sm(0, 0.36, p), sm(0.1, 0.45, p) * (1 - sm(0.66, 1, p)), 0];
+  // second order: four-bar cycle starting a bar later, so its fades overlap the first order's
+  const k2 = (t / half + 3) % 4, q = k2 - Math.floor(k2), seg = Math.floor(k2);
+  const o2 = rm ? [0.2, 0, 0] : seg < 2 ? [seg === 0 ? sm(0, 0.36, q) : 1, 0, seg === 1 ? sm(0.5, 0.98, q) : 0] : [seg === 2 ? 1 - sm(0, 0.36, q) : 0, seg === 2 ? sm(0.1, 0.45, q) : 1 - sm(0.66, 1, q), 0];
+  // colours: the key's home note round the circle of fifths; the second order sits a fifth away
+  const hue = ((pc * 7) % 12) / 12 * Math.PI * 2, c1 = okHue(hue, 0.7, 0.17), c2 = okHue(hue + Math.PI / 6, 0.66, 0.16);
+  const sA = okHue(hue + 0.7, 0.5, 0.08), sB = okHue(hue - 0.7, 0.5, 0.08);
+  // depth rates, locked to the bar where there is one, capped at 2.5 Hz
+  const rates = (ck ? [0.5, 1, 2, 4].map(m => m / half) : [0.4, 0.8, 1.6, 2.2]).map(f => Math.min(2.5, f));
+  const layerA = view ? view.layers.map((L, i) => { const f = rates[Math.min(3, i)]; return rm ? 1 : 0.62 + 0.38 * (0.5 + 0.5 * Math.cos(2 * Math.PI * f * t)); }) : [];
+  const beat = view ? view.layers.map((L, i) => { const f = rates[Math.min(3, i)]; return rm ? 0 : Math.max(0, Math.cos(2 * Math.PI * f * t)); }) : [];
+  return (PULSE.st = { o1, o2, c1, c2, sA, sB, layerA, beat, rows: Math.max(3, Math.round(HW / 90)) });
+}
+function pulseUniforms(gl, P) {
+  const on = PULSE.on && view && view.gl; gl.uniform1f(U(P.comp, "u_pon"), on ? 1 : 0); if (!on) return;
+  const S = PULSE.st || pulseState(performance.now()), f = v => v.map(x => x / 255);
+  gl.uniform1f(U(P.comp, "u_rows"), Math.max(3, Math.round(glc.width / 90)));
+  gl.uniform3fv(U(P.comp, "u_sA"), f(S.sA)); gl.uniform3fv(U(P.comp, "u_sB"), f(S.sB)); gl.uniform3fv(U(P.comp, "u_c1"), f(S.c1)); gl.uniform3fv(U(P.comp, "u_c2"), f(S.c2));
+  gl.uniform3fv(U(P.comp, "u_o1"), S.o1); gl.uniform3fv(U(P.comp, "u_o2"), S.o2);
+}
+// the flat view: stripes under the trails, then the layers stacked at their pulse strengths, the back one interrupted
+// where the front lies over it on the front's beat
+function pulseFrame(now) {
+  if (!PULSE.on || !view) return;
+  const S = pulseState(now); if (view.gl) { $("pulse").hidden = true; return; }
+  const pc = $("pulse"); pc.hidden = false; if (pc.width !== HW) pc.width = pc.height = HW;
+  const x = pc.getContext("2d"), rh = S.rows, rgb = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`, g = HAND.A > 0 ? HAND.ground : [5, 6, 10];
+  x.fillStyle = rgb(g, 1); x.fillRect(0, 0, HW, HW);
+  for (let y = 0, r = 0; y < HW; y += rh, r++) {
+    const f1 = r % 2 === 0; x.fillStyle = rgb(f1 ? S.sA : S.sB, 0.16); x.fillRect(0, y, HW, rh);
+    if (f1) { if (S.o1[0] > 0) { x.fillStyle = rgb(S.c1, S.o1[0] * 0.7); x.fillRect(0, y, HW, rh); } if (S.o1[1] > 0) { x.fillStyle = rgb([0, 0, 0], S.o1[1] * 0.9); x.fillRect(0, y, HW, rh); } }
+  }
+  for (let y = 0, r = 0; y < HW; y += rh * 3, r++) {
+    if ((r + 1) % 2 !== 0) continue;
+    if (S.o2[0] > 0) { x.fillStyle = rgb(S.c2, S.o2[0] * 0.45); x.fillRect(0, y, HW, rh * 3); }
+    if (S.o2[1] > 0) { x.fillStyle = rgb([0, 0, 0], S.o2[1] * 0.92); x.fillRect(0, y, HW, rh * 3); }
+    const ea = Math.max(S.o2[0], S.o2[1]) * 0.8; if (ea > 0) { x.fillStyle = rgb(g, ea); x.fillRect(0, y, HW, Math.max(1, rh * 0.18)); x.fillRect(0, y + rh * 3 - Math.max(1, rh * 0.18), HW, Math.max(1, rh * 0.18)); }
+  }
+  // the layers, back to front
+  const T = tctxMain, n = view.layers.length, front = view.layers[n - 1];
+  T.clearRect(0, 0, W, W);
+  if (!PULSE.scratch || PULSE.scratch.width !== (W >> 1)) { PULSE.scratch = document.createElement("canvas"); PULSE.scratch.width = PULSE.scratch.height = W >> 1; }
+  const sc = PULSE.scratch, sx = sc.getContext("2d");
+  view.layers.forEach((L, i) => {
+    if (!L.pc || !L.visible) return;
+    let src = L.pc;
+    if (i < n - 1 && front && front.pc) {
+      // occlusion: on the front's beat, the back layer's pulse skips where the front lies over it
+      const k = S.beat[n - 1] || 0;
+      sx.globalCompositeOperation = "copy"; sx.globalAlpha = 1; sx.drawImage(L.pc, 0, 0, sc.width, sc.height);
+      if (k > 0.05) { sx.globalCompositeOperation = "destination-out"; sx.globalAlpha = Math.min(1, k * 0.85); sx.drawImage(front.pc, 0, 0, sc.width, sc.height); }
+      sx.globalCompositeOperation = "source-over"; sx.globalAlpha = 1; src = sc;
+      SFX.gate(i, k < 0.75);
+    }
+    T.globalCompositeOperation = L.blend.op; T.globalAlpha = S.layerA[i] * (i === n - 1 ? 1 + 0.35 * S.o1[2] : 1);
+    T.imageSmoothingEnabled = true; T.drawImage(src, 0, 0, W, W);
+  });
+  T.globalAlpha = 1; T.globalCompositeOperation = "source-over";
+}
+function setPulse(v) {
+  if (v && !PULSE.on) {
+    let ok = false; try { ok = localStorage.getItem("pulseOk") === "1"; } catch (e) {}
+    if (!ok) { if (!confirm("Pulse fades light in and out slowly, never faster than 2.5 times a second. Leave it off if flicker affects you.")) return; try { localStorage.setItem("pulseOk", "1"); } catch (e) {} }
+  }
+  PULSE.on = v; $("mPulse").setAttribute("aria-pressed", String(v));
+  if (!view) return;
+  if (v && !view.gl) {
+    // move what is on the shared canvas onto the front layer's own, so nothing is lost
+    for (const L of view.layers) pulseLayer(L);
+    const f = view.layers[view.layers.length - 1]; if (f) { const x = f.pc.getContext("2d"); x.globalCompositeOperation = "source-over"; x.drawImage(trail, 0, 0); }
+  }
+  if (!v) {
+    if (!view.gl) { const T = tctxMain; T.clearRect(0, 0, W, W); for (const L of view.layers) if (L.pc) { T.globalCompositeOperation = L.blend.op; T.drawImage(L.pc, 0, 0); } T.globalCompositeOperation = "source-over"; }
+    for (const L of view.layers) L.pc = null; $("pulse").hidden = true;
+    for (let i = 0; i < 8; i++) SFX.gate(i, true);
+  }
 }
 function drawHeads() {
   hctx.clearRect(0, 0, HW, HW);
@@ -3200,6 +3326,7 @@ function handApply() {
     hc.forEach((c, j) => { L.colsFlat[j * 3] = c[0] / 255; L.colsFlat[j * 3 + 1] = c[1] / 255; L.colsFlat[j * 3 + 2] = c[2] / 255; });
     L.handStroke = HAND.A > 0 ? hc.map(c => `rgb(${c[0]},${c[1]},${c[2]})`) : null;
   }
+  SFX.room(HAND.A);
   const g = HAND.ground, a = HAND.A * 0.85; stage.style.background = HAND.A > 0 ? `rgb(${Math.round(5 + (g[0] - 5) * a)},${Math.round(6 + (g[1] - 6) * a)},${Math.round(10 + (g[2] - 10) * a)})` : "";
 }
 // a little more of the hand with every minute spent drawing
@@ -3414,7 +3541,7 @@ async function techCapture(reason) {
     Object.assign(T, { id: Date.now(), field: view.id, step: r.step, score: Math.round(PK.ema), reason, at: new Date().toISOString() });
     T.thumb = pic(techArt(T, 240, { seed: 7 }), 0.8);
     MT.list.unshift(T); if (MT.list.length > 12) MT.list.length = 12; idb.set("techs", MT.list).catch(() => {});
-    if (reason === "emerged") { await handLoad(); handLearn(T); log(view.id, `complexity emerged at step ${commas(r.step)}: the drawing takes up its hand (${Math.round(HAND.A * 100)}% adopted)`, "ok"); }
+    if (reason === "emerged") { SFX.jump(); await handLoad(); handLearn(T); log(view.id, `complexity emerged at step ${commas(r.step)}: the drawing takes up its hand (${Math.round(HAND.A * 100)}% adopted)`, "ok"); }
     return T;
   } catch (e) { return null; } finally { MT.busy = false; }
 }
@@ -5111,7 +5238,8 @@ const SFX = (() => {
   const tpc = (u, v) => (((4 * u + 3 * v) % 12) + 12) % 12;
   const tmove = (a, b) => [wrap(TU[b] - TU[a], 3), wrap(TV[b] - TV[a], 4)];
   const tdist = (a, b) => { const m = tmove(a, b); return Math.abs(m[0]) + Math.abs(m[1]); };
-  let ac = null, out = null, dest = null, bus = null, drone = null, on = false, prev = null, voices = 0, timer = 0, st = null, routed = 0;
+  let ac = null, out = null, dest = null, bus = null, drone = null, on = false, prev = null, voices = 0, timer = 0, st = null, routed = 0, wetG = null;
+  const gates = [];
   const lanes = [], recent = [];
   const fq = n => BASE * Math.pow(2, n / 12), pcOf = n => ((n % 12) + 12) % 12;
   const near = (n, around) => n + 12 * Math.round((around - n) / 12);
@@ -5127,7 +5255,7 @@ const SFX = (() => {
     ac = new (window.AudioContext || window.webkitAudioContext)();
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
     out = ac.createGain(); out.gain.value = 0;
-    const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
+    const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5; wetG = wet;
     // a limiter last, so a pile of notes can't clip
     const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
     out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(lim); lim.connect(ac.destination); bus = ac.destination;
@@ -5210,6 +5338,7 @@ const SFX = (() => {
   }
   // ----- one bar
   function playBar(t) {
+    if (st.jump) { st.jump = false; st.bar = (Math.floor(st.bar / 8) + 1) * 8; }   // the picture asked for the next key
     const b = st.bar % 8, sec = Math.floor(st.bar / 8);
     if (b === 0 || !st.K) {
       const [set, off, home] = PLAN[sec % PLAN.length];
@@ -5237,7 +5366,7 @@ const SFX = (() => {
       how = rule === "mirror" ? `the call wound ${sp.wind > 0 ? "counter-clockwise" : "clockwise"} round ${NOTE[anc]}, so the answer winds back the other way`
         : rule === "turn" ? `the call ran diagonal, so the answer turns a quarter round ${NOTE[anc]}` : `the call's moves, made again from the far side of ${NOTE[anc]}`;
     }
-    const B = { t, K, d, notes, lines: [] };
+    const B = { t, K, d, notes, lines: [], call };
     st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
     st.log.unshift({ bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") });
     if (st.log.length > 48) st.log.pop();
@@ -5245,7 +5374,7 @@ const SFX = (() => {
     // when the field isn't drawing (paused, hidden, or between fields), the layers play their own lines on a rhythm
     if (performance.now() - st.lastPluck > 2500) {
       const AUTO = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 3, 6, 11], [1, 5, 9, 13]], nl = Math.min(3, view ? view.layers.length : 3);
-      for (let i = 0; i < nl; i++) { const line = lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => tone(t + pos * SX, fq(line[k % line.length]), { ...tb, g: tb.g * 0.75, pan: (i - 1) * 0.5 })); }
+      for (let i = 0; i < nl; i++) { if (gates[i] === false) continue; const line = lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => tone(t + pos * SX, fq(line[k % line.length]), { ...tb, g: tb.g * 0.75, pan: (i - 1) * 0.5 })); }
     }
     M.forEach((m, i) => {
       const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
@@ -5306,7 +5435,7 @@ const SFX = (() => {
     ln.next = now + 1000 / per * (0.5 + Math.random());
     const j = Math.floor(Math.random() * (s.length / 8)) * 8;
     recent.push(Math.round(s[j + 6]) % 12); if (recent.length > 32) recent.shift();
-    if (!st) return; st.lastPluck = now;
+    if (!st) return; st.lastPluck = now; if (gates[L.i] === false) return;     // the picture has this voice covered for the beat
     const q = ac.currentTime + 0.04, B = st.bars.filter(x => x.t <= q).pop() || st.bars[0]; if (!B) return;
     const at = q <= B.t ? B.t : B.t + Math.ceil((q - B.t) / SX) * SX;
     // at most two plucks on a sixteenth, so light that arrives in a burst after a hiccup doesn't pile up
@@ -5343,7 +5472,15 @@ const SFX = (() => {
     }
     prev = cur;
   }
-  return { enable, segs, stats, ctx, route, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => st ? st.log.slice() : [] };
+  // the bar clock, for the picture: which bar, how far into it, call or answer, and the key's home note
+  function clock() {
+    if (!on || !st || !ac) return null; const now = ac.currentTime, B = st.bars.filter(x => x.t <= now).pop(); if (!B) return null;
+    return { now, t0: B.t, BAR, p: Math.min(1, (now - B.t) / BAR), call: !!B.call, pc: tonic(B.K, B.d), bar: st.bar };
+  }
+  const jump = () => { if (st) st.jump = true; };
+  const gate = (i, open) => { gates[i] = open; };
+  const room = a => { if (wetG && ac) wetG.gain.setTargetAtTime(0.5 + 0.35 * a, ac.currentTime, 2); };
+  return { enable, segs, stats, ctx, route, clock, jump, gate, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => st ? st.log.slice() : [] };
 })();
 function setSound(v) {
   const ok = SFX.enable(v); if (!ok && v) return;
@@ -5429,7 +5566,7 @@ function visTick() {
   let flux = 0; const top = Math.ceil(160 / hz); for (let i = 1; i <= top; i++) { const d = spec[i] - VIS.prev[i]; if (d > 0) flux += d; } VIS.prev.set(spec);
   const F = VIS.fl; F.push(flux); if (F.length > 43) F.shift();
   const mean = F.reduce((a, b) => a + b, 0) / F.length, sd = Math.sqrt(F.reduce((a, b) => a + (b - mean) ** 2, 0) / F.length);
-  if (F.length > 10 && flux > mean + 1.4 * sd && flux > 25 && now - VIS.lastBeat > 200) { VIS.lastBeat = now; VIS.beat = 1; VIS.beats++; }
+  if (F.length > 10 && flux > mean + 1.4 * sd && flux > 25 && now - VIS.lastBeat > 200) { const ibi = now - VIS.lastBeat; if (ibi < 1500) { (VIS.ibis = VIS.ibis || []).push(ibi); if (VIS.ibis.length > 16) VIS.ibis.shift(); } if (!VIS.anchor) VIS.anchor = now; VIS.lastBeat = now; VIS.beat = 1; VIS.beats++; }
   else VIS.beat *= 0.88;
   VIS.energy = VIS.energy * 0.9 + (0.5 * bass + 0.3 * mid + 0.2 * high) * 0.1;
   VIS.slow = now - VIS.t0 < 4000 ? Math.max(VIS.slow, VIS.energy) : VIS.slow * 0.997 + VIS.energy * 0.003;   // where the song has been
@@ -5468,6 +5605,7 @@ $("mSkip").addEventListener("click", () => { sheet(false); if (view && view.shar
 $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home(); else iso(); });
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
 $("mTv").addEventListener("click", () => { location.href = "/tv"; });
+$("mPulse").addEventListener("click", () => { sheet(false); setPulse(!PULSE.on); });
 $("panelClose").addEventListener("click", () => panelOpen(false));
 $("dSkin").addEventListener("click", () => $("bSkinLab").click());
 $("dRec").addEventListener("click", () => {
@@ -6055,6 +6193,7 @@ function frame(t) {
     if (view.gl && GLR.ok && !GLR.lost && $("bake").hidden) renderGL();
     dripTick();
     drawHeads();
+    pulseFrame(t);
     recordFrame();
     momentFrame();
     peakFrame();
@@ -6193,7 +6332,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

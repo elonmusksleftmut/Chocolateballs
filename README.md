@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons:
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Channels, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Channels, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -374,6 +374,25 @@ The rendering learns its hand from the moments complexity emerges.
   - highs come down a little and the darks lift into a soft ground.
   
   New strokes are drawn in the new hand while old ones fade, so it takes over the way a habit does. Your browser remembers how far it has come. In a test, a moment's hand gave a 6-colour palette, a warm dark ground, a taper of 0.60 and a glaze of 0.87.
+
+## Pulse
+
+In More, off until you turn it on.
+
+- **Safe by design:** light fades in and out slowly, never faster than 2.5 times a second and always in smooth fades, because fast or hard flicker can trigger seizures. It asks once before the first use, and stays still on devices set to reduce motion.
+- **Depth by rate** (flat view): each layer draws into its own canvas while Pulse is on, and the layers are stacked at their own pulse strengths, the back slowest and the front fastest. The eye groups what pulses together into depths. The back layers are composited at half resolution, a little softer.
+- **Interrupted rhythm as occlusion:** the back layers keep a steady pulse. Wherever the front layer's structure lies over them, that pulse skips on the front's beat, so the missing beats read as something passing in front.
+- **Munker-White twice, behind the lines:**
+  - **Still:** alternate rows in two faint colours.
+  - **In time:** thin rows hold a strong colour for a bar, then fade to void for a bar, which the eye fills with the complementary afterimage.
+  - **Second order:** rows three times as thick run a four-bar cycle that starts a bar later, so their fades overlap the first order's. Where their void lies over the first order's, it's laid on top with a thin gap of ground at its edges, so the first-order edges read finer behind it.
+  - **Claimed ahead:** the rows about to go void are claimed first: during the last half of the hold, the lines there come up, so they're already printed when the afterimage arrives.
+  
+  The stripes stay fixed to the screen, so the afterimage lands where the lines are. In depth mode they're drawn by the final image pass as the background behind the light (per-layer rates need the flat view).
+- **Music and picture, both ways:**
+  - **The band sets the clock:** bars set the pulse, calls hold and answers fade. The held colour is the band's key, placed round the circle of fifths; the second order sits a fifth away. Layer rates are half, one, two and four pulses a bar, capped at 2.5 Hz.
+  - **The picture talks back:** when complexity emerges, the band moves to the next key at the next bar. When the front layer covers a back one on its beat, that back layer's voice drops out for the beat. The more of the hand the drawing has adopted, the roomier the band's reverb.
+  - **Your song:** with a song playing and no band, the cycle follows the song's beat (four beats hold, four fade).
 
 ## Channels (hexfield.org/tv)
 
