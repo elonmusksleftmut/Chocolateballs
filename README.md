@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons. The sim
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Illusion, Channels, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Illusion, Channels, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -502,6 +502,29 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - the full history.
   
   With a blank tape, ⏏ takes one instead: insert a `.tape` file and everything comes back, and the show carries on from the next episode. Nothing is kept on the server. Until you eject, the browser keeps the tape and the learnt pictures between visits.
+
+## Intergalactic Arcade (hexfield.org/arcade)
+
+Two games, skinned entirely from the sim. It's in More, under Arcade. At most four buttons on any screen, and no scrolling on a phone. The generated logos and title typefaces are the same ones Free Cable uses.
+
+- **Textures from the sim:** the arcade reads the thumbnails of the shared field's latest 60 moments and ranks them by colour spread, edges and brightness. It loads the six richest in full (in a test, dense trail fields from the sim's "look" moments).
+  - **What they skin:** boards, pieces, the snake, the egg and the commentator are cut from those pictures, tinted toward their own leading hues. A board shows one picture across all its squares, each square its own slice.
+  - **Palette and background:** the pictures' colours become the palette. That palette draws more texture with the sim's own billiard rule: particles in a cube that wraps on every side, never leaving a coarse cell along a heading they have already used there, seen from above. One of those is the hall's background.
+  - **Credit:** the moments used are listed at the bottom of the screen.
+- **Cooked Chess Open:** a three-match tournament (quarter-final, semi-final, final) against alien opponents that search one, two and three moves ahead. Lose a match and the tournament starts over. Every match invents its own game:
+  - **The board:** 6 to 8 squares a side.
+  - **The pieces:** a crown, a row of grunts, and three pieces built from movement atoms. The atoms are steps, slides, short slides, leaps no chess piece makes (2–2, 2 straight, 3–1, 3–2, 3 straight), and a cannon that slides and captures by hopping one piece. Grunts step forward and capture diagonally forward, sideways or straight ahead.
+  - **Names and faces:** every piece has an invented name and wears a diagram of its own movement: dots for leaps, lines for slides, dashes for the hop. Tap any piece to read how it moves.
+  - **Cooked rules (one to three a match):** edges wrap; captures convert the captured piece to your side instead of removing it; you can swap places with your own piece; every third turn you move twice; grunts promote to the match's strongest piece; crown race (get your crown to the far side to win).
+  
+  Take the enemy crown to win; a side with no moves loses.
+- **The commentator,** Gary Glorp, expects ordinary chess. Moves that look like chess he names, confidently and wrongly ("That, folks, is castling."). Anything else stuns him: odd leaps, wrapping, conversions, swaps, double moves, hops, promotions and crown races. His eyes and mouth widen with each shock. The third time he sees a thing, he claims he saw it coming. He sometimes predicts the opponent's move, never correctly on purpose. With Sound on, he speaks.
+- **Egg:** you are the egg.
+  1. A snake is about to take its next moves (15 at level 1, three more each level). It heads for the food you can see by the shortest way round its own body, then for food that appears where you can't see it. Its route is fixed before you start, and hidden.
+  2. **Scan** a tile to read, like minesweeper, how many squares within one of it the snake's head will cross. A zero opens its neighbours for free. You get 5 scans, plus one every second level.
+  3. **Lay** your egg. If the snake's head crosses it, it's eaten and you lose one of three lives. If not, it hatches, scoring 100 a level plus 40 for every square of the route next to it, so closer calls score more.
+  
+  After each round, the route is shown in red. The snake grows by one each level. Your best score is kept in this browser.
 
 ## Keeping it smooth
 

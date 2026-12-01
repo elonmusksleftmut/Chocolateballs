@@ -350,6 +350,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mPulse" type="button" aria-pressed="false">Pulse</button>
       <button id="mIll" type="button" aria-pressed="false">Illusion</button>
       <button id="mTv" type="button">Channels</button>
+      <button id="mArcade" type="button">Arcade</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
   </div>
@@ -5964,6 +5965,7 @@ $("mSkip").addEventListener("click", () => { sheet(false); if (view && view.shar
 $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home(); else iso(); });
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
 $("mTv").addEventListener("click", () => { location.href = "/tv"; });
+$("mArcade").addEventListener("click", () => { location.href = "/arcade"; });
 $("mPulse").addEventListener("click", () => { sheet(false); setPulse(!PULSE.on); });
 $("mIll").addEventListener("click", () => { sheet(false); setIllusion(!ILL.on); });
 $("panelClose").addEventListener("click", () => panelOpen(false));

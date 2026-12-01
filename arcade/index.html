@@ -1,0 +1,565 @@
+<title>Intergalactic Arcade</title>
+<meta name="description" content="Two arcade games skinned from the Hexfield sim's latest moments: a cooked chess tournament with invented pieces and rules, and Egg, where you are the egg hiding from a snake.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter+Tight:wght@500;700;800&display=swap">
+<style>
+/* The Intergalactic Arcade: a dark cabinet hall. Single theme on purpose: arcades are dark. Every texture comes from
+   the Hexfield sim (its latest shared moments, and trails drawn with its own billiard rule). */
+:root{color-scheme:dark;--bg:#07060d;--panel:#14111f;--line:#2b2540;--ink:#f1ecff;--dim:#a79fc4;--neon:#ff4fa3;--neon2:#3fe0ff;--gold:#ffd23f;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;--body:"Inter Tight",system-ui,sans-serif}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background-size:220px 220px}
+body::before{content:"";position:fixed;inset:0;background:radial-gradient(80% 60% at 50% 40%,rgba(7,6,13,.55),rgba(7,6,13,.92));pointer-events:none}
+.app{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;padding:max(8px,env(safe-area-inset-top,0px)) 12px max(10px,env(safe-area-inset-bottom,0px));gap:8px}
+.marq{width:min(100%,640px);flex:0 0 auto;aspect-ratio:640/150;max-height:15vh;display:block}
+.stage{flex:1 1 auto;min-height:0;width:min(100%,640px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.stage section{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:0}
+.stage section[hidden]{display:none}
+/* the menu: two cabinets */
+.cabs{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-height:100%}
+.cab{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px;border:2px solid var(--line);border-radius:16px;background:linear-gradient(#1c1730,#0e0b18);color:var(--ink);cursor:pointer;font:800 15px/1.1 var(--body);box-shadow:0 0 0 1px rgba(255,79,163,.25),0 10px 30px rgba(0,0,0,.5)}
+.cab canvas{width:100%;height:auto;border-radius:10px;display:block;border:2px solid #000}
+.cab small{font:500 11px/1.3 var(--body);color:var(--dim)}
+.cab:focus-visible,.bar button:focus-visible{outline:3px solid var(--neon2);outline-offset:2px}
+/* a game */
+.hud{width:100%;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;font:700 11px/1 var(--mono);color:var(--dim)}
+.chip{padding:5px 8px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink);white-space:nowrap}
+.chip.hot{border-color:var(--neon);color:#fff;box-shadow:0 0 10px rgba(255,79,163,.4)}
+.info{width:100%;min-height:16px;text-align:center;font:600 12px/1.3 var(--body);color:var(--gold)}
+.board{display:block;touch-action:manipulation;border-radius:10px;box-shadow:0 0 0 2px #000,0 0 0 4px var(--line),0 0 40px rgba(63,224,255,.15)}
+.comm{width:100%;display:flex;gap:10px;align-items:center;min-height:62px}
+.comm canvas{flex:0 0 56px;width:56px;height:56px;border-radius:50%;border:2px solid var(--line);background:#000}
+.comm p{margin:0;flex:1 1 auto;padding:8px 11px;border-radius:12px;background:#f7f2ff;color:#1a1326;font:700 13px/1.3 var(--body);position:relative;min-height:18px}
+.comm p::before{content:"";position:absolute;left:-7px;top:18px;border:7px solid transparent;border-right-color:#f7f2ff;border-left:0}
+.comm b{display:block;font:800 9px/1 var(--mono);letter-spacing:.12em;color:#7a6aa0;margin-bottom:3px}
+.bar{flex:0 0 auto;display:flex;gap:8px;width:min(100%,640px)}
+.bar button{flex:1 1 0;min-height:44px;border:2px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font:800 13px/1 var(--body);letter-spacing:.02em;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--neon2);box-shadow:0 0 12px rgba(63,224,255,.35)}
+.credit{flex:0 0 auto;margin:0;font:500 10px/1.2 var(--mono);color:var(--dim);text-align:center;max-width:640px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:5;padding:14px 18px;border-radius:14px;background:rgba(20,17,31,.95);border:2px solid var(--neon);font:800 18px/1.2 var(--body);text-align:center;pointer-events:none;max-width:86vw}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="app">
+  <canvas class="marq" id="marq" width="640" height="150" role="img" aria-label="Intergalactic Arcade"></canvas>
+  <main class="stage">
+    <section id="menu">
+      <div class="cabs">
+        <button class="cab" id="goChess" type="button"><canvas id="pvChess" width="240" height="240"></canvas>Cooked Chess Open<small>New pieces, new rules, every match</small></button>
+        <button class="cab" id="goEgg" type="button"><canvas id="pvEgg" width="240" height="240"></canvas>Egg<small>You are the egg. Hide from the snake.</small></button>
+      </div>
+    </section>
+    <section id="chess" hidden>
+      <div class="hud" id="cHud"></div>
+      <canvas class="board" id="cBoard" width="640" height="640" aria-label="Chess board"></canvas>
+      <div class="info" id="cInfo"></div>
+      <div class="comm"><canvas id="face" width="112" height="112" aria-hidden="true"></canvas><p id="say" aria-live="polite"><b>COMMENTARY</b></p></div>
+    </section>
+    <section id="egg" hidden>
+      <div class="hud" id="eHud"></div>
+      <canvas class="board" id="eBoard" width="500" height="700" aria-label="Egg board"></canvas>
+      <div class="info" id="eInfo"></div>
+    </section>
+  </main>
+  <nav class="bar" id="bar"></nav>
+  <p class="credit" id="credit">loading textures from the sim…</p>
+</div>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const mul = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const strHash = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+const hsl = (h, s, l, a = 1) => `hsla(${((h % 360) + 360) % 360},${s}%,${l}%,${a})`;
+const store = { get(k, d) { try { const v = localStorage.getItem("arcade:" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("arcade:" + k, JSON.stringify(v)); } catch (e) {} } };
+
+// ================= textures from the sim =================
+// The moments the shared Hexfield field has captured (its own pictures of itself at its most complex) are the arcade's
+// material: of the latest sixty, the six richest (most colour and most detail in their thumbnails) are loaded, and
+// boards, pieces, the snake and the egg are cut from them; a board shows one picture across all its squares. Their colours become the palette, and
+// that palette draws more texture with the sim's own billiard rule: particles in a cube that wraps on every side, never
+// leaving a coarse cell along a heading they have used there before, seen from above. If the field can't be reached,
+// the trails alone are used.
+const TX = { src: [], ids: [], pal: ["#ff4fa3", "#ffd23f", "#3fe0ff", "#7bff6a", "#a46bff", "#ff7a3f"], hues: [330, 48, 190, 110, 270, 20], trails: [] };
+const DIRS = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) if (a || b || c) { const l = Math.hypot(a, b, c); DIRS.push([a / l, b / l, c / l]); }
+function trails(seed, cols, base, o = {}) {
+  const n = 192, r = mul(seed), segs = [], used = new Uint32Array(512), parts = o.parts || 16, steps = o.steps || 220, len = o.len || 7;
+  for (let i = 0; i < parts; i++) {
+    let x = r() * n, y = r() * n, z = r() * n, d = (r() * 26) | 0, cell = -1;
+    for (let k = 0; k < steps; k++) {
+      const ci = (((z / 24) | 0) * 8 + ((y / 24) | 0)) * 8 + ((x / 24) | 0);
+      if (ci !== cell) { cell = ci; if ((used[ci] >>> d) & 1) { let best = -1, bv = -2; for (let q = 0; q < 26; q++) { if ((used[ci] >>> q) & 1) continue; const v = DIRS[q][0] * DIRS[d][0] + DIRS[q][1] * DIRS[d][1] + DIRS[q][2] * DIRS[d][2]; if (v > bv) { bv = v; best = q; } } if (best < 0) { used[ci] = 0; best = d; } d = best; } used[ci] |= 1 << d; }
+      const nx = x + DIRS[d][0] * len, ny = y + DIRS[d][1] * len, nz = z + DIRS[d][2] * len; segs.push([x, y, nx, ny, i % cols.length]);
+      x = ((nx % n) + n) % n; y = ((ny % n) + n) % n; z = ((nz % n) + n) % n;
+    }
+  }
+  const c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d"); x.fillStyle = base; x.fillRect(0, 0, n, n);
+  x.globalCompositeOperation = o.glow ? "lighter" : "source-over"; x.lineCap = "round"; x.lineWidth = o.width || 1.2;
+  cols.forEach((col, ci) => { x.strokeStyle = col; x.globalAlpha = o.alpha || 0.45; x.beginPath(); for (const s of segs) { if (s[4] !== ci) continue; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { x.moveTo(s[0] + ox, s[1] + oy); x.lineTo(s[2] + ox, s[3] + oy); } } x.stroke(); });
+  x.globalAlpha = 1; x.globalCompositeOperation = "source-over";
+  return c;
+}
+function palFrom(canvases) {
+  // the moments' leading colours: hues binned and weighted by how vivid each pixel is
+  const bins = Array.from({ length: 18 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  for (const c of canvases) { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4 * 37) {
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), s = mx - mn; if (s < 0.12 || mx < 0.15) continue;
+    let h = mx === r ? (g - b) / s : mx === g ? 2 + (b - r) / s : 4 + (r - g) / s; h = ((h * 60) + 360) % 360; const B = bins[(h / 20) | 0], w = s * mx; B.w += w; B.r += d[i] * w; B.g += d[i + 1] * w; B.b += d[i + 2] * w; } }
+  const top = bins.map((B, i) => ({ ...B, h: i * 20 + 10 })).filter(B => B.w > 0).sort((a, b) => b.w - a.w).slice(0, 6);
+  if (top.length < 3) return;
+  TX.hues = top.map(B => B.h); while (TX.hues.length < 6) TX.hues.push((TX.hues[TX.hues.length - 1] + 137) % 360);
+  TX.pal = TX.hues.map(h => hsl(h, 95, 62));
+}
+// how much a picture has going on: colour spread plus edges, and not too dark
+function richness(im) {
+  const c = document.createElement("canvas"); c.width = c.height = 48; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, 48, 48); const d = x.getImageData(0, 0, 48, 48).data;
+  let col = 0, edge = 0, lum = 0; for (let i = 0; i < 48 * 48; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], l = r * 0.3 + g * 0.59 + b * 0.11; col += Math.max(r, g, b) - Math.min(r, g, b); lum += l; if (i % 48) { const p = (i - 1) * 4; edge += Math.abs(l - (d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11)); } }
+  const n = 48 * 48; return col / n * 0.6 + edge / n * 1.2 + Math.min(lum / n, 60) * 0.3;
+}
+async function loadTextures() {
+  let rows = [];
+  try {
+    const th = await (await fetch("/api/nl_moments?select=id,thumb&order=id.desc&limit=60")).json(), sc = [];
+    for (const r of Array.isArray(th) ? th : []) { try { if (!/^data:image\//.test(r.thumb || "")) continue; const im = new Image(); im.src = r.thumb; await im.decode(); sc.push([richness(im), r.id]); } catch (e) {} }
+    const ids = sc.sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]);
+    if (ids.length) rows = await (await fetch(`/api/nl_moments?id=in.(${ids.join(",")})&select=id,image`)).json();
+  } catch (e) {}
+  for (const r of Array.isArray(rows) ? rows : []) {
+    try { if (!/^data:image\//.test(r.image || "")) continue; const im = new Image(); im.src = r.image; await im.decode(); const c = document.createElement("canvas"); c.width = c.height = 256; c.getContext("2d").drawImage(im, 0, 0, 256, 256); TX.src.push(c); TX.ids.push(r.id); } catch (e) {}
+  }
+  if (TX.src.length) palFrom(TX.src);
+  const day = Math.floor(Date.now() / 864e5);
+  TX.trails = [0, 1, 2, 3].map(k => trails(day * 7 + k, TX.pal.filter((_, i) => (i + k) % 2 === 0).concat(TX.pal[k]), hsl(TX.hues[k], 45, 8), { glow: k % 2 === 1, parts: 12 + k * 4, len: 5 + k * 3 }));
+  if (!TX.src.length) TX.src = TX.trails.slice();
+  document.body.style.backgroundImage = `url(${TX.trails[1].toDataURL("image/png")})`;
+  $("credit").textContent = TX.ids.length ? `Textures: the sim's latest moments #${TX.ids.join(", #")} and trails drawn with its rule` : "Textures: trails drawn with the sim's rule (the shared field couldn't be reached)";
+}
+const tex = i => TX.src[((i % TX.src.length) + TX.src.length) % TX.src.length];
+// a texture tinted toward a hue: the sim's picture keeps its structure and takes on a colour
+function tinted(src, hue, light, size) {
+  const c = document.createElement("canvas"); c.width = c.height = size; const x = c.getContext("2d");
+  x.drawImage(src, 0, 0, size, size); x.globalCompositeOperation = "color"; x.fillStyle = hsl(hue, 80, 50); x.fillRect(0, 0, size, size);
+  x.globalCompositeOperation = light > 0 ? "screen" : "multiply"; x.fillStyle = light > 0 ? `rgba(255,255,255,${light})` : `rgba(0,0,0,${-light})`; x.fillRect(0, 0, size, size);
+  return c;
+}
+// ================= logos =================
+// Titles are drawn in a typeface invented from a seed: every letter is a skeleton of strokes on a 4 × 6 grid, and the
+// seed decides the weight, slant, width, caps and joins, an extruded block shadow, an outline, a two-colour or chrome
+// fill, an inline highlight and how far the baseline arches. A logo puts the title over an emblem (a starburst, a ring,
+// a planet or a bolt). The arcade, each game and each match get their own.
+const GLYPH = {
+  A: "0,6 2,0 4,6|1,4 3,4", B: "0,6 0,0 3,0 4,1 4,2 3,3 0,3|3,3 4,4 4,5 3,6 0,6", C: "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5", D: "0,0 0,6 3,6 4,5 4,1 3,0 0,0",
+  E: "4,0 0,0 0,6 4,6|0,3 3,3", F: "4,0 0,0 0,6|0,3 3,3", G: "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,3 2,3", H: "0,0 0,6|4,0 4,6|0,3 4,3",
+  I: "1,0 3,0|2,0 2,6|1,6 3,6", J: "4,0 4,5 3,6 1,6 0,5", K: "0,0 0,6|4,0 0,4|1,3 4,6", L: "0,0 0,6 4,6", M: "0,6 0,0 2,3 4,0 4,6",
+  N: "0,6 0,0 4,6 4,0", O: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0", P: "0,6 0,0 3,0 4,1 4,2 3,3 0,3", Q: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0|2,4 4,6",
+  R: "0,6 0,0 3,0 4,1 4,2 3,3 0,3|2,3 4,6", S: "4,1 3,0 1,0 0,1 0,2 1,3 3,3 4,4 4,5 3,6 1,6 0,5", T: "0,0 4,0|2,0 2,6", U: "0,0 0,5 1,6 3,6 4,5 4,0",
+  V: "0,0 2,6 4,0", W: "0,0 1,6 2,3 3,6 4,0", X: "0,0 4,6|4,0 0,6", Y: "0,0 2,3 4,0|2,3 2,6", Z: "0,0 4,0 0,6 4,6",
+  0: "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0|1,5 3,1", 1: "1,1 2,0 2,6|1,6 3,6", 2: "0,1 1,0 3,0 4,1 4,2 0,6 4,6", 3: "0,0 4,0 2,2 3,2 4,3 4,5 3,6 1,6 0,5",
+  4: "3,6 3,0 0,4 4,4", 5: "4,0 0,0 0,3 3,3 4,4 4,5 3,6 0,6", 6: "3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,4 3,3 0,3", 7: "0,0 4,0 1,6",
+  8: "1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3 1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3", 9: "4,3 1,3 0,2 0,1 1,0 3,0 4,1 4,5 3,6 1,6",
+  "?": "0,1 1,0 3,0 4,1 4,2 2,3 2,4|2,6 2,6.05", "!": "2,0 2,4|2,6 2,6.05", ".": "2,6 2,6.05", ",": "2,5.6 1.5,6.8", "'": "2,0 2,1.5", "-": "1,3 3,3", ":": "2,2 2,2.05|2,5 2,5.05", "+": "2,1 2,5|0,3 4,3",
+};
+const GL = {}; for (const k in GLYPH) GL[k] = GLYPH[k].split("|").map(s => s.split(" ").map(p => p.split(",").map(Number)));
+function fontStyle(seed) {
+  const r = mul(seed), h = r() * 360;
+  return { weight: 0.55 + r() * 0.85, slant: (r() - 0.35) * 0.45, wide: 0.75 + r() * 0.55, cap: r() < 0.5 ? "round" : "square", join: r() < 0.5 ? "round" : "miter",
+    extrude: r() < 0.65 ? 0.18 + r() * 0.35 : 0, exA: r() < 0.5 ? 1 : -1, outline: r() < 0.75, inline: r() < 0.45, chrome: r() < 0.3,
+    arc: r() < 0.55 ? 0.12 + r() * 0.25 : 0, track: 0.45 + r() * 0.5, hue: h, hue2: h + 25 + r() * 70, emblem: ["burst", "ring", "planet", "bolt", "none"][(r() * 5) | 0] };
+}
+// lay a line of text out in the style: each letter's strokes as screen points, fitted inside a box
+function titlePaths(text, st, cx, cy, maxW, maxH) {
+  const chars = [...text.toUpperCase()].map(c => GL[c] ? c : c === " " ? " " : null).filter(c => c !== null);
+  const adv = c => c === " " ? 2.4 : 4 * st.wide + st.track + st.weight, total = chars.reduce((s, c) => s + adv(c), 0) - st.track;
+  const u = Math.min(maxW / (total + 1.5), maxH / (7.5 + st.extrude * 6)); let x = cx - total * u / 2; const out = [];
+  for (const c of chars) {
+    if (c !== " ") { const mid = (x + 2 * st.wide * u - cx) / (maxW / 2), lift = st.arc * mid * mid * maxH * 0.55;
+      out.push(GL[c].map(pl => pl.map(([gx, gy]) => [x + (gx * st.wide + (6 - gy) * st.slant) * u, cy - 3 * u + gy * u + lift - st.arc * maxH * 0.18]))); }
+    x += adv(c) * u;
+  }
+  return { paths: out, u };
+}
+function strokeAll(ctx, paths) { ctx.beginPath(); for (const g of paths) for (const pl of g) { ctx.moveTo(pl[0][0], pl[0][1]); for (const p of pl.slice(1)) ctx.lineTo(p[0], p[1]); } ctx.stroke(); }
+function drawTitle(ctx, text, st, cx, cy, maxW, maxH) {
+  const { paths, u } = titlePaths(text, st, cx, cy, maxW, maxH), w = st.weight * u; ctx.lineCap = st.cap; ctx.lineJoin = st.join; ctx.miterLimit = 3;
+  if (st.extrude) { const d = st.extrude * u * 2.2, steps = Math.max(2, Math.round(d)); ctx.strokeStyle = `hsl(${st.hue2},55%,18%)`; ctx.lineWidth = w + (st.outline ? u * 0.5 : 0);
+    for (let k = steps; k >= 1; k--) { ctx.save(); ctx.translate(st.exA * d * k / steps * 0.6, d * k / steps); strokeAll(ctx, paths); ctx.restore(); } }
+  if (st.outline) { ctx.strokeStyle = st.chrome ? "#111" : `hsl(${st.hue2},70%,${st.extrude ? 92 : 12}%)`; ctx.lineWidth = w + u * 0.5; strokeAll(ctx, paths); }
+  const top = cy - 3 * u - st.arc * maxH * 0.2, bot = cy + 3 * u + st.arc * maxH * 0.5, g = ctx.createLinearGradient(0, top, 0, bot);
+  if (st.chrome) { g.addColorStop(0, "#fff"); g.addColorStop(0.45, "#9aa4b5"); g.addColorStop(0.5, "#2a2f3a"); g.addColorStop(0.62, "#c8d0dc"); g.addColorStop(1, "#fff"); }
+  else { g.addColorStop(0, `hsl(${st.hue},95%,72%)`); g.addColorStop(1, `hsl(${st.hue2},90%,52%)`); }
+  ctx.strokeStyle = g; ctx.lineWidth = w; ctx.shadowColor = `hsla(${st.hue},100%,60%,0.6)`; ctx.shadowBlur = u * 0.8; strokeAll(ctx, paths); ctx.shadowBlur = 0;
+  if (st.inline) { ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = Math.max(1, w * 0.22); ctx.save(); ctx.translate(-w * 0.12, -w * 0.12); strokeAll(ctx, paths); ctx.restore(); }
+}
+function drawEmblem(ctx, st, cx, cy, R) {
+  ctx.save(); ctx.lineWidth = Math.max(2, R * 0.05);
+  if (st.emblem === "burst") { ctx.fillStyle = `hsl(${st.hue2},85%,45%)`; ctx.beginPath(); for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2, rr = i % 2 ? R * 0.62 : R; ctx.lineTo(cx + Math.cos(a) * rr * 1.5, cy + Math.sin(a) * rr * 0.75); } ctx.fill(); }
+  else if (st.emblem === "ring") { ctx.strokeStyle = `hsl(${st.hue2},80%,60%)`; ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.45, R * 0.62, 0, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.3, R * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); }
+  else if (st.emblem === "planet") { const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.1, cx, cy, R * 0.8); g.addColorStop(0, `hsl(${st.hue2},80%,65%)`); g.addColorStop(1, `hsl(${st.hue2},70%,20%)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 0.8, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsl(${st.hue},90%,70%)`; ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.6, R * 0.32, -0.18, 0, Math.PI * 2); ctx.stroke(); }
+  else if (st.emblem === "bolt") { ctx.fillStyle = `hsl(${st.hue2},90%,55%)`; ctx.beginPath(); [[0.2, -1], [-0.5, 0.1], [0, 0.1], [-0.25, 1], [0.55, -0.2], [0.05, -0.2], [0.35, -1]].forEach(([x, y]) => ctx.lineTo(cx + x * R, cy + y * R)); ctx.fill(); }
+  ctx.restore();
+}
+function drawLogo(cv, text, seed, sub) {
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, st = fontStyle(seed); ctx.clearRect(0, 0, W, H);
+  drawEmblem(ctx, st, W / 2, H * 0.48, H * 0.36);
+  const words = text.split(" "), two = text.length > 13 && words.length > 1, half = Math.ceil(words.length / 2);
+  if (two) { drawTitle(ctx, words.slice(0, half).join(" "), st, W / 2, H * 0.33, W * 0.9, H * 0.32); drawTitle(ctx, words.slice(half).join(" "), st, W / 2, H * 0.62, W * 0.9, H * 0.32); }
+  else drawTitle(ctx, text, st, W / 2, H * 0.47, W * 0.92, H * 0.5);
+  if (sub) { ctx.font = `700 ${Math.round(H * 0.07)}px "JetBrains Mono", monospace`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.shadowColor = "#000"; ctx.shadowBlur = 4; ctx.fillText(sub, W / 2, H * 0.9); ctx.shadowBlur = 0; }
+}
+
+// ================= the hall =================
+const UI = { screen: "menu", voice: store.get("voice", false), ac: null };
+function blip(f, d = 0.08, type = "square", g = 0.05) {
+  if (!UI.voice) return; try { if (!UI.ac) UI.ac = new (window.AudioContext || window.webkitAudioContext)(); const t = UI.ac.currentTime, o = UI.ac.createOscillator(), v = UI.ac.createGain(); o.type = type; o.frequency.value = f; v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(UI.ac.destination); o.start(t); o.stop(t + d + 0.02); } catch (e) {}
+}
+function speak(text, pitch = 1.3, rate = 1.1) { if (!UI.voice || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.pitch = pitch; u.rate = rate; speechSynthesis.speak(u); }
+function toast(t, ms = 1800) { const o = document.querySelector(".toast"); if (o) o.remove(); const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), ms); }
+// at most four buttons, always
+function bar(btns) {
+  const b = $("bar"); b.textContent = "";
+  for (const [label, fn, pressed] of btns) { const e = document.createElement("button"); e.type = "button"; e.textContent = label; if (pressed !== undefined) e.setAttribute("aria-pressed", String(pressed)); e.addEventListener("click", fn); b.append(e); }
+}
+const voiceBtn = () => [UI.voice ? "Sound on" : "Sound off", () => { UI.voice = !UI.voice; store.set("voice", UI.voice); if (!UI.voice && window.speechSynthesis) speechSynthesis.cancel(); show(UI.screen); }, UI.voice];
+function show(s) {
+  UI.screen = s; for (const id of ["menu", "chess", "egg"]) $(id).hidden = id !== s;
+  if (s === "menu") { bar([["Hexfield", () => { location.href = "/"; }], voiceBtn()]); drawLogo($("marq"), "Intergalactic Arcade", strHash("arcade:" + Math.floor(Date.now() / 864e5))); previews(); }
+  if (s === "chess") { chessBar(); fitChess(); drawChess(); }
+  if (s === "egg") { eggBar(); fitEgg(); drawEgg(); }
+}
+function previews() {
+  { const c = $("pvChess"), x = c.getContext("2d"), n = 6, s = c.width / n, A = tinted(tex(0), TX.hues[0], 0.3, 240), B = tinted(tex(1), TX.hues[1], -0.35, 240);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) x.drawImage((i + j) % 2 ? B : A, i * s, j * s, s, s, i * s, j * s, s, s);
+    const r = mul(5); for (let k = 0; k < 9; k++) { const i = (r() * n) | 0, j = (r() * n) | 0; pieceArt(x, (i + 0.5) * s, (j + 0.5) * s, s * 0.4, { side: k % 2, art: (r() * 6) | 0, glyph: null }); } }
+  { const c = $("pvEgg"), x = c.getContext("2d"), n = 8, s = c.width / n, T = tinted(tex(2), TX.hues[2], -0.3, 240);
+    x.drawImage(T, 0, 0); x.strokeStyle = "rgba(0,0,0,0.5)"; for (let k = 1; k < n; k++) { x.beginPath(); x.moveTo(k * s, 0); x.lineTo(k * s, 240); x.moveTo(0, k * s); x.lineTo(240, k * s); x.stroke(); }
+    const body = [[1, 6], [2, 6], [3, 6], [3, 5], [3, 4], [4, 4]]; snakeArt(x, body.map(([i, j]) => [(i + 0.5) * s, (j + 0.5) * s]), s); eggArt(x, 6.5 * s, 1.5 * s, s * 0.42, 0); }
+}
+
+// ================= Cooked Chess Open =================
+// A tournament of three matches against alien opponents, each stronger than the last. Every match invents its own
+// game: a board from 6 to 8 squares a side, a crown, a row of grunts, and three pieces built from movement atoms
+// (steps, slides, leaps no chess piece makes, a cannon that hops a piece to capture), plus one to three cooked rules.
+// Each piece wears a diagram of how it moves, cut from the sim's own pictures. Take the enemy crown to win. The
+// commentator expects ordinary chess, so most of what happens surprises him.
+const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]], DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+const sym = (a, b) => { const s = new Set(), o = []; for (const [x, y] of [[a, b], [b, a]]) for (const sx of [1, -1]) for (const sy of [1, -1]) { const k = `${x * sx},${y * sy}`; if (!s.has(k)) { s.add(k); o.push([x * sx, y * sy]); } } return o; };
+const ATOMS = {
+  W: { ride: ORTHO, range: 1, say: "one step straight" }, F: { ride: DIAG, range: 1, say: "one step diagonal" },
+  R: { ride: ORTHO, range: 99, say: "slides straight" }, B: { ride: DIAG, range: 99, say: "slides diagonal" },
+  R2: { ride: ORTHO, range: 2, say: "slides up to 2 straight" }, B3: { ride: DIAG, range: 3, say: "slides up to 3 diagonal" },
+  N: { leap: sym(1, 2), say: "leaps 1–2" }, A: { leap: sym(2, 2), say: "leaps 2–2" }, D: { leap: sym(2, 0), say: "leaps 2 straight" },
+  C: { leap: sym(3, 1), say: "leaps 3–1" }, Z: { leap: sym(3, 2), say: "leaps 3–2" }, H: { leap: sym(3, 0), say: "leaps 3 straight" },
+  K: { hop: ORTHO, say: "slides straight, captures by hopping one piece" },
+};
+const RULES = { wrap: "Edges wrap", convert: "Captures convert", swap: "Swap with your own", double: "Every 3rd turn moves twice", promote: "Grunts promote", race: "Crown race" };
+const SYL = ["glo", "rp", "zib", "vex", "ka", "mo", "thr", "ox", "nu", "plo", "qua", "zz", "bli", "dro", "yu", "ek"];
+const pieceName = r => { let s = ""; const n = 2 + ((r() * 2) | 0); for (let i = 0; i < n; i++) s += SYL[(r() * SYL.length) | 0]; return s[0].toUpperCase() + s.slice(1); };
+const OPP = ["Zib the Unblinking", "Quorra Nine-Elbows", "Grandmaster Plarg"], STAGE = ["Quarter-final", "Semi-final", "Final"];
+function makeMatch(n, seed) {
+  const r = mul(seed), pick = a => a[(r() * a.length) | 0], W = pick([6, 7, 8]), H = pick([6, 7, 8]);
+  const keys = Object.keys(RULES).sort(() => r() - 0.5), rules = new Set(keys.slice(0, 1 + (n > 0 ? 1 : 0) + (n > 1 && r() < 0.5 ? 1 : 0)));
+  const pool = ["R", "B", "N", "A", "D", "C", "Z", "H", "K", "R2", "B3", "W", "F"];
+  const types = [{ crown: true, name: "Crown", atoms: ["W", "F"], art: 0 }, { grunt: true, name: pieceName(r), cap: pick(["diag", "side", "straight"]), art: 1 }];
+  for (let k = 0; k < 3; k++) { const a1 = pick(pool), a2 = r() < 0.55 ? pick(pool.filter(x => x !== a1)) : null; types.push({ name: pieceName(r), atoms: a2 ? [a1, a2] : [a1], art: 2 + k }); }
+  // a piece's worth: how many squares it reaches from the middle of an empty board
+  for (const T of types) { if (T.crown) { T.val = 0; continue; } if (T.grunt) { T.val = 10; continue; } const st = { W: 8, H: 8, b: new Int16Array(64) }; st.b[27] = (types.indexOf(T) + 1) << 1; T.val = 8 + 5 * gen(st, 0, { types, rules: new Set() }).length; }
+  const best = types.reduce((bi, T, i) => T.val > types[bi].val ? i : bi, 2);
+  for (const T of types) T.say = T.crown ? "one step any way. Lose it and you lose" + (rules.has("race") ? "; get it to the far side and you win" : "") : T.grunt ? `steps forward, captures ${T.cap === "diag" ? "diagonally forward" : T.cap === "side" ? "sideways" : "straight ahead"}` + (rules.has("promote") ? `, promotes to ${types[best].name}` : "") : T.atoms.map(a => ATOMS[a].say).join(", or ");
+  // the back row: the crown in the middle, the three pieces placed symmetrically
+  const mid = (W / 2) | 0, back = Array.from({ length: W }, (_, i) => i === mid ? 0 : [4, 3, 2][(Math.round(Math.abs(i - (W - 1) / 2) + 0.4)) % 3]);
+  const b = new Int16Array(W * H);
+  for (let x = 0; x < W; x++) { b[(H - 1) * W + x] = ((back[x] + 1) << 1) | 0; b[(H - 2) * W + x] = (2 << 1) | 0; b[x] = ((back[W - 1 - x] + 1) << 1) | 1; b[W + x] = (2 << 1) | 1; }
+  return { M: { types, rules, best, W, H, seed }, st: { W, H, b, side: 0, turns: [0, 0], bonus: false, over: false, winner: -1, ply: 0 } };
+}
+function gen(st, side, M) {
+  const { W, H, b } = st, out = [], seen = new Set(), wrap = M.rules.has("wrap"), conv = M.rules.has("convert"), swap = M.rules.has("swap");
+  const at = (x, y) => { if (wrap) x = ((x % W) + W) % W; return x < 0 || y < 0 || x >= W || y >= H ? -1 : y * W + x; };
+  const push = (f, t, k) => { const key = (f * 512 + t) * 4 + k; if (!seen.has(key)) { seen.add(key); out.push({ f, t, k }); } };
+  const add = (f, t) => { const q = b[t]; if (!q) { push(f, t, 0); return true; } if ((q & 1) !== side) push(f, t, conv ? 2 : 1); else if (swap) push(f, t, 3); return false; };
+  for (let i = 0; i < W * H; i++) {
+    const v = b[i]; if (!v || (v & 1) !== side) continue; const T = M.types[(v >> 1) - 1], x = i % W, y = (i / W) | 0, fwd = side ? 1 : -1;
+    if (T.grunt) {
+      const t1 = at(x, y + fwd); if (t1 >= 0 && !b[t1]) push(i, t1, 0);
+      for (const [dx, dy] of T.cap === "diag" ? [[1, fwd], [-1, fwd]] : T.cap === "side" ? [[1, 0], [-1, 0]] : [[0, fwd]]) { const t = at(x + dx, y + dy); if (t >= 0 && b[t] && (b[t] & 1) !== side) push(i, t, conv ? 2 : 1); }
+      continue;
+    }
+    for (const a of T.atoms) {
+      const A = ATOMS[a];
+      if (A.leap) for (const [dx, dy] of A.leap) { const t = at(x + dx, y + dy); if (t >= 0 && t !== i) add(i, t); }
+      if (A.ride) for (const [dx, dy] of A.ride) { let cx = x, cy = y; for (let k = 0; k < Math.min(A.range, Math.max(W, H)); k++) { cx += dx; cy += dy; const t = at(cx, cy); if (t < 0 || t === i || !add(i, t)) break; } }
+      if (A.hop) for (const [dx, dy] of A.hop) { let cx = x, cy = y, screen = false; for (let k = 0; k < Math.max(W, H); k++) { cx += dx; cy += dy; const t = at(cx, cy); if (t < 0 || t === i) break; if (!screen) { if (!b[t]) push(i, t, 0); else screen = true; } else if (b[t]) { if ((b[t] & 1) !== side) push(i, t, conv ? 2 : 1); break; } } }
+    }
+  }
+  return out;
+}
+function apply(st, m, M) {
+  const n = { ...st, b: st.b.slice(), turns: st.turns.slice() }, v = n.b[m.f], side = v & 1, T = M.types[(v >> 1) - 1], victim = n.b[m.t];
+  if (m.k === 3) { n.b[m.t] = v; n.b[m.f] = victim; }
+  else if (m.k === 2) n.b[m.t] = (victim & ~1) | side;
+  else { n.b[m.t] = v; n.b[m.f] = 0; }
+  if ((m.k === 1 || m.k === 2) && M.types[(victim >> 1) - 1].crown) { n.over = true; n.winner = side; }
+  const pos = m.k === 2 ? m.f : m.t, py = (pos / n.W) | 0, far = side ? n.H - 1 : 0;
+  if (T.grunt && py === far && M.rules.has("promote")) n.b[pos] = ((M.best + 1) << 1) | side;
+  if (T.crown && py === far && M.rules.has("race")) { n.over = true; n.winner = side; }
+  n.turns[side]++; n.ply++;
+  if (M.rules.has("double") && !st.bonus && n.turns[side] % 3 === 0) n.bonus = true; else { n.bonus = false; n.side = 1 - side; }
+  if (!n.over && !gen(n, n.side, M).length) { n.over = true; n.winner = 1 - n.side; }
+  return n;
+}
+function evalS(st, M, me) {
+  let s = 0; const race = M.rules.has("race");
+  for (let i = 0; i < st.b.length; i++) { const v = st.b[i]; if (!v) continue; const T = M.types[(v >> 1) - 1], side = v & 1, y = (i / st.W) | 0, adv = side ? y : st.H - 1 - y;
+    s += (side === me ? 1 : -1) * (T.val + (T.grunt ? adv * 1.5 : 0) + (T.crown && race ? adv * 12 : 0)); }
+  return s;
+}
+function search(st, M, d, a, b, me) {
+  if (st.over) return st.winner === me ? 1e5 + d : -1e5 - d;
+  if (!d) return evalS(st, M, me);
+  const ms = gen(st, st.side, M).sort((p, q) => (q.k === 1 || q.k === 2) - (p.k === 1 || p.k === 2));
+  if (st.side === me) { let v = -Infinity; for (const m of ms) { v = Math.max(v, search(apply(st, m, M), M, d - 1, a, b, me)); a = Math.max(a, v); if (a >= b) break; } return v; }
+  let v = Infinity; for (const m of ms) { v = Math.min(v, search(apply(st, m, M), M, d - 1, a, b, me)); b = Math.min(b, v); if (a >= b) break; } return v;
+}
+function bestMove(st, M, depth) {
+  const me = st.side, ms = gen(st, me, M); let best = null, bv = -Infinity;
+  for (const m of ms) { const v = search(apply(st, m, M), M, depth - 1, -Infinity, Infinity, me) + Math.random() * (depth === 1 ? 14 : 3); if (v > bv) { bv = v; best = m; } }
+  return best;
+}
+// ----- the commentator: he expects ordinary chess. Ordinary-looking moves he names, confidently and wrongly. Anything
+// else stuns him; the third time he sees a thing he claims he saw it coming.
+const COMM = { name: "Gary Glorp", seen: {}, shock: 0, talk: 0 };
+const NORMAL = ["Ah, the classic Sicilian. I'd know it anywhere.", "Textbook. Grandma Glorp played it exactly like that.", "That, folks, is castling.", "A solid little pawn move. I think. Is that a pawn?", "Very standard. I have no notes.", "The old Ruy López! Or the new one."];
+const SURPRISE = {
+  leap: ["WHAT?! The {p} just jumped {a} and {b}! Can it DO that?", "Hold on. HOLD ON. Since when does anything jump like that?", "I've commentated for forty years and I have never seen a {p} do that. What is a {p}?"],
+  wrap: ["It went off the edge and came back on the other side! Somebody check the board, I think it's broken!", "Where did it go? THERE it is! Over there! How?"],
+  convert: ["It... it turned the {v} into one of theirs! Is that still chess?", "The {v} just changed sides! Traitor! Wonderful, wonderful traitor!"],
+  swap: ["They swapped places. With their own piece. Why? WHY?", "Two pieces, same team, trading spots like it's a dance. I'm not okay."],
+  double: ["They're moving AGAIN? Whose turn is it? Is it mine?", "Two moves in a row! Nobody told me about this!"],
+  hop: ["It hopped over a piece to take another! Are we playing checkers now? Are we?", "Over one, onto the next! That's not a capture, that's a circus!"],
+  promote: ["The little guy made it to the end and turned into a {p}! Magnificent! Terrifying!"],
+  race: ["The crown just walked off the far side! Is that a win? IS THAT A WIN?"],
+};
+const SMUG = ["Ah yes, the old {tag}. Saw that coming. Totally saw that coming.", "Called it. I did not call it.", "Classic {tag}. Very popular on the Ninth Moon."];
+const PREDICT = ["Watch for the knight here.", "I predict a quiet pawn move.", "They'll castle. Mark my words.", "Something sensible, I expect.", "Bishop to somewhere, surely."];
+function classify(st, m, M) {
+  const v = st.b[m.f], T = M.types[(v >> 1) - 1], W = st.W, fx = m.f % W, fy = (m.f / W) | 0, tx = m.t % W, ty = (m.t / W) | 0, dy = Math.abs(ty - fy);
+  let dx = Math.abs(tx - fx); const wrapped = M.rules.has("wrap") && dx > W / 2; if (wrapped) dx = W - dx;
+  const tags = [];
+  if (wrapped) tags.push("wrap"); if (m.k === 2) tags.push("convert"); if (m.k === 3) tags.push("swap"); if (st.bonus) tags.push("double");
+  if (!T.grunt && !T.crown) { const hop = T.atoms.includes("K") && (m.k === 1 || m.k === 2) && (dx > 1 || dy > 1); if (hop) tags.push("hop");
+    const normal = dx === 0 || dy === 0 || dx === dy ? Math.max(dx, dy) <= 8 && !T.atoms.some(a => ["D", "H", "A"].includes(a) && (dx === 2 && dy === 0 || dx === 0 && dy === 2 || dx === 3 && !dy || !dx && dy === 3 || dx === 2 && dy === 2)) : (dx === 1 && dy === 2) || (dx === 2 && dy === 1);
+    if (!normal) tags.push("leap"); }
+  const after = apply(st, m, M), np = after.b[m.k === 2 ? m.f : m.t]; if (T.grunt && np && M.types[(np >> 1) - 1] !== T) tags.push("promote");
+  if (after.over && T.crown && M.rules.has("race")) tags.push("race");
+  return { tags, T, victim: st.b[m.t] && m.k !== 3 ? M.types[(st.b[m.t] >> 1) - 1] : null, dx, dy, after };
+}
+function comment(c) {
+  const pick = a => a[(Math.random() * a.length) | 0]; let line;
+  const tag = c.tags.find(t => SURPRISE[t]);
+  if (tag) { COMM.seen[tag] = (COMM.seen[tag] || 0) + 1; if (COMM.seen[tag] >= 3 && Math.random() < 0.6) line = pick(SMUG).replace("{tag}", { leap: "sideways leap", wrap: "edge wrap", convert: "conversion", swap: "swap", double: "double move", hop: "hop", promote: "promotion", race: "crown race" }[tag]); else { line = pick(SURPRISE[tag]); COMM.shock = Math.min(3, COMM.shock + 1); } }
+  else if (c.victim) line = pick([`And a capture! Down goes the ${c.victim.name}! I think that was the ${c.victim.name}.`, `Ooh, the ${c.victim.name} is gone. Was it important? Probably not.`]);
+  else if (Math.random() < 0.55) line = pick(NORMAL); else return;
+  line = line.replace(/\{p\}/g, c.T.name).replace("{a}", Math.min(c.dx, c.dy)).replace("{b}", Math.max(c.dx, c.dy)).replace(/\{v\}/g, c.victim ? c.victim.name : "piece");
+  say(line);
+}
+function say(t) { const p = $("say"); p.textContent = ""; const b = document.createElement("b"); b.textContent = COMM.name.toUpperCase(); p.append(b, document.createTextNode(t)); COMM.talk = performance.now(); drawFace(); speak(t, 1.5 - COMM.shock * 0.1, 1.1 + COMM.shock * 0.08); }
+function drawFace() {
+  const c = $("face"), x = c.getContext("2d"), W = c.width; x.clearRect(0, 0, W, W);
+  x.save(); x.beginPath(); x.arc(W / 2, W / 2, W / 2, 0, 7); x.clip(); x.drawImage(tinted(tex(3), TX.hues[3], -0.3, 112), 0, 0, W, W);
+  x.fillStyle = hsl(TX.hues[4], 60, 55); x.beginPath(); x.ellipse(W / 2, W * 0.58, W * 0.3, W * 0.36, 0, 0, 7); x.fill();
+  const e = 6 + COMM.shock * 4; x.fillStyle = "#fff"; for (const s of [-1, 1]) { x.beginPath(); x.arc(W / 2 + s * W * 0.12, W * 0.5, e, 0, 7); x.fill(); } x.fillStyle = "#111"; for (const s of [-1, 1]) { x.beginPath(); x.arc(W / 2 + s * W * 0.12, W * 0.5, 3, 0, 7); x.fill(); }
+  x.fillStyle = "#200"; x.beginPath(); x.ellipse(W / 2, W * 0.74, 9, 3 + COMM.shock * 4, 0, 0, 7); x.fill();
+  x.strokeStyle = "#222"; x.lineWidth = 5; x.beginPath(); x.arc(W / 2, W * 0.5, W * 0.36, Math.PI * 1.05, Math.PI * 1.95); x.stroke(); x.fillStyle = "#222"; x.fillRect(W * 0.12, W * 0.48, 12, 20); x.beginPath(); x.moveTo(W * 0.16, W * 0.62); x.quadraticCurveTo(W * 0.2, W * 0.78, W * 0.38, W * 0.76); x.stroke();
+  x.restore();
+}
+// ----- pieces: a disc cut from the sim's pictures in its side's light, with its movement drawn on it
+const PART = new Map();
+function partTex(art, side) { const k = art * 2 + side; if (!PART.has(k)) PART.set(k, tinted(tex(4 + art), side ? TX.hues[(art + 3) % 6] : TX.hues[art % 6], side ? -0.55 : 0.4, 96)); return PART.get(k); }
+function pieceArt(x, cx, cy, R, p) {
+  const T = p.T, side = p.side, ink = side ? "#f4eefe" : "#140f22";
+  x.save(); x.beginPath(); x.arc(cx, cy, R, 0, 7); x.closePath(); x.save(); x.clip(); x.drawImage(partTex(p.art, side), cx - R, cy - R, R * 2, R * 2); x.restore();
+  x.lineWidth = Math.max(2, R * 0.12); x.strokeStyle = side ? "#05040a" : "#fff"; x.stroke(); x.lineWidth = Math.max(1, R * 0.05); x.strokeStyle = side ? hsl(TX.hues[1], 90, 60) : hsl(TX.hues[0], 90, 45); x.stroke();
+  const u = R * 0.26; x.strokeStyle = ink; x.fillStyle = ink; x.lineCap = "round"; x.lineWidth = Math.max(1.2, R * 0.07);
+  if (!T) { const r = mul(p.art + 9); for (let k = 0; k < 4; k++) { x.beginPath(); x.arc(cx + ((r() * 7) | 0) * u * 0.5 - 1.5 * u, cy + ((r() * 7) | 0) * u * 0.5 - 1.5 * u, R * 0.08, 0, 7); x.fill(); } }
+  else if (T.crown) { x.beginPath(); const w = R * 0.55; x.moveTo(cx - w, cy + w * 0.5); x.lineTo(cx - w, cy - w * 0.3); x.lineTo(cx - w * 0.5, cy + w * 0.05); x.lineTo(cx, cy - w * 0.55); x.lineTo(cx + w * 0.5, cy + w * 0.05); x.lineTo(cx + w, cy - w * 0.3); x.lineTo(cx + w, cy + w * 0.5); x.closePath(); x.fill(); }
+  else if (T.grunt) { const f = side ? 1 : -1; x.beginPath(); x.moveTo(cx - R * 0.35, cy - f * R * 0.05); x.lineTo(cx, cy + f * R * 0.35); x.lineTo(cx + R * 0.35, cy - f * R * 0.05); x.stroke(); x.beginPath(); x.arc(cx, cy - f * R * 0.2, R * 0.09, 0, 7); x.fill(); }
+  else {
+    x.beginPath(); x.arc(cx, cy, R * 0.09, 0, 7); x.fill();
+    for (const a of T.atoms) { const A = ATOMS[a];
+      if (A.leap) for (const [dx, dy] of A.leap) { x.beginPath(); x.arc(cx + dx * u, cy + dy * u, R * 0.07, 0, 7); x.fill(); }
+      if (A.ride) for (const [dx, dy] of A.ride) { const l = Math.min(A.range, 3) * u / Math.hypot(dx, dy) * (A.range > 3 ? 1.15 : 1); x.beginPath(); x.moveTo(cx + dx * R * 0.14, cy + dy * R * 0.14); x.lineTo(cx + dx * l, cy + dy * l); x.stroke(); }
+      if (A.hop) { x.setLineDash([R * 0.06, R * 0.08]); for (const [dx, dy] of A.hop) { x.beginPath(); x.moveTo(cx + dx * R * 0.14, cy + dy * R * 0.14); x.lineTo(cx + dx * u * 3, cy + dy * u * 3); x.stroke(); } x.setLineDash([]); }
+    }
+  }
+  x.restore();
+}
+// ----- the match on screen
+const CH = { round: store.get("chessRound", 0), M: null, st: null, sel: -1, moves: [], last: null, busy: false, sq: null };
+function newMatch() {
+  const g = makeMatch(CH.round, strHash(`match:${CH.round}:${Date.now()}`)); CH.M = g.M; CH.st = g.st; CH.sel = -1; CH.moves = []; CH.last = null; CH.busy = false; COMM.shock = 0; PART.clear();
+  CH.sq = [tinted(tex(CH.round * 2), TX.hues[CH.round % 6], 0.3, 256), tinted(tex(CH.round * 2 + 1), TX.hues[(CH.round + 2) % 6], -0.35, 256)];
+  drawLogo($("marq"), "Cooked Chess Open", g.M.seed, `${STAGE[CH.round]} · vs ${OPP[CH.round]}`);
+  const hud = $("cHud"); hud.textContent = ""; for (const t of [`${STAGE[CH.round]} · ${OPP[CH.round]}`, `${g.M.W}×${g.M.H}`, ...[...g.M.rules].map(k => RULES[k])]) { const s = document.createElement("span"); s.className = "chip" + (RULES[Object.keys(RULES).find(k => RULES[k] === t)] ? " hot" : ""); s.textContent = t; hud.append(s); }
+  $("cInfo").textContent = "Tap a piece to see how it moves. You're the light pieces, at the bottom.";
+  say(`Welcome to the ${STAGE[CH.round]}! Tonight's rules: ${[...g.M.rules].map(k => RULES[k].toLowerCase()).join(", ")}. So, a normal game of chess.`);
+  fitChess(); drawChess();
+}
+function chessBar() { bar([["Arcade", () => show("menu")], ["New match", () => { if (!CH.busy) newMatch(); }], voiceBtn()]); }
+function fitChess() {
+  const c = $("cBoard"), M = CH.M; if (!M) return; const st = $("chess"), avW = st.clientWidth, avH = st.clientHeight - $("cHud").offsetHeight - $("cInfo").offsetHeight - 96;
+  const s = Math.max(20, Math.floor(Math.min(avW / M.W, avH / M.H))); c.style.width = `${s * M.W}px`; c.style.height = `${s * M.H}px`;
+  const dpr = Math.min(2, devicePixelRatio || 1); c.width = s * M.W * dpr; c.height = s * M.H * dpr; CH.cell = s * dpr;
+}
+function drawChess() {
+  const c = $("cBoard"), x = c.getContext("2d"), M = CH.M, st = CH.st; if (!M) return; const s = CH.cell;
+  const sw = 256 / M.W, sh = 256 / M.H; for (let j = 0; j < M.H; j++) for (let i = 0; i < M.W; i++) x.drawImage(CH.sq[(i + j) % 2], i * sw, j * sh, sw, sh, i * s, j * s, s, s);
+  if (CH.last) for (const k of [CH.last.f, CH.last.t]) { x.fillStyle = "rgba(255,210,63,0.28)"; x.fillRect((k % M.W) * s, ((k / M.W) | 0) * s, s, s); }
+  if (CH.sel >= 0) { x.strokeStyle = "#3fe0ff"; x.lineWidth = s * 0.07; x.strokeRect((CH.sel % M.W) * s + 2, ((CH.sel / M.W) | 0) * s + 2, s - 4, s - 4); }
+  for (let i = 0; i < st.b.length; i++) { const v = st.b[i]; if (!v) continue; const T = M.types[(v >> 1) - 1]; pieceArt(x, (i % M.W + 0.5) * s, (((i / M.W) | 0) + 0.5) * s, s * 0.42, { T, side: v & 1, art: T.art }); }
+  for (const m of CH.moves) { const cx = (m.t % M.W + 0.5) * s, cy = (((m.t / M.W) | 0) + 0.5) * s; x.lineWidth = s * 0.06;
+    if (m.k === 0) { x.fillStyle = "rgba(63,224,255,0.85)"; x.beginPath(); x.arc(cx, cy, s * 0.12, 0, 7); x.fill(); }
+    else { x.strokeStyle = m.k === 1 ? "#ff4fa3" : m.k === 2 ? "#7bff6a" : "#ffd23f"; x.beginPath(); x.arc(cx, cy, s * 0.46, 0, 7); x.stroke(); } }
+  if (M.rules.has("wrap")) { x.fillStyle = "rgba(63,224,255,0.5)"; for (const ex of [0, M.W * s - s * 0.12]) x.fillRect(ex, 0, s * 0.12, M.H * s); }
+}
+function doMove(m) {
+  const c = classify(CH.st, m, CH.M); CH.st = c.after; CH.last = m; CH.sel = -1; CH.moves = []; comment(c);
+  blip(m.k ? 220 : 520, 0.1, m.k ? "sawtooth" : "square"); drawChess();
+  if (CH.st.over) { endMatch(CH.st.winner); return; }
+  if (CH.st.side === 1) { CH.busy = true; setTimeout(aiTurn, 900); }
+  else if (CH.st.bonus) $("cInfo").textContent = "Your bonus move!";
+}
+function aiTurn() {
+  if (!CH.st || CH.st.over || CH.st.side !== 1) { CH.busy = false; return; }
+  if (Math.random() < 0.25) say(PREDICT[(Math.random() * PREDICT.length) | 0]);
+  setTimeout(() => { const m = bestMove(CH.st, CH.M, [1, 2, 3][CH.round]); CH.busy = false; if (m) doMove(m); else endMatch(0); }, 500);
+}
+function endMatch(w) {
+  CH.busy = false;
+  if (w === 0) { CH.round++; if (CH.round >= 3) { CH.round = 0; toast("🏆 Champion of the Cooked Chess Open!", 3200); say("And the champion is... you? You! I think it's you! Which ones were yours?"); store.set("chessWins", store.get("chessWins", 0) + 1); }
+    else { toast(`You win! On to the ${STAGE[CH.round]}.`); say("A win! For somebody! For you, I'm told!"); } }
+  else { CH.round = 0; toast("Knocked out. The tournament starts over."); say("And that's the end of the road. I still don't know what a Crown race is."); }
+  store.set("chessRound", CH.round); bar([["Arcade", () => show("menu")], ["Next match", () => newMatch()], voiceBtn()]);
+}
+$("cBoard").addEventListener("click", e => {
+  if (!CH.st || CH.busy || CH.st.over || CH.st.side !== 0) return; const r = e.target.getBoundingClientRect(), M = CH.M, s = r.width / M.W;
+  const i = Math.floor((e.clientX - r.left) / s), j = Math.floor((e.clientY - r.top) / s); if (i < 0 || j < 0 || i >= M.W || j >= M.H) return; const k = j * M.W + i;
+  const m = CH.moves.find(q => q.t === k); if (m) { doMove(m); return; }
+  const v = CH.st.b[k]; if (v) { const T = M.types[(v >> 1) - 1]; $("cInfo").textContent = `${(v & 1) ? "Their" : "Your"} ${T.name}: ${T.say}.`; }
+  if (v && !(v & 1)) { CH.sel = k; CH.moves = gen(CH.st, 0, M).filter(q => q.f === k); } else { CH.sel = -1; CH.moves = []; }
+  drawChess();
+});
+
+// ================= Egg =================
+// You are the egg. A snake is about to take its next moves across the field, heading for the food you can see (and
+// whatever turns up next, which you can't). Its route is fixed before you start, and hidden. Scan tiles to read, like
+// minesweeper, how many squares within one of that tile the snake's head will cross in its next moves; a zero opens
+// its neighbours for free. Then lay your egg. If the snake's head crosses it, it's eaten; if not, it hatches, and the
+// closer the snake came, the more it scores. Each level the snake is longer and moves further.
+const EG = { cols: 9, rows: 13, level: 1, lives: 3, score: 0, best: store.get("eggBest", 0), body: [], food: [], frames: [], visit: null, nums: null, rev: null, scans: 0, K: 0, mode: "scan", egg: -1, anim: null, over: false, show: false };
+const nb4 = (c, C, R) => { const x = c % C, y = (c / C) | 0, o = []; if (x > 0) o.push(c - 1); if (x < C - 1) o.push(c + 1); if (y > 0) o.push(c - C); if (y < R - 1) o.push(c + C); return o; };
+const nb8 = (c, C, R) => { const x = c % C, y = (c / C) | 0, o = []; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (!i && !j) continue; const a = x + i, b = y + j; if (a >= 0 && b >= 0 && a < C && b < R) o.push(b * C + a); } return o; };
+function eggNew() { EG.level = 1; EG.lives = 3; EG.score = 0; EG.over = false; eggLevel(); }
+function eggLevel() {
+  const C = EG.cols, R = EG.rows, N = C * R, r = mul(strHash(`egg:${EG.level}:${Date.now()}`)), L = 3 + EG.level; EG.K = 12 + EG.level * 3;
+  // the snake, straight, somewhere it fits
+  for (;;) { const dir = [[1, 0], [-1, 0], [0, 1], [0, -1]][(r() * 4) | 0], hx = 1 + ((r() * (C - 2)) | 0), hy = 1 + ((r() * (R - 2)) | 0), body = [];
+    for (let k = 0; k < L; k++) { const x = hx - dir[0] * k, y = hy - dir[1] * k; if (x < 0 || y < 0 || x >= C || y >= R) break; body.push(y * C + x); }
+    if (body.length === L) { EG.body = body; break; } }
+  const free = () => { for (;;) { const c = (r() * N) | 0; if (!EG.body.includes(c) && !EG.food.includes(c)) return c; } };
+  EG.food = []; for (let k = 0; k < 3; k++) EG.food.push(free());
+  // its route: towards the nearest food by the shortest way, round its own body; new food appears where you can't see
+  let body = EG.body.slice(), food = EG.food.slice(); EG.frames = [{ body: body.slice(), food: food.slice() }]; EG.visit = new Int16Array(N).fill(-1);
+  for (let step = 1; step <= EG.K; step++) {
+    const blocked = new Set(body.slice(0, body.length - 1)), prev = new Int16Array(N).fill(-2), q = [body[0]]; prev[body[0]] = -1; let goal = -1;
+    while (q.length && goal < 0) { const c = q.shift(); for (const n of nb4(c, C, R)) { if (prev[n] !== -2 || blocked.has(n)) continue; prev[n] = c; if (food.includes(n)) { goal = n; break; } q.push(n); } }
+    let next = -1; if (goal >= 0) { next = goal; while (prev[next] !== body[0]) next = prev[next]; }
+    else { const opts = nb4(body[0], C, R).filter(n => !blocked.has(n)); if (opts.length) next = opts[(r() * opts.length) | 0]; }
+    if (next < 0) break;
+    body.unshift(next); const fi = food.indexOf(next); if (fi >= 0) { food.splice(fi, 1); for (;;) { const c = (r() * N) | 0; if (!body.includes(c) && !food.includes(c)) { food.push(c); break; } } } else body.pop();
+    if (EG.visit[next] < 0) EG.visit[next] = step; EG.frames.push({ body: body.slice(), food: food.slice() });
+  }
+  EG.nums = new Uint8Array(N); for (let c = 0; c < N; c++) { let n = EG.visit[c] >= 0 ? 1 : 0; for (const o of nb8(c, C, R)) if (EG.visit[o] >= 0) n++; EG.nums[c] = n; }
+  EG.rev = new Uint8Array(N); EG.scans = 5 + Math.floor(EG.level / 2); EG.mode = "scan"; EG.egg = -1; EG.anim = null; EG.show = false;
+  eggHud(); eggBar(); drawEgg();
+}
+function eggHud() {
+  const h = $("eHud"); h.textContent = ""; for (const t of [`Level ${EG.level}`, `${"♥".repeat(EG.lives)}${"♡".repeat(Math.max(0, 3 - EG.lives))}`, `Score ${EG.score}`, `Scans ${EG.scans}`, `Snake moves ${EG.K}`, `Best ${EG.best}`]) { const s = document.createElement("span"); s.className = "chip"; s.textContent = t; h.append(s); }
+  $("eInfo").textContent = EG.over ? "The snake won this time. New game to try again." : EG.anim ? "Here it comes…" : EG.mode === "scan" ? `Scan: tap a tile to count the squares within one of it that the snake's head will cross in its next ${EG.K} moves.` : "Lay: tap the tile where your egg is safest. Closer calls score more.";
+}
+function eggBar() { bar([["Arcade", () => show("menu")], [EG.mode === "scan" ? "Mode: Scan" : "Mode: Lay", () => { if (EG.anim || EG.over) return; EG.mode = EG.mode === "scan" ? "lay" : "scan"; eggBar(); eggHud(); }, EG.mode === "lay"], ["New game", () => { if (!EG.anim) eggNew(); }], voiceBtn()]); }
+function reveal(c) {
+  const C = EG.cols, R = EG.rows, st = [c];
+  while (st.length) { const k = st.pop(); if (EG.rev[k]) continue; EG.rev[k] = 1; if (EG.nums[k] === 0) for (const o of nb8(k, C, R)) if (!EG.rev[o] && !EG.body.includes(o)) st.push(o); }
+}
+function layEgg(c) {
+  EG.egg = c; EG.anim = { t: 0 }; eggHud(); blip(660, 0.15, "triangle");
+  const tick = () => {
+    const A = EG.anim; if (!A) return; A.t++; const F = EG.frames[Math.min(A.t, EG.frames.length - 1)];
+    blip(180 + A.t * 6, 0.03, "square", 0.02);
+    if (F.body[0] === EG.egg) { EG.anim = null; EG.lives--; EG.show = true; drawEgg(F, true); toast(EG.lives > 0 ? "Eaten! 🐍" : "Eaten. Game over."); blip(90, 0.5, "sawtooth", 0.08);
+      setTimeout(() => { if (EG.lives > 0) eggLevel(); else { EG.over = true; EG.best = Math.max(EG.best, EG.score); store.set("eggBest", EG.best); eggHud(); drawEgg(); } }, 1600); return; }
+    drawEgg(F);
+    if (A.t >= EG.frames.length - 1) { EG.anim = null; const bonus = 40 * EG.nums[EG.egg], pts = 100 * EG.level + bonus; EG.score += pts; EG.show = true; drawEgg(F, false, true);
+      toast(`Hatched! +${pts}${bonus ? ` (${EG.nums[EG.egg]} close calls)` : ""}`); [523, 659, 784].forEach((f, i) => setTimeout(() => blip(f, 0.15, "triangle", 0.06), i * 110));
+      setTimeout(() => { EG.level++; eggLevel(); }, 1700); return; }
+    setTimeout(tick, 130);
+  };
+  setTimeout(tick, 300);
+}
+function fitEgg() {
+  const c = $("eBoard"), st = $("egg"), avW = st.clientWidth, avH = st.clientHeight - $("eHud").offsetHeight - $("eInfo").offsetHeight - 24;
+  const s = Math.max(18, Math.floor(Math.min(avW / EG.cols, avH / EG.rows))), dpr = Math.min(2, devicePixelRatio || 1);
+  c.style.width = `${s * EG.cols}px`; c.style.height = `${s * EG.rows}px`; c.width = s * EG.cols * dpr; c.height = s * EG.rows * dpr; EG.cell = s * dpr;
+}
+let EGT = null;
+function eggTex() { if (!EGT) EGT = { hid: tinted(tex(2), TX.hues[2], -0.3, 256), open: tinted(tex(3), TX.hues[3], 0.6, 256), skin: tinted(tex(0), TX.hues[4], 0.1, 96), shell: tinted(tex(1), TX.hues[1], 0.6, 96) }; return EGT; }
+function snakeArt(x, pts, s) {
+  const T = eggTex(); x.save();
+  for (let i = pts.length - 1; i >= 0; i--) { const [cx, cy] = pts[i], R = s * (i ? 0.38 - 0.1 * i / pts.length : 0.46);
+    x.save(); x.beginPath(); x.arc(cx, cy, R, 0, 7); x.clip(); x.drawImage(T.skin, cx - R, cy - R, R * 2, R * 2); x.restore();
+    x.lineWidth = Math.max(1.5, s * 0.05); x.strokeStyle = "#05040a"; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.stroke(); }
+  if (pts.length > 1) { const [hx, hy] = pts[0], [nx, ny] = pts[1], a = Math.atan2(hy - ny, hx - nx);
+    for (const sd of [-1, 1]) { const ex = hx + Math.cos(a + sd * 0.6) * s * 0.22, ey = hy + Math.sin(a + sd * 0.6) * s * 0.22; x.fillStyle = "#fff"; x.beginPath(); x.arc(ex, ey, s * 0.1, 0, 7); x.fill(); x.fillStyle = "#000"; x.beginPath(); x.arc(ex + Math.cos(a) * s * 0.03, ey + Math.sin(a) * s * 0.03, s * 0.05, 0, 7); x.fill(); }
+    x.strokeStyle = "#ff3d5a"; x.lineWidth = Math.max(1.5, s * 0.05); x.beginPath(); x.moveTo(hx + Math.cos(a) * s * 0.42, hy + Math.sin(a) * s * 0.42); x.lineTo(hx + Math.cos(a) * s * 0.62, hy + Math.sin(a) * s * 0.62); x.stroke(); }
+  x.restore();
+}
+function eggArt(x, cx, cy, R, state) {
+  const T = eggTex(); x.save(); x.beginPath(); x.ellipse(cx, cy + R * 0.08, R * 0.78, R, 0, 0, 7); x.save(); x.clip(); x.drawImage(T.shell, cx - R, cy - R, R * 2, R * 2.1); x.restore();
+  x.lineWidth = Math.max(1.5, R * 0.1); x.strokeStyle = "#05040a"; x.stroke();
+  if (state) { x.strokeStyle = "#05040a"; x.lineWidth = Math.max(1.5, R * 0.08); x.beginPath(); x.moveTo(cx - R * 0.7, cy); [[-0.4, -0.2], [-0.15, 0.15], [0.15, -0.2], [0.4, 0.12], [0.72, -0.05]].forEach(([a, b]) => x.lineTo(cx + a * R, cy + b * R)); x.stroke();
+    if (state === 2) { x.fillStyle = hsl(TX.hues[3], 80, 55); x.beginPath(); x.arc(cx, cy - R * 0.55, R * 0.35, 0, 7); x.fill(); x.fillStyle = "#000"; x.fillRect(cx - R * 0.15, cy - R * 0.62, R * 0.08, R * 0.08); x.fillRect(cx + R * 0.07, cy - R * 0.62, R * 0.08, R * 0.08); } }
+  x.restore();
+}
+function drawEgg(F, eaten, hatched) {
+  const c = $("eBoard"), x = c.getContext("2d"), C = EG.cols, R = EG.rows, s = EG.cell, T = eggTex(); if (!EG.rev) return; F = F || EG.frames[0];
+  const NUMC = ["", "#3fe0ff", "#7bff6a", "#ffd23f", "#ff7a3f", "#ff4fa3", "#c46bff", "#ffffff", "#ffffff", "#ffffff"];
+  for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) {
+    const k = j * C + i, open = EG.rev[k], sw = 256 / C, sh = 256 / R; x.drawImage(open ? T.open : T.hid, i * sw, j * sh, sw, sh, i * s, j * s, s, s); x.strokeStyle = "rgba(0,0,0,0.5)"; x.lineWidth = 1; x.strokeRect(i * s + 0.5, j * s + 0.5, s - 1, s - 1);
+    if (EG.show && EG.visit[k] >= 0) { x.fillStyle = "rgba(255,61,90,0.28)"; x.fillRect(i * s, j * s, s, s); }
+    if (open && EG.nums[k]) { x.font = `800 ${Math.round(s * 0.55)}px "JetBrains Mono", monospace`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = s * 0.1; x.strokeStyle = "#05040a"; x.strokeText(EG.nums[k], (i + 0.5) * s, (j + 0.54) * s); x.fillStyle = NUMC[EG.nums[k]]; x.fillText(EG.nums[k], (i + 0.5) * s, (j + 0.54) * s); }
+  }
+  for (const f of F.food) { if (!EG.show && !EG.frames[0].food.includes(f)) continue; const cx = (f % C + 0.5) * s, cy = (((f / C) | 0) + 0.5) * s, g = x.createRadialGradient(cx, cy, 0, cx, cy, s * 0.4); g.addColorStop(0, "#fff"); g.addColorStop(0.4, TX.pal[1]); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.beginPath(); x.arc(cx, cy, s * 0.4, 0, 7); x.fill(); }
+  if (EG.egg >= 0 && !eaten) eggArt(x, (EG.egg % C + 0.5) * s, (((EG.egg / C) | 0) + 0.5) * s, s * 0.4, hatched ? 2 : 0);
+  snakeArt(x, F.body.map(k => [(k % C + 0.5) * s, (((k / C) | 0) + 0.5) * s]), s);
+  if (eaten) { x.fillStyle = "rgba(255,61,90,0.35)"; x.fillRect(0, 0, c.width, c.height); }
+}
+$("eBoard").addEventListener("click", e => {
+  if (EG.anim || EG.over || !EG.rev) return; const r = e.target.getBoundingClientRect(), s = r.width / EG.cols, i = Math.floor((e.clientX - r.left) / s), j = Math.floor((e.clientY - r.top) / s);
+  if (i < 0 || j < 0 || i >= EG.cols || j >= EG.rows) return; const k = j * EG.cols + i; if (EG.body.includes(k)) { toast("That's the snake!", 900); return; }
+  if (EG.mode === "scan") { if (EG.rev[k]) return; if (EG.scans <= 0) { EG.mode = "lay"; eggBar(); eggHud(); toast("Out of scans: lay your egg", 1200); return; } EG.scans--; reveal(k); blip(880, 0.05); if (!EG.scans) { EG.mode = "lay"; eggBar(); } eggHud(); drawEgg(); }
+  else layEgg(k);
+});
+
+// ================= start =================
+addEventListener("resize", () => { if (UI.screen === "chess") { fitChess(); drawChess(); } if (UI.screen === "egg") { fitEgg(); drawEgg(); } });
+$("goChess").addEventListener("click", () => { show("chess"); if (!CH.M) newMatch(); else { fitChess(); drawChess(); } });
+$("goEgg").addEventListener("click", () => { show("egg"); fitEgg(); if (!EG.rev) eggNew(); else drawEgg(); });
+(async () => {
+  bar([["Hexfield", () => { location.href = "/"; }]]); drawLogo($("marq"), "Intergalactic Arcade", strHash("arcade"));
+  await loadTextures(); show("menu");
+  const want = location.hash.slice(1); if (want === "chess") $("goChess").click(); else if (want === "egg") $("goEgg").click();
+})();
+window.__arcade = { CH, EG, gen, apply, makeMatch, bestMove, TX, newMatch, eggLevel, reveal };
+})();
+</script>

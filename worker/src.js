@@ -6,6 +6,7 @@
 const PAGE = __PAGE__;
 const GAME = __GAME__;
 const TV = __TV__;
+const ARCADE = __ARCADE__;
 // __CORE__
 
 const PAGE_HEADERS = {
@@ -49,6 +50,7 @@ export default {
     if (url.pathname === "/valve/guns" || url.pathname === "/valve/gun") return valve(url);
     if (url.pathname === "/tv" || url.pathname === "/tv/") return new Response(req.method === "HEAD" ? null : TV, { headers: PAGE_HEADERS });
     if (url.pathname === "/tv/list") return tvList();
+    if (url.pathname === "/arcade" || url.pathname === "/arcade/") return new Response(req.method === "HEAD" ? null : ARCADE, { headers: PAGE_HEADERS });
     if (url.pathname === "/tv/img") return tvImg(url);
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   },
