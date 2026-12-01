@@ -341,6 +341,29 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Recording:** with sound on, recordings include it.
 - **Off by default, every visit.** It only plays when you press Sound (or `A`); nothing turns it on by itself.
 
+## The hand
+
+The rendering learns its hand from the moments complexity emerges.
+
+- **Catching the moment:** complexity emerges where the score climbs fastest, before it peaks. When the climb is steeper than any before it in the cycle, at most once a minute, the newest 12,000 strokes of every layer are read for how they were drawn, not for what they show:
+  - how long the strokes are;
+  - how sharply they turn, and how long they run before a big turn (strokes are linked into pen paths where one ends exactly where the next begins);
+  - which way they flow across the field, and how organised that flow is, on a 32 × 32 grid;
+  - where the ink gathers;
+  - which colours keep company, and how often a stroke changes colour when it turns.
+  
+  Your browser keeps the newest 12.
+- **Draw like it** (in More): new pens draw a 2048 px picture with that hand. They start where the ink gathered and take stroke lengths and turns from the moment, leaning into its flow where the flow was organised. Pressure swells and tapers along each stroke. They work in thin glazes, with the colours pulled toward the middle of the value range and made quieter, over a ground made of those colours, so tone builds gently instead of in hard contrast. It wraps without seams.
+- **Moment skins:** in the skin lab, Style cycles Illusion, Depth and Moment. Moment is a seamless "Draw like it" pattern; New moves to the next kept moment.
+- **The rendering takes it up:** each emergence moves the live drawing 12% further into the hand, and every minute of drawing a little more, until the old way is replaced:
+  - colours shift toward a softened palette that leans to the moment's own colours;
+  - each stroke lands firm and lifts lighter, by an amount taken from how varied the moment's turns were;
+  - lines are laid as thinner glazes, more so the more organised the moment's flow;
+  - in the flat view, the stroke lengths the moment favoured are drawn heavier, the rest lighter;
+  - highs come down a little and the darks lift into a soft ground.
+  
+  New strokes are drawn in the new hand while old ones fade, so it takes over the way a habit does. Your browser remembers how far it has come. In a test, a moment's hand gave a 6-colour palette, a warm dark ground, a taper of 0.60 and a glaze of 0.87.
+
 ## Keeping it smooth
 
 - **Hidden tab:** the sim and the drawing rest while the tab is hidden, and pick up where they left off when you come back. Peers' pulses wait too. The band keeps playing if it's on.

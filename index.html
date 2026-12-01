@@ -36,6 +36,7 @@ body.more .app>.panel{display:block}
 .sheetbox{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;max-width:420px}
 .sheetbox button{font:600 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:rgba(16,19,28,.92);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:22px 12px;cursor:pointer}
 .sheetbox button[aria-pressed=true]{background:var(--glow);color:#05060a}
+.sheetbox button.wide{grid-column:1 / -1;background:var(--glow);color:#05060a;border-color:var(--glow)}
 .skeasy{display:grid;gap:12px}
 .skeasy select{min-width:0}
 .linkbtn{background:none;border:0;color:var(--dim);font:500 12px/1 var(--body);text-decoration:underline;text-underline-offset:3px;padding:4px 0;cursor:pointer;justify-self:start}
@@ -340,6 +341,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
     <div class="sheetbox">
       <button id="mSound" type="button" aria-pressed="false">Sound</button>
       <button id="mBake" type="button">Bake</button>
+      <button id="mDraw" type="button" class="wide">Draw like it</button>
       <button id="mStill" type="button">Save picture</button>
       <button id="mSkip" type="button">New field</button>
       <button id="mView" type="button">Change view</button>
@@ -2056,6 +2058,15 @@ self.onmessage = async e => {
       const f = E.members[m.idx]; if (f) f.bakeHist = await E.readGeoMember(m.geo);
       post({ t: "bakeHistOut", req: m.req, n: f && f.bakeHist ? f.bakeHist.length / 8 : 0 });
     }
+    else if (m.t === "recent" && E) {
+      // the newest strokes of every layer, straight from the geometry ring (cheap: no history, no lifting)
+      const members = E.members.map(f => {
+        const n = f.gcap ? Math.min(m.k || 12000, f.gcount) : 0, s = new Float32Array(n * 8);
+        for (let j = 0; j < n; j++) { const i = ((f.ghead - n + j) % f.gcap + f.gcap) % f.gcap, k = j * 8; for (let q = 0; q < 6; q++) s[k + q] = f.gq[i * 6 + q] / 65535; s[k + 6] = f.gc[i]; s[k + 7] = f.gb[i]; }
+        return { segs: s, d3: f.d3, name: f.name };
+      });
+      post({ t: "recentOut", req: m.req, members, step: E.dstep() }, members.map(o => o.segs.buffer));
+    }
     else if (m.t === "bake" && E) {
       // the bake: every layer's actual trails, its saved history under its live ones. A flat layer is lifted by its
       // memory, so cells the field has worked longest stand highest: the time it has spent becomes the third dimension.
@@ -2175,7 +2186,7 @@ const CAMS = CAMD.toFixed(2);
 const VS_LINES = `#version 300 es
 layout(location=0) in vec3 a_pos; layout(location=1) in float a_birth; layout(location=2) in float a_col;
 uniform mat4 u_mvp; uniform mat4 u_mv; uniform float u_step; uniform float u_half; uniform float u_gain; uniform float u_fog;
-uniform vec3 u_cols[12]; uniform vec4 u_solid;
+uniform vec3 u_cols[12]; uniform vec4 u_solid; uniform float u_taper;
 out vec4 v_col;
 void main() {
   vec3 w = vec3(a_pos.x - 0.5, 0.5 - a_pos.y, -a_pos.z);
@@ -2185,6 +2196,8 @@ void main() {
   float fade = u_half > 0.0 ? exp2(-max(0.0, u_step - a_birth) / u_half) : 1.0;
   vec3 c = u_solid.a > 0.0 ? u_solid.rgb : u_cols[int(a_col + 0.5)];
   float a = (u_solid.a > 0.0 ? u_solid.a : u_gain) * fade * fog;
+  // the hand: each stroke lands firm and lifts lighter (a segment's second vertex is where the pen lifts)
+  a *= 1.0 - u_taper * float(gl_VertexID & 1);
   v_col = vec4(c * a, a);
 }`;
 const FS_COL = `#version 300 es
@@ -2234,6 +2247,7 @@ precision highp float; uniform vec4 u_c; out vec4 o; void main() { o = u_c; }`;
 const FS_COMPOSITE = `#version 300 es
 precision highp float;
 uniform sampler2D u_acc; uniform sampler2D u_ndl; uniform float u_lod; uniform float u_exp; uniform float u_ndlOn; uniform float u_dim; uniform float u_glow;
+uniform float u_hand; uniform vec3 u_ground;
 in vec2 v_uv; out vec4 o;
 // hue-preserving tone map: the brightest channel is compressed and the others follow, so overlaps keep their colour
 vec3 tm(vec3 a, float k) { float m = max(a.r, max(a.g, a.b)); return m > 1e-6 ? a * ((1.0 - exp(-m * k)) / m) : vec3(0.0); }
@@ -2247,13 +2261,15 @@ void main() {
   vec3 g = tm(textureLod(u_acc, v_uv, 1.5).rgb, k * 1.3) * 0.5 + tm(textureLod(u_acc, v_uv, 3.0).rgb, k * 2.2) * 0.35 + tm(textureLod(u_acc, v_uv, 4.5).rgb, k * 3.5) * 0.25;
   c += g * u_glow;
   float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = max(mix(vec3(l), c, 1.22), 0.0);
+  c = max(mix(vec3(l), c, mix(1.22, 0.9, u_hand)), 0.0);
+  // the adopted hand avoids hard contrast: highs come down a little, and the darks lift into a ground of its own
+  c = mix(c, c * 0.8, u_hand * 0.5);
   // soft shoulder instead of a hard clip, still hue-preserving
   float m = max(c.r, max(c.g, c.b));
   if (m > 0.82) c *= (0.82 + 0.18 * (1.0 - exp(-(m - 0.82) / 0.18))) / m;
   c = max(c, texture(u_ndl, v_uv).rgb * u_ndlOn);
   c *= u_dim;
-  vec3 bg = vec3(5.0, 6.0, 10.0) / 255.0;
+  vec3 bg = mix(vec3(5.0, 6.0, 10.0) / 255.0, u_ground, u_hand * 0.85);
   o = vec4(c + bg * (1.0 - max(c.r, max(c.g, c.b))), 1.0);
 }`;
 function glProg(vs, fs) {
@@ -2430,9 +2446,11 @@ function accUpdate(T, mats, full, steps, limit) {
     if (n <= 0) return;
     setBlend(L.glBlend);
     gl.uniform1f(U(P.lines, "u_step"), L.step || view.step);
-    gl.uniform3fv(U(P.lines, "u_cols"), L.colsFlat); gl.uniform1f(U(P.lines, "u_gain"), trailGain(L));
+    gl.uniform3fv(U(P.lines, "u_cols"), L.colsFlat); gl.uniform1f(U(P.lines, "u_gain"), trailGain(L) * (1 - HAND.A * (1 - HAND.glaze)));
+    gl.uniform1f(U(P.lines, "u_taper"), HAND.A * HAND.taper);
     gl.bindVertexArray(R.vao); drawRingRange(L, (R.head - n + R.cap) % R.cap, n);
   });
+  gl.uniform1f(U(P.lines, "u_taper"), 0);
 }
 function ndlUpdate(T, mats, gainMul) {
   const gl = GLR.gl, P = GLR.P;
@@ -2496,7 +2514,7 @@ function composite(T, outFbo, w, h, dim) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.acc.tex); gl.uniform1i(U(P.comp, "u_acc"), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.ndl.tex); gl.uniform1i(U(P.comp, "u_ndl"), 1);
   gl.activeTexture(gl.TEXTURE0);
-  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt);
+  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt); gl.uniform1f(U(P.comp, "u_hand"), HAND.A); gl.uniform3f(U(P.comp, "u_ground"), HAND.ground[0] / 255, HAND.ground[1] / 255, HAND.ground[2] / 255);
   gl.uniform1f(U(P.comp, "u_ndlOn"), set.memView && view.space === "3d" ? 1 : 0); gl.uniform1f(U(P.comp, "u_dim"), dim);
   gl.bindVertexArray(GLR.empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -2585,6 +2603,7 @@ function setupField(info) {
   setMemView(space === "3d" && useGL);
   $("bHome").disabled = $("bDrift").disabled = $("bIso").disabled = !(useGL && space === "3d");
   if (space === "3d" && !useGL) log(view.id, "WebGL2 is not available here, so depth is drawn as a flat projection", "echo");
+  handLoad().then(handApply);
 }
 function fieldLabels() {
   const r = view.recipe, n = view.layers.length, L0 = view.layers[0];
@@ -2614,14 +2633,20 @@ function renderRim() {
 }
 function strokeSegs(L, s) {
   const n = s.length / 8; if (!n) return;
-  const d3 = view.space === "3d", buckets = new Map();
+  const d3 = view.space === "3d", buckets = new Map(), A = HAND.A, lm = HAND.lenMode, hw = A > 0.05;
   for (let i = 0; i < n; i++) {
-    const zb = d3 ? Math.min(2, Math.floor((s[i * 8 + 2] + s[i * 8 + 5]) * 1.5)) : 0, key = s[i * 8 + 6] * 3 + zb;
+    const k = i * 8, zb = d3 ? Math.min(2, Math.floor((s[k + 2] + s[k + 5]) * 1.5)) : 0;
+    // the lengths the hand favoured are drawn heavier, the rest lighter
+    const len = hw ? Math.hypot(s[k + 3] - s[k], s[k + 4] - s[k + 1]) : 0, cls = hw ? (len < lm * 0.5 ? 0 : len < lm * 2 ? 1 : 2) : 1;
+    const key = (s[k + 6] * 3 + zb) * 3 + cls;
     let b = buckets.get(key); if (!b) buckets.set(key, b = []); b.push(i);
   }
-  tctx.globalCompositeOperation = L.blend.op; tctx.lineWidth = 1.2 * W / S; tctx.lineCap = "round"; tctx.lineJoin = "round";
+  tctx.globalCompositeOperation = L.blend.op; tctx.lineCap = "round"; tctx.lineJoin = "round";
+  const lw = 1.2 * W / S, glaze = 1 - A * (1 - HAND.glaze), wcls = [1 - 0.3 * A, 1 + 0.5 * A, 1 - 0.15 * A];
   for (const [key, idx] of buckets) {
-    tctx.strokeStyle = L.colors[Math.floor(key / 3)].stroke; tctx.globalAlpha = Math.min(1, (d3 ? [1, 0.65, 0.4][key % 3] : 1) * L.alphaMul * set.bright);
+    const ck = Math.floor(key / 3), col = Math.floor(ck / 3);
+    tctx.lineWidth = lw * wcls[key % 3];
+    tctx.strokeStyle = L.handStroke ? L.handStroke[col] : L.colors[col].stroke; tctx.globalAlpha = Math.min(1, (d3 ? [1, 0.65, 0.4][ck % 3] : 1) * L.alphaMul * set.bright * glaze);
     tctx.beginPath();
     for (const i of idx) { const k = i * 8, [x1, y1] = proj(s[k], s[k + 1], s[k + 2]), [x2, y2] = proj(s[k + 3], s[k + 4], s[k + 5]); tctx.moveTo(x1 * W, y1 * W); tctx.lineTo(x2 * W, y2 * W); }
     tctx.stroke();
@@ -2763,6 +2788,7 @@ async function applyRecipe(m) {
     L.tint = L.colors[0].rgb.map(v => (v / 255) * 0.5 + 0.45);
     L.colors.forEach((c, j) => { L.colsFlat[j * 3] = c.rgb[0] / 255; L.colsFlat[j * 3 + 1] = c.rgb[1] / 255; L.colsFlat[j * 3 + 2] = c.rgb[2] / 255; });
   });
+  handApply();
   fieldLabels(); buildCollab(); if (stats) updateCollab(); if (view.shared) sharedUI();
   if (!changed || recipeBusy) return;
   recipeBusy = true;
@@ -3131,7 +3157,161 @@ function peakCheck(s) {
     PK.below++;
     if (PK.below >= 3 && PK.phase !== "backwards") { const top = PK.max; PK.phase = "backwards"; peakSeal(); if (set.evolve) { simSend({ t: "evolveNow", peak: top }); PK.switched = (PK.switched || 0) + 1; } }
   } else if (PK.phase !== "backwards") PK.phase = PK.ema >= PK.max * 0.97 ? "peak" : "organising";
-  peakUI(s); poolTick();
+  peakUI(s); poolTick(); emergeCheck(s);
+}
+// ================= the adopted hand =================
+// The rendering learns. Each time complexity emerges, the live drawing takes up more of the hand that drew it, and a
+// little more with every minute of drawing, until the old way is replaced:
+//  - colours shift toward the moment's softened palette;
+//  - each stroke lands firm and lifts lighter, by an amount taken from how varied the moment's turns were;
+//  - lines are laid as thinner glazes, more so the more organised the moment's flow;
+//  - in the flat view, the stroke lengths the moment favoured are drawn heavier;
+//  - the darks lift into a soft ground.
+// New strokes are drawn in the new hand while old ones fade, so it takes over the way a habit does. Your browser keeps it.
+const HAND = { A: 0, taper: 0.4, glaze: 0.8, lenMode: 0.02, pal: [], ground: [14, 15, 20], loaded: false, appliedA: -1, t: 0 };
+async function handLoad() { if (HAND.loaded) return; HAND.loaded = true; try { const h = await idb.get("hand"); if (h && typeof h.A === "number") Object.assign(HAND, h, { loaded: true, appliedA: -1 }); } catch (e) {} }
+function handSave() { const { A, taper, glaze, lenMode, pal, ground } = HAND; idb.set("hand", { A, taper, glaze, lenMode, pal, ground }).catch(() => {}); }
+function handLearn(T) {
+  let straight = 0; for (let b = 15; b <= 20; b++) straight += T.turn[b];
+  let cw = 0, cs = 0; for (let c = 0; c < T.dens.length; c++) { cw += T.dens[c]; cs += T.coh[c] * T.dens[c]; }
+  let mode = 0; for (let b = 1; b < T.len.length; b++) if (T.len[b] > T.len[mode]) mode = b;
+  const taper = Math.max(0.2, Math.min(0.75, 0.25 + (1 - straight) * 0.7)), glaze = Math.max(0.55, Math.min(0.92, 0.95 - 0.35 * (cw ? cs / cw : 0.5)));
+  const lenMode = Math.pow(2, (mode + 0.5) * 11 / 24 - 11);
+  const pal = T.pal.slice(0, 6).map(p => { const k = toOk(p.rgb.map(v => v / 255)); return [0.57 + (k[0] - 0.62) * 0.3, k[1] * 0.6, k[2] * 0.6]; });
+  let ga = 0, gb = 0, W = 0; for (const p of T.pal) { const k = toOk(p.rgb.map(v => v / 255)); ga += k[1] * p.w; gb += k[2] * p.w; W += p.w; }
+  const ground = fromOk([0.2, W ? ga / W * 0.45 : 0, W ? gb / W * 0.45 : 0]).map(v => Math.round(v * 255));
+  const k = HAND.A < 0.01 ? 1 : 0.35, mix = (a, b) => a + (b - a) * k;
+  HAND.taper = mix(HAND.taper, taper); HAND.glaze = mix(HAND.glaze, glaze); HAND.lenMode = mix(HAND.lenMode, lenMode); HAND.pal = pal;
+  HAND.ground = HAND.ground.map((v, i) => Math.round(mix(v, ground[i])));
+  HAND.A = Math.min(1, HAND.A + 0.12); handApply(); handSave();
+}
+// a colour in the hand: softened (value pulled to the middle, chroma quieter), leaning toward the nearest colour of the moment
+function handColor(rgb) {
+  const A = HAND.A; if (A <= 0) return rgb;
+  const k = toOk(rgb.map(v => v / 255)); let soft = [0.57 + (k[0] - 0.62) * 0.3, k[1] * 0.6, k[2] * 0.6];
+  if (HAND.pal.length) { let best = HAND.pal[0], bd = Infinity; for (const p of HAND.pal) { const d = (p[1] - soft[1]) ** 2 + (p[2] - soft[2]) ** 2; if (d < bd) { bd = d; best = p; } } soft = soft.map((v, i) => v + (best[i] - v) * 0.3); }
+  const out = fromOk(soft).map(v => v * 255); return rgb.map((v, i) => Math.round(v + (out[i] - v) * A));
+}
+function handApply() {
+  HAND.appliedA = HAND.A; if (!view) return;
+  for (const L of view.layers) {
+    const hc = L.colors.map(c => handColor(c.rgb));
+    hc.forEach((c, j) => { L.colsFlat[j * 3] = c[0] / 255; L.colsFlat[j * 3 + 1] = c[1] / 255; L.colsFlat[j * 3 + 2] = c[2] / 255; });
+    L.handStroke = HAND.A > 0 ? hc.map(c => `rgb(${c[0]},${c[1]},${c[2]})`) : null;
+  }
+  const g = HAND.ground, a = HAND.A * 0.85; stage.style.background = HAND.A > 0 ? `rgb(${Math.round(5 + (g[0] - 5) * a)},${Math.round(6 + (g[1] - 6) * a)},${Math.round(10 + (g[2] - 10) * a)})` : "";
+}
+// a little more of the hand with every minute spent drawing
+function handTick(now) {
+  if (!HAND.loaded || HAND.A <= 0 || HAND.A >= 1 || document.hidden || !set.running || phase !== "draw") return;
+  if (now - HAND.t < 60000) return; HAND.t = now;
+  HAND.A = Math.min(1, HAND.A + 0.01); if (HAND.A - HAND.appliedA >= 0.02) { handApply(); handSave(); }
+}
+// ================= the moment's hand =================
+// When complexity emerges (the score climbing fastest, before it peaks), the newest strokes are read for how they were
+// drawn, not for what they show: how long the strokes are, how sharply they turn and how long they run before turning,
+// which way they flow across the field and how organised that flow is, where the ink gathers, which colours keep
+// company, and how often a stroke changes colour when it turns. New pens then draw with that hand: they follow the
+// moment's flow, with pressure that swells and tapers along each stroke, in thin glazes, with the colours pulled
+// toward the middle of the value range so tone builds gently instead of in hard contrast.
+const MT = { id: "", prev: 0, rises: [], best: 0, at: 0, list: [], busy: false, loaded: false };
+function emergeCheck(s) {
+  if (!view) return;
+  if (MT.id !== view.id) { MT.id = view.id; MT.prev = PK.ema; MT.rises = []; MT.best = 0; return; }
+  const R = MT.rises; R.push(PK.ema - MT.prev); MT.prev = PK.ema; if (R.length > 3) R.shift();
+  if (PK.phase === "backwards") { MT.best = 0; return; }               // a new cycle can emerge again
+  // the climb was steepest one reading ago, steeper than any before it in this cycle
+  if (R.length === 3 && R[1] > R[0] && R[1] >= R[2] && R[1] > MT.best && R[1] > 0.015 * Math.max(1, PK.max) && Date.now() - MT.at > 60000 && !document.hidden && !rec.on) {
+    MT.best = R[1]; MT.at = Date.now(); techCapture("emerged");
+  }
+}
+async function techLoad() { if (MT.loaded) return; MT.loaded = true; try { const l = await idb.get("techs"); if (Array.isArray(l)) MT.list = l.concat(MT.list).slice(0, 12); } catch (e) {} }
+function techniqueOf(members, colorOf) {
+  const G = 32, len = new Float32Array(24), turn = new Float32Array(36), fl = new Float32Array(G * G * 2), dens = new Float32Array(G * G), palW = new Map();
+  let total = 0, big = 0, changes = 0, linked = 0;
+  const key = (a, b, c) => `${Math.round(a * 1e6)},${Math.round(b * 1e6)},${Math.round(c * 1e6)}`, clampI = (v, n) => v < 0 ? 0 : v >= n ? n - 1 : v;
+  members.forEach((m, li) => {
+    const s = m.segs, n = s.length / 8, starts = new Map();
+    for (let j = 0; j < n; j++) starts.set(key(s[j * 8], s[j * 8 + 1], s[j * 8 + 2]), j);
+    for (let j = 0; j < n; j++) {
+      const k = j * 8, dx = s[k + 3] - s[k], dy = s[k + 4] - s[k + 1], L = Math.hypot(dx, dy); if (L < 1e-6) continue;
+      total++; len[Math.max(0, Math.min(23, Math.floor((Math.log2(L) + 11) * 24 / 11)))]++;
+      const th = Math.atan2(dy, dx), c = clampI(Math.floor((s[k + 1] + s[k + 4]) / 2 * G), G) * G + clampI(Math.floor((s[k] + s[k + 3]) / 2 * G), G);
+      fl[c * 2] += Math.cos(2 * th) * L; fl[c * 2 + 1] += Math.sin(2 * th) * L; dens[c] += L;
+      const ck = li + ":" + (s[k + 6] | 0), pw = palW.get(ck); if (pw) pw.w += L; else palW.set(ck, { rgb: colorOf(li, s[k + 6] | 0), w: L });
+      const nx = starts.get(key(s[k + 3], s[k + 4], s[k + 5]));
+      if (nx !== undefined && nx !== j) {
+        const q = nx * 8, ex = s[q + 3] - s[q], ey = s[q + 4] - s[q + 1];
+        if (Math.hypot(ex, ey) > 1e-6) { let a = Math.atan2(ey, ex) - th; a = Math.atan2(Math.sin(a), Math.cos(a)); linked++;
+          turn[Math.max(0, Math.min(35, Math.floor((a + Math.PI) / (2 * Math.PI) * 36)))]++;
+          if (Math.abs(a) > 0.7) { big++; if ((s[q + 6] | 0) !== (s[k + 6] | 0)) changes++; } }
+      }
+    }
+  });
+  const norm = a => { let t = 0; for (const v of a) t += v; if (t) for (let i = 0; i < a.length; i++) a[i] /= t; return a; };
+  norm(len); if (linked < 50) { turn.fill(0); turn[17] = turn[18] = 0.3; turn[8] = turn[27] = 0.2; } norm(turn);
+  const flow = new Float32Array(G * G * 2), coh = new Float32Array(G * G); let dmax = 0;
+  for (let c = 0; c < G * G; c++) { const d = dens[c]; dmax = Math.max(dmax, d); if (d > 0) { const fx = fl[c * 2], fy = fl[c * 2 + 1], h = Math.hypot(fx, fy) || 1; flow[c * 2] = fx / h; flow[c * 2 + 1] = fy / h; coh[c] = Math.min(1, h / d); } }
+  for (let c = 0; c < G * G; c++) dens[c] = dmax ? 0.03 + dens[c] / dmax : 1;
+  const pal = [...palW.values()].sort((a, b) => b.w - a.w).slice(0, 10);
+  return { len, turn, flow, coh, dens, pal, change: big ? changes / big : 0.1, run: total / Math.max(1, big), n: total, linked };
+}
+function techArt(T, M, o) {
+  o = o || {}; const rnd = NL.mulberry32(((o.seed || 1) * 2654435761) >>> 0), G = 32;
+  const c = document.createElement("canvas"); c.width = c.height = M; const x = c.getContext("2d");
+  // the colours drawn together toward the middle of the value range and a little quieter, over a ground of their own
+  const pal = T.pal.map(p => ({ ok: toOk(p.rgb.map(v => v / 255)), w: p.w })), W = pal.reduce((a, p) => a + p.w, 0) || 1;
+  let ga = 0, gb = 0; for (const p of pal) { ga += p.ok[1] * p.w / W; gb += p.ok[2] * p.w / W; }
+  const cols = pal.map(p => fromOk([0.6 + (p.ok[0] - 0.62) * 0.38, p.ok[1] * 0.66, p.ok[2] * 0.66]).map(v => Math.round(v * 255)));
+  const ground = fromOk([0.25, ga * 0.45, gb * 0.45]).map(v => Math.round(v * 255));
+  x.fillStyle = `rgb(${ground})`; x.fillRect(0, 0, M, M);
+  const cum = a => { const r = new Float32Array(a.length); let t = 0; for (let i = 0; i < a.length; i++) { t += a[i]; r[i] = t; } return r; };
+  const pick = C => { const r = rnd() * C[C.length - 1]; let lo = 0, hi = C.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < r) lo = m + 1; else hi = m; } return lo; };
+  const lenC = cum(T.len), turnC = cum(T.turn), densC = cum(T.dens), palC = cum(pal.map(p => p.w));
+  const cell = (px, py) => (((Math.floor(py * G) % G) + G) % G) * G + (((Math.floor(px * G) % G) + G) % G);
+  const run = Math.max(3, Math.min(40, T.run)), pens = Math.round(M * M / 1100 * (o.ink || 1));
+  x.lineCap = "round";
+  const seg = (ax, ay, bx, by, w, col, al) => {
+    const ox = Math.floor(ax), oy = Math.floor(ay); ax -= ox; ay -= oy; bx -= ox; by -= oy;
+    x.strokeStyle = `rgba(${cols[col]},${al})`; x.lineWidth = w;
+    const m = w / M + 0.002;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      if (Math.max(ax, bx) + i < -m || Math.min(ax, bx) + i > 1 + m || Math.max(ay, by) + j < -m || Math.min(ay, by) + j > 1 + m) continue;
+      x.beginPath(); x.moveTo((ax + i) * M, (ay + j) * M); x.lineTo((bx + i) * M, (by + j) * M); x.stroke();
+    }
+  };
+  for (let p = 0; p < pens; p++) {
+    const ci = pick(densC); let px = (ci % G + rnd()) / G, py = (Math.floor(ci / G) + rnd()) / G;
+    let th = Math.atan2(T.flow[ci * 2 + 1], T.flow[ci * 2]) / 2 + (rnd() < 0.5 ? 0 : Math.PI) + (rnd() - 0.5) * 0.3;
+    let col = pick(palC); const n = Math.max(3, Math.round(run * (0.5 + rnd() * 1.5)));
+    const wb = M * 0.0017 * Math.exp((rnd() - 0.5) * 0.9), al = (0.14 + rnd() * 0.14).toFixed(3);
+    for (let i = 0; i < n; i++) {
+      const L = Math.pow(2, (pick(lenC) + rnd()) * 11 / 24 - 11), a = (pick(turnC) + rnd()) / 36 * 2 * Math.PI - Math.PI;
+      const cc = cell(px, py), coh = T.coh[cc]; let ft = Math.atan2(T.flow[cc * 2 + 1], T.flow[cc * 2]) / 2; if (Math.cos(ft - th) < 0) ft += Math.PI;
+      const d = Math.atan2(Math.sin(ft - th), Math.cos(ft - th));
+      th += a * (1 - 0.6 * coh) + d * 0.35 * coh;
+      const nx = px + Math.cos(th) * L, ny = py + Math.sin(th) * L;
+      // pressure: the stroke swells in the middle and tapers at both ends
+      seg(px, py, nx, ny, wb * (0.35 + 0.9 * Math.sin(Math.PI * Math.min(1, (i + 0.5) / n))), col, al);
+      px = nx; py = ny;
+      if (Math.abs(a) > 0.7 && rnd() < T.change) col = pick(palC);
+    }
+  }
+  return c;
+}
+async function techCapture(reason) {
+  if (MT.busy || !view) return null; MT.busy = true;
+  try {
+    await techLoad();
+    const r = await simCall({ t: "recent", k: 12000 });
+    const T = techniqueOf(r.members, (li, c) => { const L = view.layers[li], col = L && (L.colors[c] || L.colors[0]); return col ? col.rgb : [200, 200, 200]; });
+    if (T.n < 200) return null;
+    Object.assign(T, { id: Date.now(), field: view.id, step: r.step, score: Math.round(PK.ema), reason, at: new Date().toISOString() });
+    T.thumb = pic(techArt(T, 240, { seed: 7 }), 0.8);
+    MT.list.unshift(T); if (MT.list.length > 12) MT.list.length = 12; idb.set("techs", MT.list).catch(() => {});
+    if (reason === "emerged") { await handLoad(); handLearn(T); log(view.id, `complexity emerged at step ${commas(r.step)}: the drawing takes up its hand (${Math.round(HAND.A * 100)}% adopted)`, "ok"); }
+    return T;
+  } catch (e) { return null; } finally { MT.busy = false; }
 }
 // the Comp's pool: every shared field's rule peaks, each against its own field's average; read every ten minutes, and
 // added to whenever a field this browser runs goes backwards past a peak
@@ -4035,7 +4215,10 @@ function skinDraw3D() {
   gl.bindVertexArray(SK.vao); gl.drawElements(gl.TRIANGLES, SK.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
 }
 // the pattern, the baked map, and the map drawn with its islands outlined and named
-function skinPattern(M, src) { return SK.style === "depth" && SK.depthSrc ? depthArt(M, SK.depthSrc, SK.P) : skinPaint(SK.P, src || SK.srcMid, SK.proof, M); }
+function skinPattern(M, src) {
+  if (SK.style === "moment" && SK.tech) return techArt(SK.tech, M, { seed: SK.opts.seed + 1 }).getContext("2d").getImageData(0, 0, M, M);
+  return SK.style === "depth" && SK.depthSrc ? depthArt(M, SK.depthSrc, SK.P) : skinPaint(SK.P, src || SK.srcMid, SK.proof, M);
+}
 // ----- the Depth style: the field's own trails painted with the tricks that make a flat picture deep. The newest lines
 // are in front and the oldest furthest back. Further lines are thinner, softer and lower in contrast, sinking into the
 // base coat's haze. Nearer lines cast shadows on the ones behind them. Every line is shaded as a tube, with a light side
@@ -4192,9 +4375,9 @@ async function skinGuns() {
   else if (SK.zip && !(SK.model && SK.model.full)) { const ak = SK.zip.list.find(g => /ak47/i.test(g.name)); if (ak) { sel.value = ak.name; await skinRemoteGun(ak.name); } }
 }
 function skinEasySync() {
-  const depth = SK.style === "depth"; setText($("skStyle"), depth ? "Depth" : "Illusion");
+  const depth = SK.style === "depth", moment = SK.style === "moment"; setText($("skStyle"), depth ? "Depth" : moment ? "Moment" : "Illusion");
   setText($("skWearE"), wearName(SK.opts.wear));
-  setText($("skLine"), `${SK.model && SK.model.full ? SK.model.name : "Hexfield carbine"} · ${depth ? "Depth" : "Illusion"} · ${wearName(SK.opts.wear)}`);
+  setText($("skLine"), `${SK.model && SK.model.full ? SK.model.name : "Hexfield carbine"} · ${depth ? "Depth" : moment ? "Moment" : "Illusion"} · ${wearName(SK.opts.wear)}`);
 }
 $("skGunE").addEventListener("change", async e => {
   const v = e.target.value;
@@ -4202,8 +4385,14 @@ $("skGunE").addEventListener("change", async e => {
   if (!v) { SK.model = rifleBuild(); skinMesh(SK.model); idb.del("skinGun"); SK.dirty = true; skinEasySync(); return; }
   await skinRemoteGun(v); skinEasySync();
 });
-$("skStyle").addEventListener("click", async () => { $("skDepth").click(); setTimeout(skinEasySync, 50); });
-$("skNewE").addEventListener("click", async () => { if (SK.style === "depth") { SK.depthSrc = await depthSource(); SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; } else $("skNew").click(); });
+$("skStyle").addEventListener("click", async () => {
+  const next = SK.style === "depth" ? "moment" : SK.style === "moment" ? "" : "depth";
+  if (next === "depth") { $("skDepth").click(); }
+  else if (next === "moment") { SK.style = "moment"; $("skDepth").setAttribute("aria-pressed", "false"); await techLoad(); if (!SK.tech) SK.tech = MT.list[0] || await techCapture("drawn now"); if (!SK.tech) SK.style = ""; }
+  else SK.style = "";
+  SK.dirty = true; setTimeout(skinEasySync, 50);
+});
+$("skNewE").addEventListener("click", async () => { if (SK.style === "moment") { const i = MT.list.indexOf(SK.tech); SK.tech = MT.list[(i + 1) % Math.max(1, MT.list.length)] || SK.tech; SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; return; } if (SK.style === "depth") { SK.depthSrc = await depthSource(); SK.opts.seed = Math.floor(Math.random() * 1000); SK.dirty = true; } else $("skNew").click(); });
 $("skWearE").addEventListener("click", () => { const i = (WEARS.findIndex(w => wearName(w) === wearName(SK.opts.wear)) + 1) % WEARS.length, e = $("skWear"); e.value = String(WEARS[i]); e.dispatchEvent(new Event("input")); skinEasySync(); });
 $("skPackE").addEventListener("click", () => $("skPack").click());
 $("skMoreE").addEventListener("click", () => { const open = $("skAdv").hidden; $("skAdv").hidden = !open; $("skViews").hidden = !open; $("skMoreE").setAttribute("aria-expanded", String(open)); setText($("skMoreE"), open ? "Fewer options" : "More options"); });
@@ -4355,7 +4544,8 @@ async function skinPack() {
   const P = { ...SK.P, T: okPbr(SK.P.T), A: okPbr(SK.P.A), B: okPbr(SK.P.B) };
   // tiling patterns use the smallest power of two that keeps the stripes sharp
   const M = stripePx(P, 1024) >= 8 ? 1024 : 2048, src = skinSource(SK.srcImg, Math.min(1024, M)), lab = skinLabels(P, src, M);
-  const depth = SK.style === "depth" && SK.depthSrc, full = depth ? depthArt(M, SK.depthSrc, P) : skinPaint(P, src, false, M);
+  const moment = SK.style === "moment" && SK.tech, depth = (SK.style === "depth" && SK.depthSrc) || moment;
+  const full = moment ? techArt(SK.tech, M, { seed: SK.opts.seed + 1 }).getContext("2d").getImageData(0, 0, M, M) : depth ? depthArt(M, SK.depthSrc, P) : skinPaint(P, src, false, M);
   // durability: alpha below 128 makes paint last longer; the test colour carries the illusion, so it wears slowest
   for (let i = 0; i < M * M; i++) full.data[i * 4 + 3] = depth ? 128 : lab[i] >= 2 ? 72 : 128;
   // fitted to a loaded Valve gun: the pattern laid across its own UVs at 2048, clean (the game adds wear and grime)
@@ -4371,7 +4561,7 @@ async function skinPack() {
   const readme = [`${$("skName").value} — Munker-White weapon finish from hexfield.org`, "",
     `Illusion strength ${Math.round(SK.best ? SK.best.shift : 0)} (Oklab assimilation model). Colours kept inside Valve's 55-220 albedo range.`, "",
     `${name}.tga — Custom Paint Job pattern (style 7), ${M}x${M}, 32-bit: full colour, alpha = durability (72 on the illusion colour so it wears last, 128 default).`,
-    depth ? `Depth style: the field's trails painted with depth (newest in front, further ones thinner, softer and hazier, nearer ones casting shadows). Seamless.` : `${name}_layers.tga — layered pattern, ${M}x${M}, 24-bit: red = stripe B opacity, green = illusion colour opacity, over the base coat (stripe A).`,
+    moment ? `Moment style: drawn in the hand of ${SK.tech.field} at step ${SK.tech.step}, the moment complexity emerged (its stroke lengths, turns, flow and colours, kept soft). Seamless.` : depth ? `Depth style: the field's trails painted with depth (newest in front, further ones thinner, softer and hazier, nearer ones casting shadows). Seamless.` : `${name}_layers.tga — layered pattern, ${M}x${M}, 24-bit: red = stripe B opacity, green = illusion colour opacity, over the base coat (stripe A).`,
     gun ? `${name}_${gun}_fitted.tga — the same pattern laid across the ${SK.model.name}'s own UVs, 2048x2048, 32-bit, alpha 128: for a Custom Paint Job fitted to that gun (no tiling or offsets).` : "",
     `${name}_custom.txt and ${name}_spray.txt — Workbench settings with the pattern scale, random offset and rotation ranges, and colours.`, "",
     "Steps (Valve's weapon finishes FAQ): enable the developer console, type workshop_workbench, load a settings file,",
@@ -5160,6 +5350,15 @@ $("sheet").addEventListener("click", e => { if (e.target.id === "sheet") sheet(f
 $("mSound").addEventListener("click", () => { setSound(!SFX.on()); dockSync(); });
 $("mBake").addEventListener("click", () => { sheet(false); openBake(); });
 $("mStill").addEventListener("click", () => { sheet(false); saveStill(); });
+// a drawing in the hand of the latest moment complexity emerged (or of the field as it is now, if none has yet)
+async function drawLikeIt() {
+  await techLoad(); const T = MT.list[0] || await techCapture("drawn now"); if (!T) return null;
+  const c = techArt(T, 2048, { seed: (Math.random() * 1e9) | 0 });
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  openViewer(URL.createObjectURL(blob), `drawn in the hand of ${T.field} at step ${commas(T.step)} · strokes ${T.run.toFixed(1)} long between turns · 2048 px`, `hexfield-hand-${T.field}-${T.step}.png`);
+  return T;
+}
+$("mDraw").addEventListener("click", () => { sheet(false); drawLikeIt(); });
 $("mSkip").addEventListener("click", () => { sheet(false); if (view && view.shared) { if (!$("bComp").hidden) $("bComp").click(); else skipField("skipped by hand"); } else skipField("skipped by hand"); });
 $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home(); else iso(); });
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
@@ -5746,7 +5945,7 @@ function frame(t) {
       if (performance.now() - fadeStart > 850 && !fading) { fading = true; newField().catch(e => log("—", `could not start a field: ${e.message}`, "echo")).finally(() => { fading = false; }); }
     }
     // the bake covers the view, so the view rests while it's open
-    visTick();
+    visTick(); handTick(t);
     if (view.gl && GLR.ok && !GLR.lost && $("bake").hidden) renderGL();
     dripTick();
     drawHeads();
@@ -5888,7 +6087,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const T = await drawLikeIt(); return !!T; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
