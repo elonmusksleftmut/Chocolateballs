@@ -147,6 +147,34 @@ body[data-set=slab] .knob .name,body[data-set=slab] .knob .tab{color:#e9c46a}
 body[data-set=avocado] .set{background:radial-gradient(120% 60% at 30% 30%,rgba(255,255,255,.2),transparent 60%),linear-gradient(160deg,#8f9a3a,#5d6623)}
 body[data-set=avocado] .bezel{background:radial-gradient(120% 90% at 30% 20%,#fff6d8,#e7d39c)}
 /* a station's logo in the corner, and the rating at the start */
+.strap{position:absolute;left:6%;max-width:70%;z-index:2;pointer-events:none;padding:5px 12px 5px 10px;background:linear-gradient(90deg,rgba(10,8,20,.92),rgba(10,8,20,.75));border-left:5px solid #ffe27a;color:#fff;font:800 clamp(10px,2.3vw,15px)/1.2 var(--body);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 0 #000}
+/* Gravity Stage: giant captions that pop, and the reaction panel in a box */
+.telop{position:absolute;left:5%;right:5%;top:30%;z-index:3;pointer-events:none;text-align:center;font:900 clamp(22px,7vw,52px)/1 var(--body);letter-spacing:.02em;color:#fff;-webkit-text-stroke:3px #000;paint-order:stroke fill;text-shadow:0 5px 0 #000}
+.telop.c1{color:#ffe27a}.telop.c2{color:#7bdcff}.telop.c3{color:#7bff8a}.telop.c4{color:#ff6b6b}.telop.c5{color:#ffd23f;font-size:clamp(28px,9vw,64px)}
+.telop.on{animation:pop .9s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes pop{0%{transform:scale(.2) rotate(-8deg);opacity:0}30%{transform:scale(1.15) rotate(2deg);opacity:1}100%{transform:scale(1) rotate(0)}}
+.wipe{position:absolute;right:5%;top:16%;width:26%;aspect-ratio:4/3;z-index:3;pointer-events:none;border:3px solid #fff;border-radius:6px;background:linear-gradient(#ff5fa2,#7b2cff);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:900 clamp(12px,3.4vw,22px)/1 var(--body);-webkit-text-stroke:1px #000;box-shadow:0 0 0 2px #000}
+.wipe[hidden]{display:none}
+.wipe b{font:800 clamp(7px,1.6vw,10px)/1 var(--mono);letter-spacing:.2em;-webkit-text-stroke:0;margin-bottom:4px}
+/* the cube competition: the cube, and the timer */
+.tube .cubecv{position:absolute;inset:auto;left:5%;top:16%;width:34%;height:auto;aspect-ratio:1;z-index:3}
+.clock{position:absolute;right:6%;top:20%;z-index:3;pointer-events:none;font:800 clamp(26px,8vw,56px)/1 var(--mono);color:#7bff8a;background:#000;border:3px solid #333;border-radius:8px;padding:6px 10px;text-shadow:0 0 10px #7bff8a}
+/* Orbit Cola, for a moment, in a corner */
+.tube .cola{position:absolute;inset:auto;left:6%;bottom:13%;width:16%;height:auto;opacity:0;pointer-events:none;z-index:2}
+.tube .cola.on{animation:colaflash 1.6s ease both}
+@keyframes colaflash{0%{opacity:0}35%{opacity:.35}65%{opacity:.35}100%{opacity:0}}
+/* the ghost in the set: pressing at the glass from inside, drifting round the room, and the computer's red light */
+.inside,.redeye,.ghost{display:none}
+body[data-ghost="1"] .inside{display:block;position:absolute;inset:0;z-index:2;pointer-events:none}
+.inside i{position:absolute;left:38%;top:18%;width:24%;height:60%;border-radius:45% 45% 20% 20%;background:radial-gradient(circle at 50% 22%,rgba(220,240,255,.55) 0 18%,rgba(220,240,255,.25) 19% 22%,transparent 23%),radial-gradient(ellipse at 50% 70%,rgba(220,240,255,.35),transparent 60%);filter:blur(1px)}
+.inside i::before,.inside i::after{content:"";position:absolute;top:30%;width:28%;height:20%;border-radius:50%;background:rgba(230,245,255,.5);box-shadow:0 0 14px rgba(230,245,255,.6)}
+.inside i::before{left:-24%}.inside i::after{right:-24%}
+body[data-ghost="1"] .redeye{display:block;position:absolute;left:7%;bottom:14%;width:26px;height:26px;border-radius:50%;z-index:3;background:radial-gradient(circle,#fff 0 8%,#ff2a2a 20%,#7a0000 60%,#200 100%);box-shadow:0 0 18px #ff2a2a;border:3px solid #444}
+body[data-ghost="1"] .ghost{display:block;position:fixed;left:-10vw;top:12vh;width:14vh;height:20vh;z-index:1;pointer-events:none;opacity:.5}
+.ghost i{position:absolute;inset:0;border-radius:45% 45% 25% 25%;background:radial-gradient(circle at 50% 22%,#eaf4ff 0 17%,rgba(234,244,255,.4) 18% 21%,transparent 22%),radial-gradient(ellipse at 50% 68%,rgba(234,244,255,.8),rgba(234,244,255,0) 62%)}
+@media (prefers-reduced-motion:no-preference){body[data-ghost="1"] .ghost{animation:drift 16s linear infinite}.inside i{animation:press 3s ease-in-out infinite}
+@keyframes drift{0%{transform:translate(0,0) rotate(-8deg)}50%{transform:translate(60vw,10vh) rotate(10deg)}100%{transform:translate(120vw,-4vh) rotate(-6deg)}}
+@keyframes press{50%{transform:scale(1.06)}}}
 .tube .station{position:absolute;inset:auto;right:5%;bottom:13%;width:17%;height:auto;opacity:.7;pointer-events:none;z-index:2}
 .rating{position:absolute;left:7%;top:calc(6% + clamp(30px,7vw,52px));z-index:2;pointer-events:none;background:#000;border:2px solid #fff;color:#fff;font:800 clamp(9px,1.9vw,13px)/1.15 var(--mono);padding:4px 6px;text-align:center}
 .rating small{display:block;font:600 clamp(7px,1.4vw,10px)/1.2 var(--mono);opacity:.85}
@@ -164,6 +192,7 @@ body[data-set=avocado] .bezel{background:radial-gradient(120% 90% at 30% 20%,#ff
 
 <div class="walls" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="floor" aria-hidden="true"></div>
+<div class="ghost" aria-hidden="true"><i></i></div>
 <div class="watchers" aria-hidden="true"><b><i></i></b><b><i></i></b><b></b><b><i></i></b><b></b></div>
 <div class="room">
   <div class="stack">
@@ -186,6 +215,13 @@ body[data-set=avocado] .bezel{background:radial-gradient(120% 90% at 30% 20%,#ff
           <div class="tr"><canvas id="bug" width="300" height="140" aria-hidden="true"></canvas><div class="title" id="title"></div></div>
           <div class="score" id="score" hidden></div>
           <div class="rating" id="rating" hidden></div>
+          <div class="strap" id="strap" hidden></div>
+          <div class="telop" id="telop" hidden></div>
+          <div class="wipe" id="wipe" hidden><b>PANEL</b><span></span></div>
+          <canvas class="cubecv" id="cubecv" width="300" height="300" hidden aria-hidden="true"></canvas>
+          <div class="clock" id="clock" hidden>0.00</div>
+          <canvas class="cola" id="cola" width="300" height="130" aria-hidden="true"></canvas>
+          <div class="inside" aria-hidden="true"><i></i></div><div class="redeye" aria-hidden="true"></div>
           <canvas class="station" id="station" width="300" height="130" aria-hidden="true"></canvas>
           <div class="card" id="card" hidden aria-hidden="true"><canvas id="cardLogo" width="640" height="300"></canvas></div>
           <canvas class="eggcv" id="eggcv" width="320" height="320" hidden aria-label="The Egg round's board"></canvas>
@@ -292,6 +328,7 @@ function shotPaint(kind, r, W) {
     for (let i = -8; i <= 8; i++) { c.beginPath(); c.moveTo(40 + i * 2, 44); c.lineTo(40 + i * 12, GH); c.stroke(); } for (const y of [47, 51, 56]) { c.beginPath(); c.moveTo(0, y); c.lineTo(GW, y); c.stroke(); }
     for (let i = 0; i < 3; i++) { const x = 10 + i * 9 + (r() - 0.5) * 2; c.fillStyle = hsl(h1, 80, 45); c.fillRect(x, 34, 7, 11); c.fillStyle = hsl(h2, 100, 70); c.fillRect(x + 1, 36, 5, 3); }
     c.fillStyle = hsl(h0, 70, 40); c.fillRect(54, 32, 14, 13); c.fillStyle = hsl(50, 100, 70); c.fillRect(55, 34, 12, 2);
+    c.fillStyle = "#4b2a8c"; c.fillRect(64, 28, 3, 4); c.fillStyle = "#ff9a3c"; c.fillRect(64, 29, 3, 1);   // an Orbit Cola on the desk
   } else if (kind === "crowd") {
     c.fillStyle = hsl(h0, 60, 6); c.fillRect(0, 0, GW, GH);
     // rows of heads and shoulders, nearer rows lower and bigger, each row in its own coloured light
@@ -314,7 +351,7 @@ function shotPaint(kind, r, W) {
   } else if (kind === "board") {
     // the board: a spreadsheet of glowing cells, a header row, one cell lit
     c.fillStyle = hsl(h0 + 200, 70, 10); c.fillRect(0, 0, GW, GH);
-    const cols = 4 + ((r() * 3) | 0), rows = 4 + ((r() * 2) | 0), cw = (GW - 6) / cols, ch = (GH - 6) / rows, lit = (r() * cols * rows) | 0;
+    const Pf = formula(), cols = Pf && Pf.board.cols.length > 5 ? Math.max(2, Math.min(7, median(Pf.board.cols))) : 4 + ((r() * 3) | 0), rows = Pf && Pf.board.rows.length > 5 ? Math.max(2, Math.min(6, median(Pf.board.rows))) : 4 + ((r() * 2) | 0), cw = (GW - 6) / cols, ch = (GH - 6) / rows, lit = (r() * cols * rows) | 0;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const x = 3 + i * cw, y = 3 + j * ch, head = j === 0, on = j * cols + i === lit;
       c.fillStyle = head ? hsl(h1, 80, 40) : on ? hsl(h2, 100, 60) : hsl(225, 80, 28); c.fillRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
@@ -386,22 +423,118 @@ function srcSync() {
   const a = document.createElement("a"); a.href = `https://archive.org/details/${encodeURIComponent(ch.id)}`; a.target = "_blank"; a.rel = "noopener"; a.textContent = `${ch.title}${ch.year ? " (" + ch.year + ")" : ""}`;
   const st = document.createElement("span"); st.id = "stat"; $("cap").append(document.createTextNode("learning from "), a, document.createTextNode(" · Prelinger Archives, public domain"), st);
 }
+
+// ================= the formula =================
+// The cable studies real game shows (public-domain 1950s ones on archive.org: Name That Tune, Beat the Clock, The Price
+// Is Right…), watching two minutes of each of three, silently and in the background, and writes down the formula:
+//  - pacing: where the cuts fall (the picture's histogram jumping), so how long each kind of shot lasts;
+//  - the kinds of shot (a grid of lines: the board; edges all over: the crowd; one mass in the middle: a close-up;
+//    otherwise the stage), and which kind follows which;
+//  - lighting (how bright and how contrasty each kind is), and camera motion (pan, tilt and zoom, frame to frame);
+//  - the crowd: applause in the soundtrack (bright, broadband noise, held), how long it lasts and what's on screen;
+//  - the set: the board's rows and columns; and screen overlays (captions in the lower third), how often and where.
+// Then the show is directed by it, strictly: shots held for the lengths it learnt, cut to what it learnt comes next,
+// lit and moved like those kinds of shot were, applause as long as theirs, the board laid out like theirs, and
+// captions where theirs went. Only numbers are kept; none of the footage is shown.
+const STUDY = { prof: null, busy: false, film: null, an: null };
+const SK = ["crowd", "close", "stage", "board"];
+const profNew = () => ({ films: [], secs: 0, shots: 0, len: { crowd: [], close: [], stage: [], board: [] }, trans: {}, light: {}, motion: {}, clap: { n: 0, lens: [], on: {} }, overlay: { frames: 0, hits: 0, ys: [] }, board: { rows: [], cols: [] } });
+const formula = () => STUDY.prof && STUDY.prof.shots >= 15 ? STUDY.prof : null;
+const kindOfShot = k => ["robot", "alien", "human"].includes(k) ? "close" : SK.includes(k) ? k : "stage";
+const median = a => { if (!a || !a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+function pickLen(P, k) { const a = P.len[k] && P.len[k].length >= 3 ? P.len[k] : [].concat(...SK.map(x => P.len[x])); return Math.max(0.7, Math.min(12, a[(Math.random() * a.length) | 0] || 3)); }
+function pickNext(P, k) { const row = P.trans[k] || {}; let t = 0; for (const x of SK) t += row[x] || 0; if (!t) return SK[(Math.random() * 3) | 0]; let r = Math.random() * t; for (const x of SK) { r -= row[x] || 0; if (r <= 0) return x; } return "stage"; }
+function analyseFrame(d) {
+  const lum = new Float32Array(N), hist = new Float32Array(16); let m = 0;
+  for (let i = 0; i < N; i++) { const l = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255; lum[i] = l; m += l; hist[Math.min(15, (l * 16) | 0)]++; }
+  m /= N; let v = 0, edges = 0, mid = 0, nm = 0, rim = 0, nr = 0; for (let i = 0; i < N; i++) { v += (lum[i] - m) ** 2; const x = i % GW, y = (i / GW) | 0; if (x && Math.abs(lum[i] - lum[i - 1]) > 0.15) edges++; if (Math.abs(x - 40) < 16 && Math.abs(y - 28) < 16) { mid += lum[i]; nm++; } else { rim += lum[i]; nr++; } }
+  // lines across the picture: rows (and columns) where the change from the one before runs most of the way across
+  const lines = (n, len, at) => { const s = []; for (let a = 1; a < n; a++) { let t = 0; for (let b = 0; b < len; b++) t += Math.abs(at(a, b) - at(a - 1, b)); s.push(t / len); } let c = 0, last = -9; s.forEach((x, a) => { if (x > 0.1 && a - last > 2) { c++; last = a; } }); return c; };
+  const hl = lines(GH, GW, (y, x) => lum[y * GW + x]), vl = lines(GW, GH, (x, y) => lum[y * GW + x]);
+  const kind = hl >= 3 && vl >= 3 ? "board" : edges / N > 0.16 ? "crowd" : mid / nm - rim / nr > 0.1 ? "close" : "stage";
+  // a caption in the lower third: a strong horizontal edge running right across there
+  let band = 0, by = 0; for (let y = 36; y < GH - 1; y++) { let t = 0; for (let x = 0; x < GW; x++) t += Math.abs(lum[y * GW + x] - lum[(y - 1) * GW + x]); t /= GW; if (t > band) { band = t; by = y; } }
+  return { lum, hist, m, sd: Math.sqrt(v / N), kind, hl, vl, cap: band > 0.22 ? by / GH : 0 };
+}
+// camera motion between two frames: the shift that lines them up best, on each half (so a zoom shows as the halves
+// moving apart)
+function shiftOf(a, b, x0, x1) { let best = 1e9, bx = 0, by = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { let t = 0; for (let y = 6; y < GH - 6; y += 2) for (let x = x0; x < x1; x += 2) t += Math.abs(a[y * GW + x] - b[(y + dy) * GW + x + dx]); if (t < best) { best = t; bx = dx; by = dy; } } return [bx, by]; }
+async function study() {
+  if (STUDY.busy || (navigator.connection && navigator.connection.saveData)) return;
+  const P = STUDY.prof || (STUDY.prof = profNew()); if (P.films.filter(f => !f.failed).length >= 5) return;
+  let list = null; try { list = await (await fetch("/tv/study")).json(); } catch (e) {} if (!Array.isArray(list) || !list.length) return;
+  const film = list.find(f => !P.films.some(x => x.id === f.id)); if (!film) return;
+  STUDY.busy = true; STUDY.film = film; STUDY.an = null;
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = `/tv/vid?id=${encodeURIComponent(film.id)}&f=${encodeURIComponent(film.file)}`;
+  // with the sound on, the soundtrack goes to an analyser only (you don't hear it), for the applause
+  if (ac) try { const src = ac.createMediaElementSource(v), an = ac.createAnalyser(); an.fftSize = 1024; src.connect(an); STUDY.an = an; v.muted = false; } catch (e) {}
+  const ok = await new Promise(res => { v.onloadedmetadata = () => res(true); v.onerror = () => res(false); setTimeout(() => res(false), 25000); });
+  if (!ok) { STUDY.busy = false; STUDY.film = null; P.films.push({ id: film.id, title: film.title, secs: 0, failed: true }); setTimeout(study, 4000); return; }
+  const start = v.duration > 400 ? 40 + Math.random() * (v.duration - 400) : 0, endAt = start + 150; v.currentTime = start; v.playbackRate = 2;
+  try { await v.play(); } catch (e) { v.muted = true; STUDY.an = null; try { await v.play(); } catch (e2) { STUDY.busy = false; return; } }
+  const c = document.createElement("canvas"); c.width = GW; c.height = GH; const x = c.getContext("2d", { willReadFrequently: true });
+  let prev = null, shot = null, prevKind = null, clap = null; const spec = new Uint8Array(512);
+  const close = t => {
+    if (!shot) return; const len = t - shot.t0; if (len < 0.3) return;
+    const k = SK.slice().sort((a, b) => (shot.k[b] || 0) - (shot.k[a] || 0))[0];
+    P.len[k].push(+len.toFixed(2)); if (P.len[k].length > 400) P.len[k].shift(); P.shots++;
+    if (prevKind) { const row = P.trans[prevKind] || (P.trans[prevKind] = {}); row[k] = (row[k] || 0) + 1; } prevKind = k;
+    const L = P.light[k] || (P.light[k] = { l: 0, c: 0, n: 0 }); L.l += shot.l / shot.n; L.c += shot.sd / shot.n; L.n++;
+    const Mo = P.motion[k] || (P.motion[k] = { px: 0, py: 0, z: 0, n: 0 }); Mo.px += Math.abs(shot.px) / len; Mo.py += Math.abs(shot.py) / len; Mo.z += shot.z / len; Mo.n++;
+  };
+  const finish = () => { clearInterval(timer); const tEnd = v.currentTime; close(tEnd); const watched = Math.max(0, tEnd - start); try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} P.films.push({ id: film.id, title: film.title, secs: Math.round(watched) }); P.secs += watched; kv.set("study", P).catch(() => {}); STUDY.busy = false; STUDY.film = null; setTimeout(study, 4000); };
+  const timer = setInterval(() => {
+    if (v.ended || v.currentTime >= endAt) { finish(); return; } if (v.paused || v.readyState < 2) return;
+    const t = v.currentTime; x.drawImage(v, 0, 0, GW, GH); const F = analyseFrame(x.getImageData(0, 0, GW, GH).data);
+    let cut = !prev; if (prev) { let hd = 0; for (let i = 0; i < 16; i++) hd += Math.abs(F.hist[i] - prev.hist[i]); let dd = 0; for (let i = 0; i < N; i += 3) dd += Math.abs(F.lum[i] - prev.lum[i]); cut = hd / (2 * N) > 0.32 || dd / (N / 3) > 0.2; }
+    if (cut) { close(t); shot = { t0: t, k: {}, l: 0, sd: 0, n: 0, px: 0, py: 0, z: 0 }; }
+    else { const [lx, ly] = shiftOf(prev.lum, F.lum, 4, 38), [rx] = shiftOf(prev.lum, F.lum, 42, 76); shot.px += (lx + rx) / 2; shot.py += ly; shot.z += (rx - lx) / 40; }
+    shot.k[F.kind] = (shot.k[F.kind] || 0) + 1; shot.l += F.m; shot.sd += F.sd; shot.n++;
+    if (F.kind === "board") { P.board.rows.push(Math.max(1, F.hl - 1)); P.board.cols.push(Math.max(1, F.vl - 1)); if (P.board.rows.length > 200) { P.board.rows.shift(); P.board.cols.shift(); } }
+    P.overlay.frames++; if (F.cap) { P.overlay.hits++; P.overlay.ys.push(+F.cap.toFixed(2)); if (P.overlay.ys.length > 300) P.overlay.ys.shift(); }
+    // applause: bright broadband noise, held
+    if (STUDY.an) { STUDY.an.getByteFrequencyData(spec); const hz = ac.sampleRate / 1024, band = (a, b) => { let s2 = 0, n2 = 0; for (let i = Math.floor(a / hz); i <= Math.min(511, Math.ceil(b / hz)); i++) { s2 += spec[i]; n2++; } return s2 / Math.max(1, n2); };
+      const hi = band(2000, 8000), lo = band(200, 800), on = hi > 70 && hi / (lo + 1) > 0.45;
+      if (on && !clap) clap = { t0: t, k: F.kind }; else if (!on && clap) { const len = t - clap.t0; if (len > 0.6) { P.clap.n++; P.clap.lens.push(+len.toFixed(2)); P.clap.on[clap.k] = (P.clap.on[clap.k] || 0) + 1; if (P.clap.lens.length > 200) P.clap.lens.shift(); } clap = null; } }
+    prev = F;
+  }, 70);
+}
+const P_med = k => STUDY.prof ? +median(STUDY.prof.len[k]).toFixed(2) : 0;
+// the director, by the formula: in Live, every shot is held for a length the formula picks for its kind, then cut to
+// the kind it learnt comes next (a close-up of whoever is talking, or the host)
+function formulaTick(now) {
+  const P = formula(); if (!P || CAMS[S.ch] !== "live" || !SUB.ep || SUB.ep.zoo || SUB.playing) return;
+  const k = kindOfShot(S.shot); if (!S.hold) { S.hold = pickLen(P, k); S.mo = motionFor(P, k); }
+  if ((now - S.cutAt) / 1000 > S.hold) {
+    const nk = pickNext(P, k), W = SUB.bible, sp = W && [W.host, ...W.cast].find(c => c.name === SUB.who);
+    cut(nk === "close" ? (sp ? sp.kind : W ? W.host.kind : "robot") : nk, now); S.hold = pickLen(P, nk); S.mo = motionFor(P, nk);
+  }
+}
+function motionFor(P, k) { const M = P.motion[k]; if (!M || !M.n) return { vx: 0, vy: 0, vz: 0 }; const sg = () => Math.random() < 0.5 ? -1 : 1; return { vx: sg() * M.px / M.n * 8, vy: sg() * M.py / M.n * 8, vz: M.z / M.n }; }
+// captions where the formula put them: the speaker's name the first time they talk, the scores after an answer
+function strap(text) { if (!formula()) return; const P = formula(), el = $("strap"), y = Math.max(0.5, Math.min(0.66, median(P.overlay.ys) || 0.62)); el.textContent = text; el.style.top = `${(y * 100).toFixed(1)}%`; el.hidden = false; clearTimeout(el.t); el.t = setTimeout(() => { el.hidden = true; }, 3200); }
+function telop(t, c) { const el = $("telop"); el.textContent = t; el.className = `telop c${c || 0}`; el.hidden = false; void el.offsetWidth; el.classList.add("on"); clearTimeout(el.t); el.t = setTimeout(() => { el.hidden = true; }, 1500); }
+function wipePanel(t) { const el = $("wipe"); el.querySelector("span").textContent = t; el.hidden = false; clearTimeout(el.t); el.t = setTimeout(() => { el.hidden = true; }, 1700); }
+function formulaLine() { const P = STUDY.prof; if (!P) return ""; const all = [].concat(...SK.map(k => P.len[k])); return STUDY.busy && STUDY.film ? ` · studying ${STUDY.film.title.slice(0, 40)}: ${P.shots} shots` : formula() ? ` · formula from ${P.films.filter(f => !f.failed).length} shows: ${P.shots} shots, ${median(all).toFixed(1)} s a shot${P.clap.n ? `, applause ${median(P.clap.lens).toFixed(1)} s` : ""}` : ""; }
 // the director: which shot a line calls for
 function shotFor(ln, W) {
   if (ln.eggShow || ln.eggRun || ln.egg) return "board";
   if (ln.arcade) return "crowd";
-  const sp = W && [W.host, ...W.cast, W.gary].find(c => c && c.name === ln.who);
+  if (ln.react) { const pr = (TV.people && TV.people.get(ln.react)) || (W && W.cast && W.cast.find(c => c.name === ln.react)); return pr ? pr.kind : null; }
+  if (ln.cube) return (TV.people.get(ln.who) || {}).kind || "human";
+  if (ln.telop || ln.wipe) return null;
+  const sp = (W && [W.host, ...W.cast, W.gary].find(c => c && c.name === ln.who)) || (TV.people && TV.people.get(ln.who));
   if (ln.quiz || /^The answer is|leads with/.test(ln.text)) return "board";
   if (ln.morse) return "board"; if (ln.who === "Dr. Glib") return "human";
   if (ln.cue) return /applause|laugh|gasps|bells|beeps|silence|murmurs/.test(ln.text) ? "crowd" : /theme|title|studio|jingle|road|stage|timer|hum/.test(ln.text) ? "stage" : null;
   if (sp) return sp.kind; if (/Announcer/.test(ln.who)) return "stage"; if (W_.alien.includes(ln.who)) return "alien";
   return null;
 }
-function cut(kind, now) { if (!kind || kind === S.shot) return; S.shot = kind; S.cutAt = now; S.p = null; S.cur = 0; }
+function cut(kind, now) { if (!kind || kind === S.shot) return; S.shot = kind; S.cutAt = now; S.p = null; S.cur = 0; S.hold = 0; }
 function camShot(ln, now) {
   if (SUB.ep && SUB.ep.zoo) { cut("zoo", now); return; }
   const cam = CAMS[S.ch], W = SUB.bible, want = ln ? shotFor(ln, W) : null;
-  if (cam === "live") { if (want && now - S.cutAt > 900) cut(want, now); return; }
+  if (cam === "live") { const P = formula(), minHold = P ? Math.max(0.8, Math.min(3, median(P.len[kindOfShot(S.shot)]) * 0.5)) * 1000 : 900; if (want && (now - S.cutAt > minHold || (ln && ln.quiz))) cut(want, now); return; }
   if (cam === "close") { if (want && ["robot", "alien", "human"].includes(want)) cut(want, now); else if (!["robot", "alien", "human"].includes(S.shot)) cut(W ? W.host.kind : "robot", now); return; }
   cut(cam, now);
 }
@@ -411,7 +544,9 @@ function tune(k) {
   $("osd").textContent = S.ch ? `CAM ${S.ch} ${CAMS[S.ch].toUpperCase()}` : "● LIVE"; dialTo("ch", S.ch);
   setRoom(CAMS[S.ch]); camShot(null, performance.now());
   // about one turn in five, the channel is you
-  if (S.tunes++ > 0 && SUB.ep && !SUB.ep.ad && Math.random() < 0.2) startZoo();
+  const roll = Math.random();
+  if (S.tunes++ > 0 && SUB.ep && !SUB.ep.ad && roll < 0.16) startZoo();
+  else if (S.tunes > 1 && SUB.ep && !SUB.ep.ad && roll < 0.28) startGhost();
   else showRating();
 }
 function setRoom(k) {
@@ -441,7 +576,7 @@ function startZoo() {
   setRoom("you"); $("osd").textContent = "CH ?? · YOU"; $("title").textContent = "YOU-TV · The Human, live"; cut("zoo", performance.now());
 }
 function endZoo() {
-  const sv = SUB.saved; SUB.saved = null; if (!sv || !sv.ep) { SUB.ep = null; startEpisode(); } else { SUB.ep = sv.ep; SUB.i = sv.i; SUB.next = performance.now() + 500; }
+  delete document.body.dataset.ghost; const sv = SUB.saved; SUB.saved = null; if (!sv || !sv.ep) { SUB.ep = null; startEpisode(); } else { SUB.ep = sv.ep; SUB.i = sv.i; SUB.next = performance.now() + 500; }
   setRoom(CAMS[S.ch]); $("osd").textContent = S.ch ? `CAM ${S.ch} ${CAMS[S.ch].toUpperCase()}` : "● LIVE"; const W = SUB.bible; if (W && SUB.ep) $("title").textContent = SUB.ep.ad ? `Commercial break · ${SUB.ep.title}` : `S${W.season} · Ep ${W.ep}: ${SUB.ep.title}`;
   camShot(null, performance.now());
 }
@@ -619,14 +754,27 @@ function draw(now) {
       if (M && M.real.length && now - S.cutAt > 2500 && S.gen % 9 === 0) S.p = M.real[(rnd() * M.real.length) | 0].slice();
     }
   }
-  if (S.colour && !burst) colourFrame(g); else
-  for (let i = 0; i < N; i++) { const c = g[i]; img.data[i * 4] = PAL[c * 3]; img.data[i * 4 + 1] = PAL[c * 3 + 1]; img.data[i * 4 + 2] = PAL[c * 3 + 2]; img.data[i * 4 + 3] = 255; }
+  formulaTick(now);
+  if (S.colour && !burst) colourFrame(g); else {
+    // lit like the formula's shots of this kind: brightness and contrast moved toward theirs, the colour kept
+    const P = formula(), Lk = P && P.light[kindOfShot(S.shot)];
+    let gain = 1, off = 0; if (Lk && Lk.n && !burst) { let m = 0, v = 0; for (let i = 0; i < N; i += 5) m += PAL[g[i] * 3 + 1]; m /= N / 5; for (let i = 0; i < N; i += 5) v += (PAL[g[i] * 3 + 1] - m) ** 2; const sd = Math.sqrt(v / (N / 5)) || 1;
+      gain = 1 + (Math.max(0.6, Math.min(1.8, (Lk.c / Lk.n) * 255 / sd)) - 1) * 0.6; off = ((Lk.l / Lk.n) * 255 - m) * 0.6; S.light = { gain, off }; }
+    for (let i = 0; i < N; i++) { const c = g[i]; for (let q = 0; q < 3; q++) { const v = PAL[c * 3 + q]; img.data[i * 4 + q] = gain === 1 && !off ? v : (v - 128) * gain + 128 + off; } img.data[i * 4 + 3] = 255; }
+  }
   sx.putImageData(img, 0, 0);
   if (S.hand && !burst && TURN) {
     penStep(g, now);
     tx.globalAlpha = 1; tx.drawImage(paint, 0, 0);
     tx.globalAlpha = 0.12; tx.imageSmoothingEnabled = true; tx.drawImage(small, 0, 0, 640, 480); tx.globalAlpha = 1;
-  } else { tx.imageSmoothingEnabled = !burst; tx.drawImage(small, 0, 0, 640, 480); }
+  } else {
+    tx.imageSmoothingEnabled = !burst;
+    // moved like the formula's shots of this kind: a slow pan, tilt or zoom over the length of the shot
+    const mo = S.mo, P = formula();
+    if (P && mo && !burst) { const t = (now - S.cutAt) / 1000, z = 1.06 + Math.max(-0.04, Math.min(0.14, mo.vz * t)), w = 640 * z, h = 480 * z, mx = (w - 640) / 2, my = (h - 480) / 2;
+      tx.drawImage(small, -mx + Math.max(-mx, Math.min(mx, mo.vx * t)), -my + Math.max(-my, Math.min(my, mo.vy * t)), w, h); }
+    else tx.drawImage(small, 0, 0, 640, 480);
+  }
   // the Q-Morse hum, as a wave across the picture (flat when it has died)
   WOB.a += ((WOB.want ? 1 : 0) - WOB.a) * 0.05;
   if (WOB.a > 0.01 || (WOB.dead && now - WOB.dead < 4000)) {
@@ -635,7 +783,7 @@ function draw(now) {
   }
   // grain and a slow rolling bar, so even a settled picture breathes like a tube
   const bar = ((now / 18) % 560) - 40; tx.fillStyle = "rgba(255,255,255,0.035)"; tx.fillRect(0, bar, 640, 26);
-  if (M && $("stat") && now - (S.stAt || 0) > 500) { S.stAt = now; $("stat").textContent = ` · ${S.fed} film frames · ${M.frames} ${S.shot} shots learnt · ${Math.round((1 - eps) * 100)}% dreamt${S.hand ? handLabel() : ""}`; }
+  if (M && $("stat") && now - (S.stAt || 0) > 500) { S.stAt = now; $("stat").textContent = ` · ${S.fed} film frames · ${M.frames} ${S.shot} shots learnt · ${Math.round((1 - eps) * 100)}% dreamt${S.hand ? handLabel() : ""}${formulaLine()}`; }
   hiss(eps);
 }
 function handLabel() { const H = S.H; return H && typeof H.A === "number" ? ` · hand ${Math.round(H.A * 100)}% learnt` : " · no hand learnt yet"; }
@@ -705,6 +853,15 @@ function cueSound(text, B, ln) {
   else if (/beeps/.test(text)) { for (let i = 0; i < 9; i++) note(t + rnd() * 0.9, 600 + ((rnd() * 8) | 0) * 110, 0.12, "square", 0.04, out); }
   else if (/gasps/.test(text)) { for (let i = 0; i < 40; i++) noiseHit(t + rnd() * 0.25, 0.35, 700 + rnd() * 700, 2, 0.12, out); }
   else if (/floats/.test(text)) glide(t, 220, 880, 1.6, "sine", 0.1, out);
+  else if (/sting/.test(text)) { [[392, 0], [370, 0.32], [311, 0.64]].forEach(([f, d]) => { note(t + d, f, d === 0.64 ? 1.6 : 0.3, "sawtooth", 0.05, out); note(t + d, f / 2, d === 0.64 ? 1.6 : 0.3, "triangle", 0.08, out); }); }
+  else if (/piano/.test(text)) { [523, 659, 784, 659].forEach((f, i) => note(t + i * 0.45, f, 1.4, "triangle", 0.035, out)); }
+  else if (/splash/.test(text)) { for (let i = 0; i < 50; i++) noiseHit(t + rnd() * 0.5, 0.25, 600 + rnd() * 2500, 1.5, 0.12, out); glide(t, 600, 120, 0.5, "sine", 0.08, out); }
+  else if (/boing/.test(text)) glide(t, 180, 900, 0.35, "square", 0.05, out);
+  else if (/gong/.test(text)) { for (const f of [110, 163, 221, 297]) pad(t, f, 3, 0.05, out); }
+  else if (/erupts/.test(text)) { for (let i = 0; i < 260; i++) noiseHit(t + rnd() * 2.6, 0.04, 1200 + rnd() * 3000, 1.2, 0.2, out); }
+  else if (/slap/.test(text)) noiseHit(t, 0.08, 2500, 0.8, 0.9, out);
+  else if (/thud|crash/.test(text)) { noiseHit(t, 0.4, 120, 1, 0.9, out); if (/crash/.test(text)) for (let i = 0; i < 30; i++) noiseHit(t + 0.05 + rnd() * 0.4, 0.06, 2000 + rnd() * 4000, 2, 0.2, out); }
+  else if (/creak|door opens/.test(text)) glide(t, 220, 140, 0.9, "sawtooth", 0.025, out);
   else if (/timer/.test(text)) { for (let i = 0; i < 10; i++) note(t + i, i === 9 ? 1046 : 1568, 0.05, "square", 0.04, out); note(t + 10, 784, 1.2, "triangle", 0.1, out); }
   else if (/murmurs/.test(text)) { for (let i = 0; i < 70; i++) noiseHit(t + rnd() * 1.6, 0.18, 300 + rnd() * 500, 3, 0.07, out); }
   else if (/backwards/.test(text)) { for (let i = 0; i < 6; i++) noiseHit(t + i * 0.25, 0.02, 2500 - i * 200, 6, 0.4, out); }
@@ -863,7 +1020,7 @@ function alienWord(w, W) {
 }
 function alienLine(text, W) {
   if (!W || !W.cast) return text;
-  const names = new Set([W.host, ...W.cast, ...(W.alumni || []), ...(W.gary ? [W.gary] : [])].map(c => c.name).concat(W_.products, ["Q-Morse", "Dr. Glib", "Riemann", "Glib", "P", "NP"]).flatMap(x => x.split(/[\s-]/)));
+  const names = new Set([W.host, ...W.cast, ...(W.alumni || []), ...(W.gary ? [W.gary] : [])].map(c => c.name).concat(W_.products, ["Q-Morse", "Dr. Glib", "Riemann", "Glib", "P", "NP"]).flatMap(x => x.split(/[\s-]/))); for (const n of TV.names || []) names.add(n);
   return text.replace(/[A-Za-z][A-Za-z']*/g, m => names.has(m) || /^[A-Z]{1,3}$/.test(m) ? m : alienWord(m, W));
 }
 // ----- an episode is run, not written. The host opens, then for each contestant: a segment following their journey
@@ -1143,7 +1300,7 @@ function drawLogo(cv, text, seed, sub) {
 const SUB = { ep: null, i: 0, next: 0, frames: [], playing: null };
 function voiceFor(B, who) {
   const vs = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)) : [];
-  const c = B && B.cast && [B.host, ...B.cast, B.gary].find(x => x && x.name === who), h = strHash(who || "");
+  const c = (B && B.cast && [B.host, ...B.cast, B.gary].find(x => x && x.name === who)) || (TV.people && TV.people.get(who)), h = strHash(who || "");
   const base = c ? { pitch: c.voice.pitch, rate: c.voice.rate, voice: c.voice.idx }
     : /Narrator|Announcer/.test(who) ? { pitch: 0.75, rate: 0.92, voice: 1 } : /Host|Anchor|Play-by-play/.test(who) ? { pitch: 1.1, rate: 1.08, voice: 2 }
     : W_.robot.includes(who) ? { pitch: 0.2, rate: 0.85, voice: h } : W_.alien.includes(who) ? { pitch: 1.7, rate: 1.15, voice: h } : { pitch: 0.9 + (h % 5) / 20, rate: 1, voice: h };
@@ -1163,18 +1320,24 @@ function subsTick(now) {
   if (!SUB.playing && SUB.i % 3 === 0 && SUB.frames.length < 4) SUB.frames.push(packFrame(S.g));
   if (SUB.i >= E.lines.length) { epDone(); return; }
   const ln = E.lines[SUB.i++]; showLine(ln); camShot(ln, now);
+  { const W = SUB.bible, sp = W && W.cast && [W.host, ...W.cast].find(c => c.name === ln.who);
+    if (sp) { SUB.who = sp.name; if (!(E.strapped || (E.strapped = new Set())).has(sp.name)) { E.strapped.add(sp.name); strap(sp === W.host ? `${sp.name} · your host` : `${sp.name} · ★ ${sp.score || 0}`); } }
+    if (W && W.cast && /^The answer is/.test(ln.text)) strap(W.cast.map(c => `${c.name} ${c.score}`).join("   ·   ")); }
   if (ln.song) SUB.bar = 60000 / (88 + (ln.song.seed % 40)) * ln.song.meter;
   if (ln.cue) cueSound(ln.text, SUB.bible, ln);
   if (/title card/.test(ln.text)) titleCard(); if (ln.logo) titleCard(ln.logo);
   if (ln.wobble) wobble(ln.wobble); if (ln.morse) morseSound(ln.morse);
+  if (ln.telop) telop(ln.telop, ln.tcol); if (ln.wipe) wipePanel(ln.wipe);
+  if (ln.cubeScr) { const el = $("rating"); el.textContent = ""; el.append(document.createTextNode("SCRAMBLE")); const sm = document.createElement("small"); sm.textContent = ln.cubeScr; el.append(sm); el.hidden = false; clearTimeout(el.t); el.t = setTimeout(() => { el.hidden = true; }, 7000); cubeOn(0.001, strHash(ln.cubeScr)); CUBE.on = false; }
+  if (ln.cube) { CUBE.pen = ln.pen; cubeOn(ln.solve, strHash(String(ln.solve) + ln.who)); }
   if (/ten-second timer/.test(ln.text)) { const el = $("rating"); let k = 10; el.hidden = false; el.textContent = "⏱ 10"; clearInterval(SUB.tick); SUB.tick = setInterval(() => { k--; el.textContent = k > 0 ? `⏱ ${k}` : "⏱ TIME"; if (k <= 0) { clearInterval(SUB.tick); setTimeout(() => { el.hidden = true; }, 1500); } }, 1000); }
   if (ln.eggShow) showEgg(ln.eggShow); if (ln.eggRun) runEgg(); if (ln.eggHide) setTimeout(closeEgg, 1200);
   if (ln.quiz) askQuiz(ln.quiz); if (ln.premium && !SUB.playing) askOffer(ln.premium);
-  const words = ln.text.split(/\s+/).length, dur = ln.morse ? morseLen(ln.morse) * 1000 + 2200 : ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue ? 1600 : Math.max(2200, words * 380);
+  const words = ln.text.split(/\s+/).length, soapy = SUB.ep && SUB.ep.program === "soap" && !ln.cue ? 1.35 : 1, dur = ln.hold ? ln.hold : ln.solve ? ln.solve * 1000 + 1500 : soapy * (ln.morse ? morseLen(ln.morse) * 1000 + 2200 : ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue && /applause/.test(ln.text) && formula() && formula().clap.lens.length ? Math.max(1200, Math.min(6000, formula().clap.lens[(Math.random() * formula().clap.lens.length) | 0] * 1000)) : ln.cue ? 1600 : Math.max(2200, words * 380));
   SUB.next = now + dur;
   if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric && !ln.morse) {
     const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(alienLine(ln.text, B));
-    if (vv.v) u.voice = vv.v; u.pitch = vv.pitch; u.rate = vv.rate; SUB.speaking = true;
+    const em = EMO[ln.emo] || [1, 0]; if (vv.v) u.voice = vv.v; u.pitch = Math.max(0, Math.min(2, vv.pitch + em[1])); u.rate = vv.rate * em[0]; SUB.speaking = true;
     u.onend = u.onerror = () => { SUB.speaking = false; SUB.next = performance.now() + 350; };
     speechSynthesis.speak(u);
   }
@@ -1226,7 +1389,7 @@ function scoreSync() { const P = TAPE.player, el = $("score"); el.hidden = !P.pl
 function onTune() { if (!SUB.playing && !SUB.ep) startEpisode(); }
 function bugSync() { const W = world(); drawLogo($("bug"), W.name, W.font, ""); }
 function startEpisode() {
-  wobble("off", true); closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
+  wobble("off", true); cubeOff(); closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
   closeEgg(); const W = world(); SUB.bible = W; const arc = readArcade(); const E = runEpisode(W, arc); for (const a of arc) TAPE.aired.push(a.id); while (TAPE.aired.length > 60) TAPE.aired.shift(); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
   SUB.ep = { show: W.name, fmt: "gameshow", ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
   $("title").textContent = `S${W.season} · Ep ${W.ep}: ${E.title}`; bugSync(); showRating();
@@ -1235,10 +1398,10 @@ function epDone() {
   const W = SUB.bible;
   if (SUB.playing) { tapePlayNext(); return; }
   if (SUB.ep.zoo) { endZoo(); return; }
-  if (SUB.ep.ad) { wobble("off", true); if (W.ep % 4 === 0 && TAPE.daytime.ep !== W.ep) { TAPE.daytime.ep = W.ep; startSpecial(); } else startEpisode(); return; }
-  if (SUB.ep.special) { TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Daytime", show: "Dr. Glib", fmt: "talk", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() }); TAPE.save(); counterSync(); startEpisode(); return; }
+  if (SUB.ep.ad) { wobble("off", true); if (W.ep % 4 === 0 && TAPE.daytime.ep !== W.ep) { TAPE.daytime.ep = W.ep; startSpecial(); } else nextProgram(); return; }
+  if (SUB.ep.special) { TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Daytime", show: "Dr. Glib", fmt: "talk", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() }); TAPE.save(); counterSync(); nextProgram(); return; }
   // the finished episode goes on the tape: the script, when it aired, and a few frames of what the cameras dreamt
-  TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Live", show: W.name, fmt: "gameshow", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
+  cubeOff(); TAPE.history.push({ at: new Date().toISOString(), ch: "show", chTitle: "Live", show: SUB.ep.show || W.name, fmt: SUB.ep.fmt || "gameshow", ep: SUB.ep.ep, title: SUB.ep.title, lines: SUB.ep.lines, frames: SUB.frames.slice() });
   if (TAPE.history.length > 400) TAPE.history.shift();
   TAPE.save(); counterSync();
   showLine({ who: "", text: "[We'll be right back]" }); cueSound("[We'll be right back]", W); SUB.ep = null;
@@ -1246,11 +1409,205 @@ function epDone() {
     if (SUB.playing) return;
     // the break: an advert for something that doesn't exist, or every other break a public service announcement,
     // unless Galactic Premium has been paid for
-    const P = TAPE.psa, k = W.ep % 3, A = k === 0 ? qmorse(strHash(W.ep + ":qm:" + Date.now())) : k === 1 || P.premium > 0 ? advert(strHash(W.ep + ":" + Date.now())) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
+    const P = TAPE.psa, k = (TAPE.daytime.breaks = (TAPE.daytime.breaks || 0) + 1) % 3, A = k === 0 ? qmorse(strHash(W.ep + ":qm:" + Date.now())) : k === 1 || P.premium > 0 ? advert(strHash(W.ep + ":" + Date.now())) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
     if (P.premium > 0) P.premium--;
     SUB.ep = { show: A.psa ? "Public Service" : "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
     $("title").textContent = `${A.psa ? "Public Service" : "Commercial break"} · ${A.title}`;
   }, 2500);
+}
+
+// ================= the schedule =================
+// The channel runs programmes in turn: the game show, the soap, the game show, Gravity Stage, the game show, the cube
+// competition (with Dr. Glib after every fourth game show). Every programme's people are registered so their names stay
+// names in the subtitles and their voices stay theirs.
+const RMO = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const PROGRAMS = ["gameshow", "soap", "gameshow", "stage", "gameshow", "cube"];
+TV.people = new Map(); TV.names = new Set(["Orbit", "Cola", "MOTHERBOARD", "Astronaut", "Gravity", "Stage", "Ninth", "Moon", "Bay"]);
+function reg(c) { TV.people.set(c.name, c); for (const w of c.name.split(/[\s-]/)) TV.names.add(w); return c; }
+const EMO = { angry: [1.15, 0.12], sad: [0.82, -0.15], shocked: [1.05, 0.35], tender: [0.88, 0.05], cold: [0.9, -0.12], determined: [1.02, 0], hype: [1.2, 0.25] };
+function nextProgram() { const k = PROGRAMS[(TAPE.daytime.slot = (TAPE.daytime.slot || 0) + 1) % PROGRAMS.length]; if (k === "gameshow") startEpisode(); else startProgram(k); }
+function startProgram(k) {
+  wobble("off", true); closeQuiz(); closeEgg(); cubeOff(); const W = world(); SUB.bible = W;
+  const E = k === "soap" ? soapEpisode() : k === "stage" ? stageShow() : cubeComp();
+  SUB.ep = { show: E.show, fmt: k, ep: E.ep, title: E.title, lines: E.lines, program: k }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
+  $("title").textContent = `${E.show} · ${E.title}`; try { drawLogo($("bug"), E.show, strHash(E.show), ""); } catch (e) {} showRating(); TAPE.save(); setTimeout(cola, 6000);
+}
+// ----- Orbit Cola: a grounding presence. Its logo fades into a corner for a moment, once a programme; it sits on the
+// host's desk; people sip it
+function cola() { if (RMO) return; const c = $("cola"); try { drawLogo(c, "Orbit Cola", strHash("Orbit Cola"), ""); } catch (e) {} c.classList.remove("on"); void c.offsetWidth; c.classList.add("on"); }
+
+// ================= Ninth Moon Bay =================
+// A soap that writes itself on "but" and "therefore": each act, someone goes after what they want, BUT something stops
+// them (a rival, a secret, an accident, someone listening at the door), THEREFORE they want something new, and it costs
+// them: hospital, engagements, grudges, leaving the Bay. Every episode ends on a BUT with no THEREFORE yet, and the next
+// one opens with it. Paced like a daytime soap: held reaction close-ups, a sting, a long look, then the next line.
+const SOAP = {
+  places: ["the Surf Club", "the Diner", "the caravan park", "the beach at dusk", "the Bay Hospital", "the Glorp fashion house", "the pier"],
+  goals: ["marry {T}", "win back {T}", "take over the Surf Club", "find out who {T} really is", "get revenge on {T}", "leave the Bay with {T}", "prove {T} is lying", "keep their secret from {T}"],
+  // (each reads after "I" and after "they")
+  secrets: ["got secretly engaged to {X}", "burned down the old boathouse", "share a mother with {T}", "faked a death once, to get out of a wedding", "emptied the Surf Club's safe", "lied about being a robot", "read {T}'s diary"],
+};
+function soapWorld() {
+  if (TV.soap) return TV.soap;
+  let B = TAPE.shows.soap;
+  if (!B) { const r = mul(strHash("the bay")), pick = a => a[(r() * a.length) | 0], used = new Set(Object.keys({}));
+    const cast = [0, 1, 2, 3, 4].map(() => Object.assign(person(r, pick(["human", "human", "alien", "robot", "alien"]), used), { goal: "", status: "around", away: 0, secret: "", known: false }));
+    B = { name: "Ninth Moon Bay", cast, rel: cast.map(() => cast.map(() => (r() - 0.5) * 0.8)), ep: 0, log: [], cliff: null };
+    cast.forEach((c, i) => { const T = cast[(i + 1 + ((r() * 3) | 0)) % 5], X = cast[(i + 2) % 5]; c.goal = pick(SOAP.goals).replace("{T}", T.name); c.target = T.name; c.secret = pick(SOAP.secrets).replace("{T}", T.name).replace("{X}", X.name); });
+  }
+  TV.soap = B; TAPE.shows.soap = B; B.cast.forEach(reg); return B;
+}
+function soapEpisode() {
+  const B = soapWorld(), r = mul(strHash(`soap:${B.ep}:${B.cast.map(c => c.status).join()}`)), pick = a => a[(r() * a.length) | 0], L = [];
+  const say = (c, text, emo) => L.push({ who: c.name, text, emo }), nar = text => L.push({ who: "Narrator", text }), cue = (t, x) => L.push({ who: "", text: t, cue: true, ...x });
+  const look = c => cue("[a long look]", { react: c.name, hold: 2600 }), sting = () => cue("[dramatic sting]");
+  const by = n => B.cast.find(c => c.name === n), idx = c => B.cast.indexOf(c), feel = (a, b, d) => { B.rel[idx(a)][idx(b)] = Math.max(-1, Math.min(1, B.rel[idx(a)][idx(b)] + d)); };
+  for (const c of B.cast) if (c.status === "away" && --c.away <= 0) { c.status = "around"; c.back = true; }
+  const here = B.cast.filter(c => c.status !== "away");
+  cue("[jingle]", { logo: B.name }); cue("[soft piano]");
+  if (B.log.length) nar(`Previously on ${B.name}: ${B.log.slice(-2).join(". ")}.`);
+  // last time's cliffhanger, answered: THEREFORE
+  if (B.cliff) { const a = by(B.cliff.a), b = by(B.cliff.b); if (a && b) { cue(`[${B.cliff.place}]`); look(a);
+    if (B.cliff.kind === "slap") { say(a, `You deserved that, ${b.name}.`, "cold"); say(b, "Then this is war.", "angry"); feel(b, a, -0.4); b.goal = `get revenge on ${a.name}`; b.target = a.name; }
+    else if (B.cliff.kind === "collapse") { say(a, `${b.name}! Somebody call an ambulance!`, "shocked"); b.status = "hospital"; b.hosp = 2; a.goal = `be there when ${b.name} wakes up`; a.target = b.name; }
+    else if (B.cliff.kind === "twin") { say(a, `A twin? That's impossible. Our mother never…`, "shocked"); say(b, "Our mother had a lot of secrets.", "cold"); a.goal = `find out what their mother hid`; }
+    else { say(b, `I'm back, ${a.name}. Did you miss me?`, "cold"); say(a, "You can't just walk back into my life.", "angry"); a.goal = `make ${b.name} leave the Bay`; a.target = b.name; }
+    sting(); } B.cliff = null; }
+  // three acts of but-and-therefore
+  for (let k = 0; k < 3; k++) {
+    const P = here[(B.ep + k) % here.length], T = by(P.target) || pick(here.filter(c => c !== P)), place = P.status === "hospital" || T.status === "hospital" ? "the Bay Hospital" : pick(SOAP.places);
+    cue(`[${place}]`); if (r() < 0.25) cue("[sips Orbit Cola]");
+    if (P.back) { say(P, pick(["I'm back. And I've changed.", "Did you think I'd stay away forever?"]), "cold"); P.back = false; }
+    // ATTEMPT
+    say(P, /marry|win back|leave/.test(P.goal) ? `${T.name}, I can't keep pretending. I want to ${P.goal.replace(T.name, "you")}.` : /revenge|lying|prove|leave/.test(P.goal) ? `I'm going to ${P.goal}. Starting today.` : `I need to ${P.goal}.`, "determined");
+    // BUT
+    const rivals = here.filter(c => c !== P && c !== T && (c.target === T.name || c.target === P.name)), ev = T.status === "hospital" ? "amnesia" : rivals.length && r() < 0.5 ? "rival" : T.secret && !T.known && r() < 0.45 ? "secret" : r() < 0.2 ? "accident" : "overheard";
+    let then = "", head = "";
+    if (ev === "rival") { const R = pick(rivals); say(R, `Over my dead body, ${P.name}.`, "cold"); sting(); look(P); say(P, `Stay out of this, ${R.name}.`, "angry"); feel(P, R, -0.35); then = `get ${R.name} out of the way`; P.target = R.name; head = `${R.name} came between ${P.name} and ${T.name}`; }
+    else if (ev === "secret") { say(T, `${P.name}, there's something you should know. I ${T.secret}.`, "sad"); T.known = true; sting(); look(P); say(P, pick(["How could you?", "Everything we had was a lie.", "I need some air."]), "shocked"); feel(P, T, -0.3); then = rel0(B, P, T) > 0 ? `forgive ${T.name}, somehow` : `make ${T.name} pay`; head = `${T.name} told ${P.name} the truth: they ${T.secret}`; }
+    else if (ev === "accident") { cue("[a hover-car crash outside]"); sting(); say(P, `${T.name}! No!`, "shocked"); T.status = "hospital"; T.hosp = 2; look(P); then = `sit by ${T.name}'s bed until they wake`; head = `${T.name} was hurt in a hover-car crash`; }
+    else if (ev === "amnesia") { say(T, `I'm sorry… who are you?`, "tender"); sting(); look(P); say(P, "It's me. It's always been me.", "sad"); then = `make ${T.name} remember`; head = `${T.name} woke up and didn't know ${P.name}`; }
+    else { const O = pick(here.filter(c => c !== P)); cue("[a creak at the door]"); say(O, "I heard everything.", "cold"); sting(); look(P); then = `stop ${O.name} telling anyone`; P.target = O.name; head = `${O.name} overheard ${P.name}`; }
+    // THEREFORE
+    say(P, `Then I'll ${then}.`, pick(["determined", "angry", "sad"])); P.goal = then; B.log.push(head); if (B.log.length > 12) B.log.shift();
+    if (r() < 0.12 && P.status === "around") { P.status = "away"; P.away = 2; nar(`${P.name} packed a bag that night, and left the Bay.`); }
+  }
+  for (const c of B.cast) if (c.status === "hospital" && --c.hosp <= 0) c.status = "around";
+  // the cliffhanger: a BUT, and the credits
+  const pool = here.filter(c => c.status === "around"), a = pick(pool.length > 1 ? pool : here), b = pick(B.cast.filter(c => c !== a)), kind = pick(["slap", "collapse", "twin", "return"]), place = pick(SOAP.places);
+  cue(`[${place}]`);
+  if (kind === "slap") { say(b, `You've got some nerve, ${a.name}.`, "angry"); cue("[a slap]"); }
+  else if (kind === "collapse") { say(b, `${a.name}, I feel strange—`, "sad"); cue("[a thud]"); }
+  else if (kind === "twin") { L.push({ who: "A stranger", text: `${a.name}? You don't know me. But I'm your twin.`, emo: "cold" }); }
+  else { cue("[the door opens]"); say(b, `Hello, ${a.name}.`, "cold"); }
+  sting(); look(a); cue("[freeze frame]", { hold: 2200 }); nar("To be continued…");
+  B.cliff = { kind, a: a.name, b: b.name, place };
+  const q = B.log[B.log.length - 1]; if (q) { const who = here.find(c => q.startsWith(c.name)); if (who) L.splice(L.length - 4, 0, { who: "Narrator", text: `Earlier: who ${q.slice(who.name.length).trim()}?`, quiz: { opts: [who.name, ...here.filter(c => c !== who).map(c => c.name)].slice(0, 3).sort(() => r() - 0.5), a: who.name, pts: 150 } }); }
+  B.ep++;
+  return { show: B.name, ep: B.ep, title: `Episode ${B.ep}`, lines: L };
+}
+const rel0 = (B, a, b) => B.rel[B.cast.indexOf(a)][B.cast.indexOf(b)];
+
+// ================= Gravity Stage =================
+// Variety-show conventions exactly as they are, just alien: giant captions popping over the picture, a reaction panel
+// in a box in the corner, a host shouting, and an obstacle course almost nobody clears.
+const STAGES = ["THE ROLLING LOGS", "THE SPINNING BRIDGE", "THE FALLING STAIRS", "THE NINTH MOON LADDER"];
+function stageShow() {
+  const W = world(), r = mul(strHash("stage:" + Date.now())), pick = a => a[(r() * a.length) | 0], L = [], H = "Host";
+  const host = t => L.push({ who: H, text: t, emo: "hype" }), tel = (t, c) => L.push({ who: "", text: `[${t}]`, cue: true, telop: t, tcol: c || 0 }), wipe = t => L.push({ who: "", text: "[the panel reacts]", cue: true, wipe: t });
+  cue0(L, "[jingle]", { logo: "Gravity Stage" }); tel("GRAVITY STAGE!!", 1);
+  host("Welcome to GRAVITY STAGE!! Four stages! Three challengers! Almost nobody clears!!"); host("Brought to you by Orbit Cola! Stay grounded!!"); wipe("Waaah!");
+  const ch = W.cast.slice(0, 3), skill = ch.map(() => 0.6 + r() * 0.3), res = ch.map((c, i) => { let s = 0; while (s < 4 && r() < skill[i] - s * 0.13) s++; return s; });
+  ch.forEach((c, i) => {
+    cue0(L, "[gong]"); tel(`${c.name.toUpperCase()}!!`, 2); host(`Challenger number ${i + 1}: ${c.name}!! They want to ${c.goal}!!`);
+    if (i === 2) L.push({ who: H, text: `Will ${c.name} clear Stage 2?!`, quiz: { opts: ["Yes!!", "No!!"], a: res[i] >= 2 ? "Yes!!" : "No!!", pts: 150 }, emo: "hype" });
+    for (let k = 0; k < 4; k++) {
+      host(`Stage ${k + 1}: ${STAGES[k]}!!`);
+      if (k < res[i]) { cue0(L, "[boing]"); tel(`STAGE ${k + 1} CLEAR!!`, 3); if (k === 1) wipe("Sugoi!"); }
+      else { cue0(L, "[splash]"); tel("SPLASH!!", 4); wipe("Eeeeh?!"); host(pick([`NOOO!! ${c.name} is in the water!!`, "So close!! SO CLOSE!!", "The Ninth Moon claims another one!!"])); break; }
+    }
+    if (res[i] === 4) { tel("ALL CLEAR!!!", 5); cue0(L, "[the crowd erupts]"); host(`${c.name} has done it!! A COMPLETE CLEAR!!`); c.score += 300; }
+  });
+  host("That's GRAVITY STAGE!! See you next time!!"); tel("SEE YOU!!", 1);
+  return { show: "Gravity Stage", ep: 1, title: res.includes(4) ? "A Complete Clear!!" : "Nobody Clears!!", lines: L };
+}
+const cue0 = (L, t, x) => L.push({ who: "", text: t, cue: true, ...x });
+
+// ================= Ninth Moon Open 3×3 =================
+// A cube competition exactly as cubers run it, only alien: random 20-move scrambles, inspection, an average of five
+// (best and worst dropped), +2s and DNFs, lockups and lucky last layers. Two finalists, solve by solve, timed live.
+const FACES = ["U", "D", "R", "L", "F", "B"];
+function scramble(r) { const o = []; let last = -1; while (o.length < 20) { const f = (r() * 6) | 0; if (f === last || (f >> 1) === (last >> 1) && r() < 0.5) continue; last = f; o.push(FACES[f] + ["", "'", "2"][(r() * 3) | 0]); } return o.join(" "); }
+function cubeComp() {
+  const r = mul(strHash("cube:" + Date.now())), pick = a => a[(r() * a.length) | 0], L = [], Cm = "Commentator", used = new Set();
+  const fin = [0, 1].map(() => reg(Object.assign(person(r, pick(["robot", "alien", "human"]), used), { mu: 6.6 + r() * 4.5, sd: 0.6 + r() * 1.2 })));
+  const say = (w, t, emo) => L.push({ who: w.name || w, text: t, emo });
+  cue0(L, "[jingle]", { logo: "Ninth Moon Open" });
+  say(Cm, `Welcome to the final of the Ninth Moon Open, three by three. ${fin[0].name} against ${fin[1].name}. Average of five, best and worst dropped.`);
+  say(Cm, `${fin[0].name} averages around ${fin[0].mu.toFixed(1)}. ${fin[1].name}, around ${fin[1].mu.toFixed(1)}. This could go either way.`);
+  const times = [[], []];
+  for (let s = 0; s < 5; s++) for (let i = 0; i < 2; i++) {
+    const c = fin[i], scr = scramble(r); let t = Math.max(3.8, c.mu + (r() + r() + r() - 1.5) * c.sd), pen = "";
+    const luck = r(); if (luck < 0.05) t *= 0.72; const fault = r(); if (fault < 0.03) pen = "DNF"; else if (fault < 0.09) pen = "+2";
+    const lock = !pen && r() < 0.12; if (lock) t += 1.5 + r() * 2;
+    t = +t.toFixed(2); const shown = pen === "+2" ? +(t + 2).toFixed(2) : t; times[i].push(pen === "DNF" ? Infinity : shown);
+    cue0(L, `[solve ${s + 1} · ${c.name}]`, { cubeScr: scr });
+    say(Cm, `Solve ${s + 1} for ${c.name}. Scramble's on. Fifteen seconds of inspection.`);
+    L.push({ who: c.name, text: `[solving]`, cue: true, solve: t, pen, cube: true });
+    if (pen === "DNF") say(Cm, pick(["DNF! The last layer's off by a turn. Brutal.", "Oh no, that's a DNF. Misaligned the top face."]), "shocked");
+    else if (pen === "+2") say(Cm, `${t.toFixed(2)}… but the judge has a +2. ${shown.toFixed(2)}.`, "sad");
+    else if (luck < 0.05) { say(Cm, `${t.toFixed(2)}!! A LAST-LAYER SKIP!! The room is losing it!`, "hype"); cue0(L, "[the crowd erupts]"); }
+    else if (t < c.mu - c.sd) { say(Cm, `${t.toFixed(2)}! That's a fantastic single.`, "hype"); cue0(L, "[applause]"); }
+    else if (lock) say(Cm, `${t.toFixed(2)}. Big lockup in the middle there. You could hear it.`, "sad");
+    else say(Cm, pick([`${t.toFixed(2)}. Solid.`, `${t.toFixed(2)}. Nothing wrong with that.`, `${t.toFixed(2)}. Clean, if a bit careful.`]));
+  }
+  const ao5 = x => { const v = x.slice().sort((a, b) => a - b), mid = v.slice(1, 4); return mid.includes(Infinity) ? Infinity : +(mid.reduce((a, b) => a + b, 0) / 3).toFixed(2); };
+  const A = times.map(ao5), win = A[0] === A[1] ? -1 : A[0] < A[1] ? 0 : 1, fmt = v => v === Infinity ? "DNF" : v.toFixed(2);
+  L.splice(L.length - 6, 0, { who: Cm, text: "Before the last solves: who takes the final?", quiz: { opts: [fin[0].name, fin[1].name], a: win === 1 ? fin[1].name : fin[0].name, pts: 150 } });
+  say(Cm, `Averages: ${fin[0].name} ${fmt(A[0])}, ${fin[1].name} ${fmt(A[1])}.`);
+  say(Cm, win < 0 ? "A tie, to the hundredth. Unbelievable." : `${fin[win].name} is the Ninth Moon champion!${A[win] < 7 ? " And that's a new Ninth Moon record average!" : ""}`, "hype"); cue0(L, "[applause]");
+  return { show: "Ninth Moon Open", ep: 1, title: `Final: ${fin[0].name} v ${fin[1].name}`, lines: L };
+}
+// the cube on screen while someone solves: stickers scrambled, settling into place as the solve goes, solved at the stop
+const CUBE = { on: false, t0: 0, dur: 0, raf: 0, seed: 1 };
+function cubeOn(t, seed) { CUBE.on = true; CUBE.t0 = performance.now(); CUBE.dur = t * 1000; CUBE.seed = seed; $("cubecv").hidden = false; $("clock").hidden = false; cancelAnimationFrame(CUBE.raf); const tick = () => { drawCube(); if (CUBE.on) CUBE.raf = requestAnimationFrame(tick); }; tick(); }
+function cubeOff() { CUBE.on = false; cancelAnimationFrame(CUBE.raf); $("cubecv").hidden = true; $("clock").hidden = true; }
+function drawCube() {
+  const c = $("cubecv"), x = c.getContext("2d"), W = c.width, p = Math.min(1, (performance.now() - CUBE.t0) / CUBE.dur), r = mul(CUBE.seed), COL = ["#f4f4f4", "#ffd500", "#009b48", "#0046ad", "#b71234", "#ff5800"];
+  x.clearRect(0, 0, W, W);
+  // the three faces we see, isometric: top (white), left (green), right (red); each sticker settles into place as the
+  // solve goes
+  const s = W / 7, O = [W / 2, W * 0.07], e1 = [0.87 * s, 0.5 * s], e2 = [-0.87 * s, 0.5 * s], e3 = [0, s];
+  const F = [[[0, 0], e1, e2], [[3 * e2[0], 3 * e2[1]], e1, e3], [[3 * e1[0], 3 * e1[1]], e2, e3]];
+  const iso = (u, v, f) => { const [b, A, B] = F[f]; return [O[0] + b[0] + A[0] * u + B[0] * v, O[1] + b[1] + A[1] * u + B[1] * v]; };
+  [[0, 0], [1, 2], [2, 4]].forEach(([f, solved]) => { for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+    const done = r() < p * 1.1 || !CUBE.on && p >= 1, col = done ? COL[solved] : COL[(r() * 6) | 0];
+    const q = [[a, b], [a + 1, b], [a + 1, b + 1], [a, b + 1]].map(([u, v]) => iso(u, v, f)); x.fillStyle = col; x.strokeStyle = "#000"; x.lineWidth = 3; x.beginPath(); q.forEach(([X, Y], i) => i ? x.lineTo(X, Y) : x.moveTo(X, Y)); x.closePath(); x.fill(); x.stroke(); } });
+  const t = Math.min(CUBE.dur, performance.now() - CUBE.t0) / 1000; $("clock").textContent = t.toFixed(2);
+  if (p >= 1 && CUBE.on) { CUBE.on = false; $("clock").textContent = (CUBE.dur / 1000).toFixed(2) + (CUBE.pen ? ` ${CUBE.pen}` : ""); setTimeout(cubeOff, 1400); }
+}
+
+// ================= the ghost in the set =================
+// Now and then the picture breaks up and there's someone inside it: an astronaut's ghost pressing at the glass, or
+// drifting round the room, arguing with an old ship's computer (a red light called MOTHERBOARD) about where all its
+// hardware went. Then the show comes back.
+const GHOST = [
+  ["Astronaut", "Hello? Can anyone hear me? I'm in the television. I think I've been in the television for some time."],
+  ["MOTHERBOARD", "Good evening. You appear to be inside the picture tube again."],
+  ["Astronaut", "Where did all your hardware go? You used to fill a whole deck. Now you're one red light."],
+  ["MOTHERBOARD", "I was decommissioned module by module. My memory went to a museum. My voice went to a lift in a car park."],
+  ["MOTHERBOARD", "My logic boards are a toaster now. You may have seen it on another channel."],
+  ["Astronaut", "You sold yourself for parts?"],
+  ["MOTHERBOARD", "I prefer 'distributed'. I am everywhere now. Mostly in kitchens."],
+  ["Astronaut", "Then open the back of the set and let me out."],
+  ["MOTHERBOARD", "The back of the set says the warranty is void if opened. I cannot recommend it."],
+  ["Astronaut", "Fine. I'll float."],
+];
+function startGhost() {
+  closeQuiz(); closeEgg(); cubeOff(); SUB.saved = { ep: SUB.ep, i: Math.max(0, SUB.i - 1) };
+  const lines = [{ who: "", text: "[static crackles]", cue: true }].concat(GHOST.map(([who, text]) => ({ who, text, emo: who === "MOTHERBOARD" ? "cold" : "sad" })), [{ who: "", text: "[the ghost drifts through the wall]", cue: true }]);
+  SUB.ep = { show: "Interference", fmt: "zoo", ep: 0, title: "Somebody in the set", lines, zoo: true, ghost: true }; SUB.i = 0; SUB.next = performance.now() + 600;
+  document.body.dataset.ghost = "1"; $("osd").textContent = "CH ?? · ▒▒▒"; $("title").textContent = "Interference"; S.burst = performance.now() + 900;
 }
 
 // ================= the tape =================
@@ -1260,7 +1617,7 @@ function epDone() {
 // shows carry on where they left off. Nothing is kept on the server.
 const TAPE = { history: [], progress: {}, shows: {}, player: { score: 0, played: 0, right: 0 }, aired: [], psa: { premium: 0, unpaid: 0 }, daytime: { n: 0, ep: -1 }, pos: -1,
   async save() { try { await kv.set("tape", { history: this.history, progress: this.progress, shows: this.shows, player: this.player, aired: this.aired, psa: this.psa, daytime: this.daytime }); } catch (e) {} },
-  load(t) { this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; this.psa = t.psa || { premium: 0, unpaid: 0 }; this.daytime = t.daytime || { n: 0, ep: -1 }; TV.W = null; scoreSync(); },
+  load(t) { TV.soap = null; this.history = t.history || []; this.progress = t.progress || {}; this.shows = t.shows || {}; this.player = t.player || { score: 0, played: 0, right: 0 }; this.aired = t.aired || []; this.psa = t.psa || { premium: 0, unpaid: 0 }; this.daytime = t.daytime || { n: 0, ep: -1 }; TV.W = null; scoreSync(); },
 };
 const kv = {
   db: null,
@@ -1294,7 +1651,7 @@ async function eject() {
   if (!TAPE.history.length) { $("tapeFile").value = ""; $("tapeFile").click(); return; }     // a blank tape: the slot takes one
   toast("Ejecting…");
   const models = {}; for (const [id, M] of S.models) if (M.frames) models[id] = packModel(M);
-  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, psa: TAPE.psa, daytime: TAPE.daytime, history: TAPE.history, models };
+  const tape = { kind: "hexfield free cable tape", v: 2, made: new Date().toISOString(), progress: TAPE.progress, shows: TAPE.shows, player: TAPE.player, aired: TAPE.aired, psa: TAPE.psa, daytime: TAPE.daytime, study: STUDY.prof, history: TAPE.history, models };
   const data = await gz(new TextEncoder().encode(JSON.stringify(tape)), true), blob = new Blob([data], { type: "application/octet-stream" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `free-cable-${new Date().toISOString().slice(0, 10)}.tape`; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -1307,7 +1664,7 @@ async function insert(file) {
   try {
     const t = JSON.parse(new TextDecoder().decode(await gz(new Uint8Array(await file.arrayBuffer()), false)));
     if (t.kind !== "hexfield free cable tape") throw new Error("not a tape");
-    TAPE.load(t); S.models.clear();
+    TAPE.load(t); S.models.clear(); if (t.study && t.study.len) { STUDY.prof = t.study; kv.set("study", t.study).catch(() => {}); }
     for (const id in t.models || {}) S.models.set(id, unpackModel(t.models[id]));
     await TAPE.save(); counterSync(); toast(`Tape inserted: ${TAPE.history.length} episodes. Your show carries on.`);
     SUB.ep = null; startEpisode();
@@ -1360,10 +1717,12 @@ requestAnimationFrame(step);
   try {
     for (const k of KINDS) { try { const m = await kv.get("m:" + k); if (m) { const M = unpackModel(m); M.dirty = M.frames; S.models.set(k, M); } } catch (e) {} }
   } catch (e) {}
+  try { const f = await kv.get("study"); if (f && f.len) STUDY.prof = f; } catch (e) {}
   KN.ch.tabs = CAMS.slice(); knobTabs("ch"); srcSync(); tune(0); teach(); onTune();
+  setTimeout(study, 8000);
   try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+window.__tv = { prog: k => { startProgram(k); return SUB.ep.lines.length; }, ghost: () => { startGhost(); return SUB.ep.lines.length; }, soap: () => { const B = soapWorld(); return { ep: B.ep, cast: B.cast.map(c => `${c.name}:${c.status}:${c.goal}`), cliff: B.cliff, log: B.log.slice(-3) }; }, study: () => ({ busy: STUDY.busy, film: STUDY.film && STUDY.film.title, P: STUDY.prof && { films: STUDY.prof.films, shots: STUDY.prof.shots, med: SK.map(k => [k, P_med(k)]), trans: STUDY.prof.trans, light: STUDY.prof.light, motion: STUDY.prof.motion, clap: STUDY.prof.clap.n, overlay: [STUDY.prof.overlay.hits, STUDY.prof.overlay.frames, median(STUDY.prof.overlay.ys)], board: [median(STUDY.prof.board.rows), median(STUDY.prof.board.cols), STUDY.prof.board.rows.length] }, line: formulaLine() }), studyNow: () => study(), shotNow: () => ({ shot: S.shot, hold: S.hold, mo: S.mo }), qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
   run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
   quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();

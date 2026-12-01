@@ -473,7 +473,27 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - otherwise: the stage.
   
   It's tinted from shadow to light through the studio's three hues, so the colour holds, and taught to that kind of shot. Once there is film, the crowd is made of the people in it: each audience member is cut from the middle of a frame and lit in its row's colour. The film being learnt from is credited and linked under the picture.
-- **The director:** on Live, the show's lines call for shots: a question, an answer or the standings cut to the board; applause, bells and gasps to the crowd; the theme, the title, the studio and the journey segments to the stage; each speaker to a close-up of their kind (robot, alien or human). The Close-up camera follows whoever is speaking.
+- **The formula:** the cable studies real game shows, then directs by what it learnt.
+  - **What it watches:** public-domain 1950s shows on archive.org (Name That Tune, Beat the Clock, The Price Is Right…), listed by `/tv/study` and streamed through `/tv/vid` for analysis only. Only shows from before 1978 are used, and the footage is never shown. It watches two and a half minutes of each of up to five, silently, in the background, at double speed.
+  - **What it measures:**
+    - pacing (cuts, from the picture's histogram jumping), and so how long each kind of shot lasts;
+    - the kind of shot (board, crowd, close-up or stage), and which kind follows which;
+    - each kind's lighting (brightness and contrast);
+    - camera motion (pan, tilt and zoom, frame to frame);
+    - applause in the soundtrack (bright broadband noise, held; only with the sound on), how long it lasts and what's on screen;
+    - the board's rows and columns;
+    - captions in the lower third, and where they sit.
+  - **How it uses it:** once it has 15 shots, Live is directed by the formula, strictly:
+    - every shot is held for a length drawn from what it learnt for that kind, then cut to the kind it learnt comes next (a close-up of whoever is talking);
+    - lines can only cut once half the usual length has passed (a question still cuts straight to the board);
+    - each shot is lit and moved like its kind was;
+    - applause lasts as long as theirs did;
+    - the board has their rows and columns;
+    - captions appear where theirs did: a name strap the first time someone speaks, the scores after each answer.
+  - **Tested** on the live site, three shows gave 24 shots: close-ups held about 13 seconds and stage shots about 6.4. 1950s television held its shots.
+  
+  The status line under the picture shows what it's studying, or the formula. The formula is kept in the browser and on the tape.
+- **The director:** on Live, without a formula yet, the show's lines call for shots: a question, an answer or the standings cut to the board; applause, bells and gasps to the crowd; the theme, the title, the studio and the journey segments to the stage; each speaker to a close-up of their kind (robot, alien or human). The Close-up camera follows whoever is speaking.
 - **Colour:** the dream is in colour from the start. On Colour, the three primaries each come from their own buffer, refreshed at its own rate: red every frame, green every second frame, blue every third. Where the dream holds still they agree, its own colour shows, and it's lifted a little; where it moves they fall out of step and split into fringes. The dream is painted a slice of lines a frame, so the scan beats against the three rates.
 - **Hand, as penmanship:** the Hand picture draws a little each frame, and every few seconds starts a fresh drawing from the latest dream over the last one as it fades. A drawing is built in this order:
   1. a soft glaze of the dream's own colours;
@@ -505,7 +525,7 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
 - **The shows' sounds** (on Hiss or Voice): the show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. There are also:
   - applause, laughter, bells, a buzzer, a jingle and a break sting;
   - sparks, static, an ominous hum, floating and a clock running backwards.
-- **Sometimes the channel is you:** about one turn of the dial in five (never the first), the room goes dark and aliens watch through the glass. The picture is your room as they see it: a white room, a glowing floor, a television, someone on a sofa watching it, and the reflections of their heads. A docent narrates ("Note how it watches its little screen. It believes it is the one watching."). After three lines, or when you turn the dial, the show carries on from where it was.
+- **Sometimes the channel is you:** about one turn of the dial in six (never the first), the room goes dark and aliens watch through the glass. The picture is your room as they see it: a white room, a glowing floor, a television, someone on a sofa watching it, and the reflections of their heads. A docent narrates ("Note how it watches its little screen. It believes it is the one watching."). After three lines, or when you turn the dial, the show carries on from where it was.
 - **In the corners:**
   - **Top right:** the show's logo and the episode's title.
   - **Bottom right:** each channel's station logo, generated like the show's (Free Cable Live, KZRP Crowdcast, Channel Zib, The Board Network, Moonbase One, and YOU-TV).
@@ -520,6 +540,21 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - **"The Precrastinator: Ready to Solve Life":** the reverse. A contestant finds every answer instantly but can never check one ("I married the first person I found").
   
   Each has a quiz for you. Each then answers the philosophy plainly, with no maths, before a ten-second timer on screen runs out: knowing a good answer when you see it isn't the same as having one; finding takes luck or insight, and nobody has shown insight can be made into a routine; whether finding can always be turned into knowing is the open question. Specials go on the tape too.
+- **The schedule:** the channel runs programmes in turn: the game show, Ninth Moon Bay, the game show, Gravity Stage, the game show, the Ninth Moon Open. Dr. Glib follows every fourth game show, and the breaks come between them.
+- **Ninth Moon Bay:** a soap that writes itself on "but" and "therefore", with five residents of a beach town on the Ninth Moon.
+  - **Each act:** someone goes after what they want, BUT something stops them, THEREFORE they want something new ("Then I'll make Throx pay.").
+  - **What stops them:** a rival walks in, a secret comes out, a hover-car crashes outside, someone was listening at the door, or the one they love wakes up in hospital and doesn't know them.
+  - **Consequences carry over:** feelings, hospital stays, leaving the Bay (and coming back changed), and new goals.
+  - **The cliffhanger:** every episode ends on a BUT with no THEREFORE yet (a slap, a collapse, a stranger claiming to be a twin, a door opening on someone from the past). The next episode opens with what happens.
+  - **The pacing:** daytime-soap pacing, with held reaction close-ups ("[a long look]"), a three-note dramatic sting, a freeze frame, and lines given a third more time. Each line carries an emotion (angry, sad, shocked, tender, cold, determined), and on Voice the speech's pitch and speed follow it.
+  - **Quiz:** a question about something that happened earlier in the episode.
+- **Gravity Stage:** a variety obstacle show with the genre's conventions as they are, just alien. Giant captions pop over the picture ("STAGE 2 CLEAR!!", "SPLASH!!"), a reaction panel shouts from a box in the corner ("Eeeeh?!"), and the host yells, with gongs, boings and splashes. Three of the game show's contestants take on four stages, each harder than the last, and a complete clear is rare. You guess whether the third will clear stage 2.
+- **The Ninth Moon Open:** a 3×3 cube final run exactly as cubers run it.
+  - **The format:** random 20-move scrambles shown on screen, inspection, five solves each, and the average of five with the best and worst dropped.
+  - **The solves:** each one is timed live (a green timer counting, an isometric cube whose stickers settle into place as the solve goes). Finalists have their own pace and spread, so some solves are slow and some are hype: a last-layer skip, a lockup, a +2, a DNF.
+  - **Results:** the commentator calls each time like a real stream, and the averages decide the champion (and a "Ninth Moon record" under 7 seconds). You call the winner before the last solves.
+- **Orbit Cola:** an original cola is everywhere, as a grounding presence. A can sits on the host's desk, residents of the Bay sip it, Gravity Stage is brought to you by it ("Stay grounded!!"), and its logo fades into a corner for a moment once a programme (never a flash).
+- **Interference:** about one turn of the dial in eight, the picture breaks up and there's someone inside the set. An astronaut's ghost presses at the glass from inside and drifts round the room, arguing with MOTHERBOARD, an old ship's computer reduced to one red light, about where all its hardware went ("My logic boards are a toaster now"). Both characters are original. Then the show comes back where it was.
 - **Public service announcements and Galactic Premium:** every other break is an Intergalactic Public Service Announcement ("Only you can prevent black holes").
   - **The offer:** (these now take the third of each three breaks, after the Q-Morse 3000 and an advert) each one opens by offering Galactic Premium, "the service that does not run this service", for points from your quiz score. It's never money, and it costs ★150 plus ★50 for each one you've sat through, capped at six.
   - **Pay:** the announcement stops, and the next three breaks are adverts only.

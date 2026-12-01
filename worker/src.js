@@ -56,6 +56,8 @@ export default {
     if (url.pathname === "/vis" || url.pathname === "/vis/") return new Response(req.method === "HEAD" ? null : VISPAGE, { headers: PAGE_HEADERS });
     if (url.pathname === "/arcade" || url.pathname === "/arcade/") return new Response(req.method === "HEAD" ? null : ARCADE, { headers: PAGE_HEADERS });
     if (url.pathname === "/tv/img") return tvImg(url);
+    if (url.pathname === "/tv/study") { try { return json(await studyList()); } catch (err) { return json({ error: "archive.org didn't answer" }, 502); } }
+    if (url.pathname === "/tv/vid") return studyVid(req, url);
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   },
 };
@@ -207,6 +209,42 @@ async function tvChannels() {
 }
 async function tvList() {
   try { return json(await tvChannels()); } catch (err) { return json({ error: "archive.org didn't answer" }, 502); }
+}
+// ----- shows to study: public-domain game and quiz shows (and television programmes) on archive.org, each with a small
+// MP4. The cable watches a few minutes of each, silently, to learn the formula: how long shots last, what kind they
+// are, how they're lit and moved, when the crowd reacts, how the board is laid out, and what sits on screen.
+let studyCache = null;
+async function studyList() {
+  if (studyCache && Date.now() - studyCache.at < 6 * 3600000) return studyCache.list;
+  const q = '(subject:"game show" OR subject:"game shows" OR subject:"quiz show" OR subject:"quiz shows" OR subject:"television game shows" OR title:quiz OR title:"game show" OR subject:"television programs" OR subject:"variety shows") AND mediatype:movies AND licenseurl:*publicdomain*';
+  const r = await fetch("https://archive.org/advancedsearch.php?q=" + encodeURIComponent(q) + "&fl[]=identifier&fl[]=title&fl[]=year&fl[]=licenseurl&rows=60&sort[]=downloads+desc&output=json");
+  const docs = ((await r.json()).response || {}).docs || [], list = [];
+  // old shows only: modern uploads sometimes carry a public-domain tag they shouldn't
+  const old = d => (!d.year || Number(String(d.year).slice(0, 4)) < 1978) && !/syfy|\bS\d\dE\d\d\b|x264|1080p|720p|HDTV|WEB-?DL/i.test(String(d.title || "") + " " + d.identifier);
+  for (const d of docs.filter(d => /publicdomain|zero/i.test(String(d.licenseurl || "")) && old(d) && !/cigar|tobacco|lucky strike|chesterfield|camel|marlboro|pall mall|old gold/i.test(String(d.title || "")))) {
+    if (list.length >= 8) break;
+    try {
+      const m = await (await fetch("https://archive.org/metadata/" + encodeURIComponent(d.identifier) + "/files")).json();
+      const mp4 = (m.result || []).filter(f => /\.mp4$/i.test(f.name) && Number(f.size || 0) > 0 && Number(f.size) < 400e6).sort((a, b) => Number(a.size) - Number(b.size))[0];
+      if (!mp4 || /S\d\dE\d\d|x264|WEB|HDTV/i.test(mp4.name)) continue;
+      list.push({ id: d.identifier, title: String(d.title || d.identifier).slice(0, 120), year: String(d.year || ""), file: mp4.name, size: Number(mp4.size), length: Number(mp4.length || 0) });
+    } catch (e) {}
+  }
+  if (list.length) studyCache = { at: Date.now(), list };
+  return list;
+}
+// a studied film's video, streamed through with its ranges (only films on the study list)
+async function studyVid(req, url) {
+  try {
+    const id = url.searchParams.get("id") || "", f = url.searchParams.get("f") || "";
+    const it = (await studyList()).find(c => c.id === id && c.file === f); if (!it) return json({ error: "No such film." }, 404);
+    const h = {}; const range = req.headers.get("range"); if (range && /^bytes=\d*-\d*$/.test(range)) h.range = range;
+    const r = await fetch("https://archive.org/download/" + encodeURIComponent(id) + "/" + f.split("/").map(encodeURIComponent).join("/"), { headers: h });
+    if (!r.ok && r.status !== 206) return json({ error: "archive.org didn't answer" }, 502);
+    const out = new Headers({ "content-type": "video/mp4", "accept-ranges": "bytes", "cache-control": "public, max-age=86400" });
+    for (const k of ["content-length", "content-range"]) { const v = r.headers.get(k); if (v) out.set(k, v); }
+    return new Response(r.body, { status: r.status, headers: out });
+  } catch (err) { return json({ error: "archive.org didn't answer" }, 502); }
 }
 async function tvImg(url) {
   try {
