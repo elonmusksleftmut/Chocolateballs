@@ -259,6 +259,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <canvas id="pulse" hidden></canvas>
       <canvas id="trail"></canvas>
       <canvas id="gl" hidden></canvas>
+      <canvas id="illu" hidden></canvas>
       <canvas id="memo" class="memo" width="128" height="128" hidden></canvas>
       <canvas id="heads"></canvas>
       <div class="busy" id="busy" hidden>Working</div>
@@ -347,6 +348,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mSkip" type="button">New field</button>
       <button id="mView" type="button">Change view</button>
       <button id="mPulse" type="button" aria-pressed="false">Pulse</button>
+      <button id="mIll" type="button" aria-pressed="false">Illusion</button>
       <button id="mTv" type="button">Channels</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
@@ -2253,6 +2255,9 @@ uniform sampler2D u_acc; uniform sampler2D u_ndl; uniform float u_lod; uniform f
 uniform float u_hand; uniform vec3 u_ground;
 uniform float u_pon; uniform float u_rows; uniform vec3 u_sA; uniform vec3 u_sB; uniform vec3 u_c1; uniform vec3 u_c2;
 uniform vec3 u_o1; uniform vec3 u_o2;   // hold, void, claim for the first-order and second-order stripes
+uniform float u_ill; uniform float u_illOff; uniform float u_illRow;
+const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
+int hueOf(vec3 c) { float h = atan(sqrt(3.0) * (c.g - c.b), 2.0 * c.r - c.g - c.b); return int(mod(floor(h / 6.2831853 * 6.0 + 0.5) + 6.0, 6.0)); }
 in vec2 v_uv; out vec4 o;
 // hue-preserving tone map: the brightest channel is compressed and the others follow, so overlaps keep their colour
 vec3 tm(vec3 a, float k) { float m = max(a.r, max(a.g, a.b)); return m > 1e-6 ? a * ((1.0 - exp(-m * k)) / m) : vec3(0.0); }
@@ -2290,6 +2295,19 @@ void main() {
     c *= 1.0 + 0.35 * max(f1 * u_o1.z, f2 * u_o2.z);
   }
   o = vec4(c + bg * (1.0 - max(c.r, max(c.g, c.b))), 1.0);
+  if (u_ill > 0.5) {
+    // the Illusion: the light becomes grey mass locked to a grid of rainbow rows that drift up; inside the mass only the
+    // rows of the colour the light was pass through, so the grey takes that colour from the rows running through it
+    vec2 px = gl_FragCoord.xy; float rh = u_illRow, ry = floor(px.y / rh + u_illOff);
+    vec2 cell = vec2(floor(px.x / rh) + 0.5, (ry - u_illOff + 0.5)) * rh / vec2(textureSize(u_acc, 0));
+    vec3 q = vec3(0.0); for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) q += tm(textureLod(u_acc, cell + vec2(float(i), float(j)) * rh / vec2(textureSize(u_acc, 0)), 1.0).rgb, k);
+    q /= 9.0; float m = max(q.r, max(q.g, q.b)), mass = smoothstep(0.04, 0.2, m);
+    int row = int(mod(ry, 6.0)); vec3 band = HUES[row];
+    float lum = dot(q, vec3(0.3, 0.59, 0.11)) / max(m, 1e-3);
+    vec3 region = textureLod(u_acc, cell, 4.5).rgb;            // a region agrees on one colour
+    vec3 inside = row == hueOf(region) ? band * 0.9 : vec3(0.3 + 0.32 * m + 0.1 * lum);
+    o = vec4(mix(band * 0.34, inside, mass), 1.0);
+  }
 }`;
 function glProg(vs, fs) {
   const gl = GLR.gl, mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -2533,7 +2551,8 @@ function composite(T, outFbo, w, h, dim) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.acc.tex); gl.uniform1i(U(P.comp, "u_acc"), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.ndl.tex); gl.uniform1i(U(P.comp, "u_ndl"), 1);
   gl.activeTexture(gl.TEXTURE0);
-  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt); gl.uniform1f(U(P.comp, "u_hand"), HAND.A); pulseUniforms(gl, P); gl.uniform3f(U(P.comp, "u_ground"), HAND.ground[0] / 255, HAND.ground[1] / 255, HAND.ground[2] / 255);
+  gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt); gl.uniform1f(U(P.comp, "u_hand"), HAND.A); pulseUniforms(gl, P);
+  gl.uniform1f(U(P.comp, "u_ill"), ILL.on ? 1 : 0); if (ILL.on) { gl.uniform1f(U(P.comp, "u_illOff"), ILL.off[0]); gl.uniform1f(U(P.comp, "u_illRow"), Math.max(3, Math.round(glc.width / 120))); } gl.uniform3f(U(P.comp, "u_ground"), HAND.ground[0] / 255, HAND.ground[1] / 255, HAND.ground[2] / 255);
   gl.uniform1f(U(P.comp, "u_ndlOn"), set.memView && view.space === "3d" ? 1 : 0); gl.uniform1f(U(P.comp, "u_dim"), dim);
   gl.bindVertexArray(GLR.empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -2563,7 +2582,7 @@ function renderGL() {
   if (GLR.ndlStale) set.memView = false;
   composite(T, null, w, h, dim);
   set.memView = keepNdl;
-  drawOverlays(mats, w / (S * dpr), dim);
+  if (!ILL.on) drawOverlays(mats, w / (S * dpr), dim);
   gl.bindVertexArray(null);
 }
 // a square still rendered off-screen at up to 4096 px from the stored geometry
@@ -2660,7 +2679,7 @@ function strokeSegs(L, s) {
     const key = (s[k + 6] * 3 + zb) * 3 + cls;
     let b = buckets.get(key); if (!b) buckets.set(key, b = []); b.push(i);
   }
-  const tctx = PULSE.on && !view.gl ? pulseLayer(L).getContext("2d") : window.tctxMain;
+  const tctx = (PULSE.on || ILL.on) && !view.gl ? pulseLayer(L).getContext("2d") : window.tctxMain;
   tctx.globalCompositeOperation = L.blend.op; tctx.lineCap = "round"; tctx.lineJoin = "round";
   const lw = 1.2 * W / S, glaze = 1 - A * (1 - HAND.glaze), wcls = [1 - 0.3 * A, 1 + 0.5 * A, 1 - 0.15 * A];
   for (const [key, idx] of buckets) {
@@ -2691,7 +2710,97 @@ function canvasAfterglow(steps) {
   if (!k) return;
   tctx.globalCompositeOperation = "destination-out"; tctx.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; tctx.fillRect(0, 0, W, W);
   tctx.globalCompositeOperation = "source-over";
-  if (PULSE.on) for (const L of view.layers) if (L.pc) { const x = L.pc.getContext("2d"); x.globalCompositeOperation = "destination-out"; x.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; x.fillRect(0, 0, W, W); x.globalCompositeOperation = "source-over"; }
+  if (PULSE.on || ILL.on) for (const L of view.layers) if (L.pc) { const x = L.pc.getContext("2d"); x.globalCompositeOperation = "destination-out"; x.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; x.fillRect(0, 0, W, W); x.globalCompositeOperation = "source-over"; }
+}
+// ================= Illusion =================
+// The scene is drawn as grey mass, and its colour comes from a grid of rainbow rows running through it:
+//  - each layer becomes a solid grey body, locked to the grid so its edges run along the rows or cross them at right
+//    angles, with nothing placed off the grid;
+//  - behind it, each depth has its own array of horizontal rows cycling through six hues;
+//  - inside a body, only the rows of the colour that part of the layer was drawn in pass through, and every other row is
+//    grey, so the grey takes that colour from the rows running through it (Munker-White assimilation), and the front
+//    body hides the ones behind;
+//  - the arrays move in three directions: the back one drifts up, the middle one down, and the front one streams out
+//    from eye level, like flying over a striped floor;
+//  - speed is closeness: each layer's rows move at a speed set by how fast that layer is drawing, and the fastest
+//    layer is the front, so the stripe speeds and the depth order follow the sim's own motion.
+// Depth mode, where all light shares one buffer, gets one body and one array, drawn in its final pass.
+const ILL = { on: false, gl: null, P: null, tex: [], small: [], off: [0, 0, 0], t: 0 };
+const ILL_FS = `#version 300 es
+precision highp float; in vec2 v_q; out vec4 o;
+uniform sampler2D u_t0; uniform sampler2D u_t1; uniform sampler2D u_t2; uniform int u_n; uniform float u_rows; uniform vec3 u_off; uniform vec3 u_dir; uniform vec3 u_hue;
+const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
+int hueOf(vec3 c) { float h = atan(sqrt(3.0) * (c.g - c.b), 2.0 * c.r - c.g - c.b); return int(mod(floor(h / 6.2831853 * 6.0 + 0.5) + 6.0, 6.0)); }
+// which row of a layer's array this point is in, and where that row's grid cell is centred
+// dir 0: drifting up, 1: drifting down, 2: streaming out from eye level
+float rowOf(vec2 q, float off, float dir, out float cy) {
+  if (dir < 1.5) { float r = floor(q.y * u_rows + off); cy = (r - off + 0.5) / u_rows; return r; }
+  float d = abs(q.y - 0.5) + 0.02, z = 0.5 / d, r = floor(z * 1.6 - off); cy = q.y; return r;
+}
+vec4 tap(int i, vec2 p) { return i == 0 ? texture(u_t0, p) : i == 1 ? texture(u_t1, p) : texture(u_t2, p); }
+void main() {
+  vec2 q = vec2(v_q.x, 1.0 - v_q.y);
+  float cyb; float rb = rowOf(q, u_off.x, u_dir.x, cyb);
+  vec3 col = HUES[int(mod(rb, 6.0))] * 0.34;
+  for (int i = 0; i < 3; i++) {
+    if (i >= u_n) break;
+    float off = i == 0 ? u_off.x : i == 1 ? u_off.y : u_off.z, dir = i == 0 ? u_dir.x : i == 1 ? u_dir.y : u_dir.z, cy;
+    float r = rowOf(q, off, dir, cy);
+    vec2 cell = vec2((floor(q.x * u_rows) + 0.5) / u_rows, cy);
+    vec4 a = vec4(0.0); float s = 1.2 / u_rows;
+    for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) a += tap(i, cell + vec2(float(dx), float(dy)) * s);
+    a /= 9.0; float mass = smoothstep(0.05, 0.22, a.a);
+    int want = int(i == 0 ? u_hue.x : i == 1 ? u_hue.y : u_hue.z);    // each body projects one colour, its own
+    int row = int(mod(r, 6.0)); vec3 band = HUES[row];
+    vec3 inside = row == want ? band * 0.9 : vec3(0.32 + 0.3 * a.a);
+    col = mix(col, inside, mass);
+  }
+  o = vec4(col, 1.0);
+}`;
+function illInit() {
+  if (ILL.gl) return ILL.gl;
+  const cv = $("illu"), gl = cv.getContext("webgl2", { premultipliedAlpha: false }); if (!gl) return null;
+  const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, SKIN_BG_VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, ILL_FS)); gl.linkProgram(P);
+  if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
+  ILL.gl = gl; ILL.P = P; ILL.vao = gl.createVertexArray();
+  for (let i = 0; i < 3; i++) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); ILL.tex.push(t);
+    const c = document.createElement("canvas"); c.width = c.height = 512; ILL.small.push(c); }
+  return gl;
+}
+function illFrame(now) {
+  if (!ILL.on || !view) return;
+  const dt = ILL.t ? Math.min(0.1, (now - ILL.t) / 1000) : 0; ILL.t = now;
+  // speed is closeness: order the layers by how fast they draw, slowest at the back
+  const order = view.layers.filter(L => L.visible).slice().sort((a, b) => (a.spd || 0) - (b.spd || 0)).slice(-3);
+  const top = Math.max(1e-3, ...order.map(L => L.spd || 0));
+  const speeds = order.map(L => 0.4 + 3.2 * (L.spd || 0) / top);   // rows a second
+  order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * (i === 0 ? 1 : i === 1 ? -1 : 1); });
+  if (view.gl) { $("illu").hidden = true; ILL.off[0] += 0; return; }
+  const gl = illInit(); if (!gl) return;
+  const cv = $("illu"); cv.hidden = false; if (cv.width !== Math.min(HW, 1024)) cv.width = cv.height = Math.min(HW, 1024);
+  order.forEach((L, i) => {
+    const sm = ILL.small[i], x = sm.getContext("2d"); x.clearRect(0, 0, 512, 512); if (L.pc) x.drawImage(L.pc, 0, 0, 512, 512);
+    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, ILL.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sm);
+  });
+  gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(ILL.P); const u = n => gl.getUniformLocation(ILL.P, n);
+  gl.uniform1i(u("u_t0"), 0); gl.uniform1i(u("u_t1"), 1); gl.uniform1i(u("u_t2"), 2); gl.uniform1i(u("u_n"), order.length);
+  gl.uniform1f(u("u_rows"), 112); gl.uniform3f(u("u_off"), ILL.off[0], ILL.off[1], ILL.off[2]);
+  const dirs = order.length === 3 ? [0, 1, 2] : order.length === 2 ? [0, 2, 0] : [2, 0, 0]; gl.uniform3f(u("u_dir"), dirs[0], dirs[1], dirs[2]);
+  // each body's colour: its layer's own leading colour, moved to the next free hue if another body has it (exclusive)
+  const taken = new Set(), hues = order.map(L => { const [r, g, b] = L.colors[0].rgb.map(v => v / 255); let k = ((Math.round(Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) / (2 * Math.PI) * 6) % 6) + 6) % 6; while (taken.has(k)) k = (k + 1) % 6; taken.add(k); return k; });
+  while (hues.length < 3) hues.push(0); gl.uniform3f(u("u_hue"), hues[0], hues[1], hues[2]);
+  gl.bindVertexArray(ILL.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+function setIllusion(v) {
+  ILL.on = v; $("mIll").setAttribute("aria-pressed", String(v)); ILL.t = 0;
+  heads.style.visibility = v ? "hidden" : "";
+  if (!view) return;
+  if (v && !view.gl) { for (const L of view.layers) pulseLayer(L); const f = view.layers[view.layers.length - 1]; if (f && !PULSE.on) f.pc.getContext("2d").drawImage(trail, 0, 0); }
+  if (!v) {
+    $("illu").hidden = true;
+    if (!PULSE.on && !view.gl) { const T = tctxMain; T.clearRect(0, 0, W, W); for (const L of view.layers) if (L.pc) { T.globalCompositeOperation = L.blend.op; T.drawImage(L.pc, 0, 0); } T.globalCompositeOperation = "source-over"; for (const L of view.layers) L.pc = null; }
+  }
 }
 // ================= Pulse =================
 // Light that pulses slowly, never faster than 2.5 times a second and always in smooth fades (fast or hard flicker can
@@ -2745,7 +2854,7 @@ function pulseUniforms(gl, P) {
 // the flat view: stripes under the trails, then the layers stacked at their pulse strengths, the back one interrupted
 // where the front lies over it on the front's beat
 function pulseFrame(now) {
-  if (!PULSE.on || !view) return;
+  if (!PULSE.on || !view || ILL.on) return;
   const S = pulseState(now); if (view.gl) { $("pulse").hidden = true; return; }
   const pc = $("pulse"); pc.hidden = false; if (pc.width !== HW) pc.width = pc.height = HW;
   const x = pc.getContext("2d"), rh = S.rows, rgb = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`, g = HAND.A > 0 ? HAND.ground : [5, 6, 10];
@@ -2875,6 +2984,7 @@ function drawStructures() {
 // every layer keeps its own step; a remote layer's segments are only drawn once (newer births than already shown)
 function drawLayerSegs(L, s) {
   if (!s || !s.length) return;
+  L.spd = (L.spd || 0) * 0.97 + (s.length / 8) * 0.03;   // how fast this layer is drawing: the Illusion reads it as closeness
   SFX.segs(L, s);
   for (let k = 7; k < s.length; k += 8) if (s[k] > L.lastBirth) L.lastBirth = s[k];
   if (view.gl) ringAppend(L, s); else { (L.pend = L.pend || []).push(s); L.pendN = (L.pendN || 0) + s.length / 8; }
@@ -5525,8 +5635,8 @@ function recordFrame() {
   if (!rec.on || !view) return;
   const x = rec.x, w = rec.c.width;
   x.fillStyle = "#05060a"; x.fillRect(0, 0, w, w);
-  if (view.gl) x.drawImage(glc, 0, 0, w, w); else { x.drawImage(rim, 0, 0, w, w); x.drawImage(trail, 0, 0, w, w); }
-  x.drawImage(heads, 0, 0, w, w);
+  if (view.gl) x.drawImage(glc, 0, 0, w, w); else if (ILL.on) x.drawImage($("illu"), 0, 0, w, w); else { if (PULSE.on) x.drawImage($("pulse"), 0, 0, w, w); x.drawImage(rim, 0, 0, w, w); x.drawImage(trail, 0, 0, w, w); }
+  if (!ILL.on) x.drawImage(heads, 0, 0, w, w);
   if (frameNo % 15 === 0) setText($("cornerH"), `● ${dur((performance.now() - rec.t0) / 1000)}`);
 }
 $("bRec").addEventListener("click", () => rec.on ? stopRecording() : startRecording());
@@ -5606,6 +5716,7 @@ $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home()
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
 $("mTv").addEventListener("click", () => { location.href = "/tv"; });
 $("mPulse").addEventListener("click", () => { sheet(false); setPulse(!PULSE.on); });
+$("mIll").addEventListener("click", () => { sheet(false); setIllusion(!ILL.on); });
 $("panelClose").addEventListener("click", () => panelOpen(false));
 $("dSkin").addEventListener("click", () => $("bSkinLab").click());
 $("dRec").addEventListener("click", () => {
@@ -6194,6 +6305,7 @@ function frame(t) {
     dripTick();
     drawHeads();
     pulseFrame(t);
+    illFrame(t);
     recordFrame();
     momentFrame();
     peakFrame();
@@ -6332,7 +6444,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }

@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons:
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Channels, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Illusion, Channels, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -393,6 +393,18 @@ In More, off until you turn it on.
   - **The band sets the clock:** bars set the pulse, calls hold and answers fade. The held colour is the band's key, placed round the circle of fifths; the second order sits a fifth away. Layer rates are half, one, two and four pulses a bar, capped at 2.5 Hz.
   - **The picture talks back:** when complexity emerges, the band moves to the next key at the next bar. When the front layer covers a back one on its beat, that back layer's voice drops out for the beat. The more of the hand the drawing has adopted, the roomier the band's reverb.
   - **Your song:** with a song playing and no band, the cycle follows the song's beat (four beats hold, four fade).
+
+## Illusion
+
+In More. The scene is drawn as grey mass, and its colour comes from a grid of rainbow rows running through it, not from paint on top.
+
+- **Grey mass:** each layer becomes a solid grey body, locked to the grid. Its edges run along the rows or cross them at right angles, and nothing is placed off the grid.
+- **Rainbow rows:** behind the bodies, each depth has its own array of horizontal rows cycling through six hues (red, yellow, green, cyan, blue, magenta).
+- **The exclusive rule:** inside a body, only the rows of that body's colour pass through, and every other row is grey. The grey takes the colour of the rows running through it (Munker-White assimilation). Each body's colour is its layer's leading colour; no two bodies share one, so if two layers lead with the same hue, the later one moves to the next free hue. The front body hides the bodies behind it, so their rows stop at its edge.
+- **Three directions:** the back array drifts up, the middle one drifts down, and the front one streams out from eye level, with rows finer near the horizon and wider toward the edges, like flying over a striped floor.
+- **Speed is closeness:** each layer's rows move at a speed set by how fast that layer is drawing (0.4 to 3.6 rows a second). The fastest layer is the front, so the stripe speeds and the depth order follow the sim's own motion.
+- **Depth mode** keeps all its light in one buffer, so it gets one body and one array, drawn in its final pass. There, a region's colour is read from the blurred light, so a whole region agrees on one colour.
+- The rows are fine (112 across the flat view, about 120 in depth mode) so they blend at viewing distance; the effect is stronger the further away the screen is. Particles and outlines are hidden while it's on, and recordings capture what's on screen.
 
 ## Channels (hexfield.org/tv)
 
