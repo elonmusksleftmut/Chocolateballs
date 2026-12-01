@@ -407,23 +407,30 @@ In More, off until you turn it on.
 
 ## Illusion
 
-In More. The scene is drawn as grey mass, and its colour comes from a grid of rainbow rows running through it, not from paint on top.
+In More. The scene is drawn as grey masses, and their colour comes from lines of rainbow running through them, not from paint on top.
 
-- **Grey mass:** each layer becomes a solid grey body, locked to the grid. Its edges run along the rows or cross them at right angles, and nothing is placed off the grid.
-- **Rainbow rows:** behind the bodies, each depth has its own array of horizontal rows cycling through six hues (red, yellow, green, cyan, blue, magenta).
-- **The exclusive rule:** inside a body, only the rows of that body's colour pass through, and every other row is grey. The grey takes the colour of the rows running through it (Munker-White assimilation). Each body's colour is its layer's leading colour; no two bodies share one, so if two layers lead with the same hue, the later one moves to the next free hue. The front body hides the bodies behind it, so their rows stop at its edge.
-- **Three directions:** the back array drifts up, the middle one drifts down, and the front one streams out from eye level, with rows finer near the horizon and wider toward the edges, like flying over a striped floor.
-- **Speed is closeness:** each layer's rows move at a speed set by how fast that layer is drawing (0.4 to 3.6 rows a second). The fastest layer is the front, so the stripe speeds and the depth order follow the sim's own motion.
-- **Speed per particle:** each layer keeps a speed map from its particles' actual movement, frame to frame. Where a body's particles move faster than the layer's average, its rows run ahead; where slower, they lag. So the rows bend across the body like contour lines on a surface, showing which parts are nearer. The bend relaxes with a 1.5-second time constant and is capped at four rows, so it stays the same on slow and fast devices.
+- **Grey masses are blobs of their own,** not the drawing. Each blob has two anchors, a particle each, on two different layers where there are two, and it sits at their midpoint, so it rides the sim's own motion:
+  - **its depth** is the average of its anchors' depths;
+  - **its hue** is the hue midway between its anchors' layers' hues, so it conducts between them;
+  - **split:** when its anchors drift far apart, it splits in two. Each half keeps one anchor and finds a new partner near it;
+  - **merge:** when two blobs at one depth run into each other, they merge into one, keeping an anchor from each, so the new blob has a new rule;
+  - **hop:** every 5 to 13 seconds, a blob moves one anchor to the nearest particle on another layer, which changes its hue and depth.
+  
+  A new blob pairs a particle with the nearest one on another layer, so blobs start all over the picture. There are 5 to 10 at a time. They're drawn as metaballs, so touching blobs flow into one shape while each part keeps its own rule. Their edges are crisp, and their tops and bottoms fall between lines.
+- **Lines:** behind the blobs, each depth has its own array of horizontal lines cycling through six hues (red, yellow, green, cyan, blue, magenta). The lines are one pixel of the screen thick and evenly spaced, three pixels apart, and they move in whole pixels so they stay sharp.
+- **The exclusive rule:** inside a blob, only the lines of the blob's hue pass through, and every other line is grey. The grey takes the colour of the lines running through it (Munker-White assimilation). Without the band, each depth's hue is its layer's leading colour, and no two depths share one. A nearer blob hides the ones behind it.
+- **Three directions:** the back array drifts up, the middle one drifts down, and the front one streams out from eye level, up above it and down below, still evenly spaced.
+- **Speed is closeness:** each depth's lines move at a speed set by how fast that layer is drawing (1.2 to 10.8 lines a second). The fastest layer is the front, so the line speeds and the depth order follow the sim's own motion.
+- **Speed per blob:** where a blob moves faster than the blobs' average, its lines run ahead, and where it moves slower, they lag. Where blobs meet, their lines step, showing which is nearer. The shift relaxes over 2 seconds and is capped at six lines.
 - **With the band:**
-  - the rows move to its beat: one row a beat at the back, two in the middle, four in front;
+  - the lines move to its beat: three lines a beat at the back, six in the middle, twelve in front, so every array is back on the same hue every two beats;
   - each body swells on the same clock as Pulse (back once a bar, middle every two beats, front every beat), so the stripes and the depth pulses share phases;
   - the six hues start at the band's key, round the circle of fifths;
-  - the bodies show the chord bar by bar: the front body its root, the middle its fifth, the back its third.
+  - the depths show the chord bar by bar: the front its root, the middle its fifth, the back its third (a blob between two depths shows the hue between theirs).
   
-  With a song playing instead, the rows move to the song's beat.
-- **What you see is what you hear:** twice a second, the part of each body that no nearer body hides sets how loud that layer's voice plays in the band (from a quarter to full).
-- **Depth mode** keeps all its light in one buffer, so it gets one body and one array, drawn in its final pass. Its bend comes from every layer's particles together, and with the band it shows the chord's root. There, a region's colour is read from the blurred light, so a whole region agrees on one colour.
+  With a song playing instead, the lines move to the song's beat.
+- **What you see is what you hear:** twice a second, each layer's voice in the band is set by how many of the blobs it anchors no nearer blob hides (from a quarter to full).
+- **Depth mode** keeps all its light in one buffer, so it gets one array, with every blob at one depth, drawn in its final pass.
 - **Every layer from the start:** when Illusion or Pulse comes on in the flat view, each layer is redrawn from its own saved geometry onto its own canvas, so the back bodies are in the picture at once rather than only what they draw from then on.
 - **Stripe spacing:** Munker-White needs a line to cross three to five stripe pairs. So the stripes (in Illusion and Pulse) are spaced from the strokes themselves: each layer measures how tall its strokes are as it draws, a stroke is taken as a pen's run between turns (the run the hand learnt, or five segments), and the rows are set so a typical stroke crosses about four stripe pairs (16 to 160 rows across the view). Particles and outlines are hidden while it's on, and recordings capture what's on screen.
 

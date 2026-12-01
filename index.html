@@ -2249,13 +2249,33 @@ const VS_QUAD = `#version 300 es
 out vec2 v_uv; void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); v_uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 const FS_SOLID = `#version 300 es
 precision highp float; uniform vec4 u_c; out vec4 o; void main() { o = u_c; }`;
+// The Illusion's grey masses are blobs of their own, not the drawing: each sits at the midpoint between two particles
+// (often on different layers) and rides along with them. They split, merge and hop to new particles, and each lets
+// through the hue midway between its two particles' layers. The lines are one pixel thick and evenly spaced.
+const ILL_GLSL = `
+uniform vec4 u_bl[12]; uniform vec2 u_bk[12]; uniform int u_nb; uniform float u_lp;
+// the blobs' field at each of the three depths in one pass, and which blob leads at each
+vec3 blobField(vec2 q, out ivec3 lead) {
+  vec3 f = vec3(0.0), best = vec3(0.0); lead = ivec3(0);
+  for (int i = 0; i < 12; i++) { if (i >= u_nb) break; vec4 b = u_bl[i]; vec2 e = q - b.xy; float c = b.z * b.z / (dot(e, e) + 1e-5);
+    int d = int(b.w + 0.5); f[d] += c; if (c > best[d]) { best[d] = c; lead[d] = i; } }
+  return f;
+}
+// which line a pixel row is on: lines are one pixel thick and u_lp pixels apart. dir 0 drifts up, 1 down, 2 streams out
+// from eye level both ways. The offset counts lines and moves in whole pixels, so the lines stay sharp and evenly spaced.
+float edge(float f) { float w = max(fwidth(f), 1e-4); return clamp((f - 1.0) / w + 0.5, 0.0, 1.0); }
+float lineAt(float y, float H, float off, float dir, out float on) {
+  float s = floor(off * u_lp), yy = dir < 0.5 ? y - s : dir < 1.5 ? y + s : abs(y - H * 0.5) - s;
+  on = mod(yy, u_lp) < 1.0 ? 1.0 : 0.0; return floor(yy / u_lp);
+}`;
 const FS_COMPOSITE = `#version 300 es
 precision highp float;
 uniform sampler2D u_acc; uniform sampler2D u_ndl; uniform float u_lod; uniform float u_exp; uniform float u_ndlOn; uniform float u_dim; uniform float u_glow;
 uniform float u_hand; uniform vec3 u_ground;
 uniform float u_pon; uniform float u_rows; uniform vec3 u_sA; uniform vec3 u_sB; uniform vec3 u_c1; uniform vec3 u_c2;
 uniform vec3 u_o1; uniform vec3 u_o2;   // hold, void, claim for the first-order and second-order stripes
-uniform float u_ill; uniform float u_illOff; uniform float u_illRow; uniform float u_illRot; uniform float u_illWant; uniform sampler2D u_illD;
+uniform float u_ill; uniform float u_illOff; uniform float u_illRot; uniform vec2 u_illRes;
+${ILL_GLSL}
 const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
 int hueOf(vec3 c) { float h = atan(sqrt(3.0) * (c.g - c.b), 2.0 * c.r - c.g - c.b); return int(mod(floor(h / 6.2831853 * 6.0 + 0.5) + 6.0, 6.0)); }
 in vec2 v_uv; out vec4 o;
@@ -2298,16 +2318,15 @@ void main() {
   if (u_ill > 0.5) {
     // the Illusion: the light becomes grey mass locked to a grid of rainbow rows that drift up; inside the mass only the
     // rows of the colour the light was pass through, so the grey takes that colour from the rows running through it
-    vec2 px = gl_FragCoord.xy, sz = vec2(textureSize(u_acc, 0)); float rh = u_illRow, bd = texture(u_illD, vec2(px.x / sz.x, 1.0 - px.y / sz.y)).r, of = u_illOff + bd, ry = floor(px.y / rh + of);
-    vec2 cell = vec2(floor(px.x / rh) + 0.5, (ry - of + 0.5)) * rh / sz;
-    vec3 q = vec3(0.0); for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) q += tm(textureLod(u_acc, cell + vec2(float(i), float(j)) * rh / vec2(textureSize(u_acc, 0)), 1.0).rgb, k);
-    q /= 9.0; float m = max(q.r, max(q.g, q.b)), mass = smoothstep(0.04, 0.2, m);
-    int row = int(mod(ry + u_illRot, 6.0)); vec3 band = HUES[row];
-    float lum = dot(q, vec3(0.3, 0.59, 0.11)) / max(m, 1e-3);
-    vec3 region = textureLod(u_acc, cell, 4.5).rgb;            // a region agrees on one colour
-    int want = u_illWant >= 0.0 ? int(u_illWant) : hueOf(region);
-    vec3 inside = row == want ? band * 0.9 : vec3(0.3 + 0.32 * m + 0.1 * lum);
-    o = vec4(mix(band * 0.34, inside, mass), 1.0);
+    // (here all light shares one buffer, so there is one array of lines, and the blobs all sit at one depth)
+    vec2 px = gl_FragCoord.xy, R = u_illRes; float on, onb, L = lineAt(px.y, R.y, u_illOff, 0.0, on);
+    vec3 col = on > 0.5 ? HUES[int(mod(L + u_illRot, 6.0))] * 0.55 : bg * 0.6;
+    // the field is read at the middle of the line pitch, so a blob's top and bottom edges fall between lines
+    ivec3 ld; float yc = (floor(px.y / u_lp) + 0.5) * u_lp; vec3 f3 = blobField(vec2(px.x / R.x, 1.0 - yc / R.y), ld); float mass = edge(f3.x);
+    vec2 kb = u_bk[ld.x]; float Lb = lineAt(px.y, R.y, u_illOff + kb.y, 0.0, onb); int row = int(mod(Lb + u_illRot, 6.0));
+    float lum = dot(c, vec3(0.3, 0.59, 0.11));
+    vec3 inside = onb > 0.5 && row == int(kb.x) ? HUES[row] * 0.95 : vec3(0.36 + 0.12 * lum);
+    o = vec4(mix(col, inside, mass), 1.0);
   }
 }`;
 function glProg(vs, fs) {
@@ -2555,14 +2574,10 @@ function composite(T, outFbo, w, h, dim) {
   gl.uniform1f(U(P.comp, "u_lod"), T.acc.levels - 1); gl.uniform1f(U(P.comp, "u_exp"), set.bright); gl.uniform1f(U(P.comp, "u_glow"), set.glowAmt); gl.uniform1f(U(P.comp, "u_hand"), HAND.A); pulseUniforms(gl, P);
   gl.uniform1f(U(P.comp, "u_ill"), ILL.on ? 1 : 0);
   if (ILL.on) {
-    const ck = ILL.ck, i = Math.max(0, Math.min(2, ILL.off.length - 1));
-    gl.uniform1f(U(P.comp, "u_illOff"), ck ? ck.beats : ILL.off[0]); gl.uniform1f(U(P.comp, "u_illRow"), Math.max(3, Math.round(glc.width / stripeRows())));
-    gl.uniform1f(U(P.comp, "u_illRot"), ck ? pcHue(ck.key) : 0); gl.uniform1f(U(P.comp, "u_illWant"), ck ? (pcHue(ck.chord[0]) - pcHue(ck.key) + 6) % 6 : -1);
-    // the bend: every layer's particles together, one map
-    if (!GLR.illD) { GLR.illD = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, GLR.illD); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
-    const G = ILL.SG, D = new Float32Array(G * G); for (const dl of ILL.dl) if (dl) for (let k = 0; k < G * G; k++) D[k] += dl[k] / Math.max(1, ILL.dl.length);
-    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, GLR.illD); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, G, G, 0, gl.RED, gl.FLOAT, D);
-    gl.uniform1i(U(P.comp, "u_illD"), 7); gl.activeTexture(gl.TEXTURE0);
+    const ck = ILL.ck;
+    gl.uniform1f(U(P.comp, "u_illOff"), ck ? 3 * ck.beats : ILL.off[0]); gl.uniform1f(U(P.comp, "u_illRot"), ck ? pcHue(ck.key) : 0);
+    gl.uniform2f(U(P.comp, "u_illRes"), w, h); gl.uniform1f(U(P.comp, "u_lp"), Math.max(ILL_PITCH, Math.round(ILL_PITCH * w / Math.max(1, HW))));
+    const B = BLOB.list.map(b => ({ ...b, d: 0 })), keep = BLOB.list; BLOB.list = B; blobUniforms(gl, n => U(P.comp, n)); BLOB.list = keep;
   } gl.uniform3f(U(P.comp, "u_ground"), HAND.ground[0] / 255, HAND.ground[1] / 255, HAND.ground[2] / 255);
   gl.uniform1f(U(P.comp, "u_ndlOn"), set.memView && view.space === "3d" ? 1 : 0); gl.uniform1f(U(P.comp, "u_dim"), dim);
   gl.bindVertexArray(GLR.empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2724,71 +2739,106 @@ function canvasAfterglow(steps) {
   if (PULSE.on || ILL.on) for (const L of view.layers) if (L.pc) { const x = L.pc.getContext("2d"); x.globalCompositeOperation = "destination-out"; x.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.94, k)})`; x.fillRect(0, 0, W, W); x.globalCompositeOperation = "source-over"; }
 }
 // ================= Illusion =================
-// The scene is drawn as grey mass, and its colour comes from a grid of rainbow rows running through it:
-//  - each layer becomes a solid grey body, locked to the grid so its edges run along the rows or cross them at right
-//    angles, with nothing placed off the grid;
-//  - behind it, each depth has its own array of horizontal rows cycling through six hues;
-//  - inside a body, only the rows of the colour that part of the layer was drawn in pass through, and every other row is
-//    grey, so the grey takes that colour from the rows running through it (Munker-White assimilation), and the front
-//    body hides the ones behind;
+// Grey masses with colour from the lines running through them:
+//  - the masses are blobs of their own (see the blobs below), riding the midpoints between the sim's particles,
+//    splitting, merging and changing their rules, rather than the drawing itself;
+//  - behind them, each depth has its own array of horizontal lines, one pixel thick and evenly spaced, cycling through
+//    six hues;
+//  - inside a blob, only the lines of the blob's hue pass through, and every other line is grey, so the grey takes that
+//    colour from the lines running through it (Munker-White assimilation), and a nearer blob hides the ones behind;
 //  - the arrays move in three directions: the back one drifts up, the middle one down, and the front one streams out
-//    from eye level, like flying over a striped floor;
-//  - speed is closeness: each layer's rows move at a speed set by how fast that layer is drawing, and the fastest
-//    layer is the front, so the stripe speeds and the depth order follow the sim's own motion.
-// Depth mode, where all light shares one buffer, gets one body and one array, drawn in its final pass.
-const ILL = { on: false, gl: null, P: null, tex: [], small: [], off: [0, 0, 0], t: 0, SG: 48, sp: [], dl: [], prev: [], dtex: [], seen: 0 };
-// each layer's speed map: where its particles actually move fast (from their positions frame to frame), and how far its
-// rows have run ahead of or behind the layer's average there (bounded: it relaxes back as speeds even out)
-function illSpeeds(order, dt, rowsPerSec) {
-  const G = ILL.SG;
-  order.forEach((L, i) => {
-    const S = ILL.sp[i] || (ILL.sp[i] = new Float32Array(G * G)), Dl = ILL.dl[i] || (ILL.dl[i] = new Float32Array(G * G)), hd = L.heads, pv = ILL.prev[i];
-    const fade = Math.exp(-dt / 1.0), relax = Math.exp(-dt / 1.5);   // time-based, so a slow device bends the same
-    for (let c = 0; c < G * G; c++) S[c] *= fade;
-    if (hd && pv && pv.length === hd.length && dt > 0) for (let j = 0; j < hd.length; j += 7) {
-      const d = Math.hypot(hd[j] - pv[j], hd[j + 1] - pv[j + 1]); if (d > 0.15) continue;
-      const cx = Math.max(0, Math.min(G - 1, Math.floor(hd[j] * G))), cy = Math.max(0, Math.min(G - 1, Math.floor(hd[j + 1] * G)));
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < G && y < G) S[y * G + x] += d / dt * (dx || dy ? 0.006 : 0.02); }
-    }
-    ILL.prev[i] = hd ? hd.slice() : null;
-    let m = 0, n = 0; for (let c = 0; c < G * G; c++) if (S[c] > 1e-4) { m += S[c]; n++; } m = n ? m / n : 0;
-    for (let c = 0; c < G * G; c++) { const f = S[c] > 1e-4 && m > 0 ? Math.max(0.3, Math.min(3, S[c] / m)) : 1; Dl[c] = Math.max(-4, Math.min(4, Dl[c] * relax + dt * (f - 1) * rowsPerSec[i] * 0.6)); }
-  });
+//    from eye level;
+//  - speed is closeness: each depth's lines move at a speed set by how fast that layer is drawing, and the fastest layer
+//    is the front; inside a blob the lines also run ahead or lag by how fast the blob itself moves.
+// Depth mode, where all light shares one buffer, gets one array, with every blob at one depth, drawn in its final pass.
+const ILL = { on: false, gl: null, P: null, off: [0, 0, 0], t: 0, seen: 0 };
+// ----- the blobs. Each one has two anchors (a particle each, on two layers where there are two) and sits at their
+// midpoint, so it rides the sim's own motion. Its depth is the average of its anchors' depths and its hue is the hue
+// midway between their layers' hues: it conducts between them. When its anchors drift far apart it splits in two, each
+// half keeping one anchor and finding a new partner near it; when two blobs at one depth run into each other they merge,
+// keeping one anchor from each, so the new blob has a new rule; and now and then a blob hops one anchor to the nearest
+// particle on another layer.
+const BLOB = { list: [], max: 10 };
+function blobHead(li, nx, ny) {
+  const L = view.layers[li], hd = L && L.heads; if (!hd || hd.length < 7) return null;
+  const n = hd.length / 7; if (nx === undefined) return { l: li, j: ((Math.random() * n) | 0) * 7 };
+  let best = 0, bd = 1e9; for (let k = 0; k < 32; k++) { const j = ((Math.random() * n) | 0) * 7, [x, y] = proj(hd[j], hd[j + 1], hd[j + 2]), d = (x - nx) ** 2 + (y - ny) ** 2; if (d < bd) { bd = d; best = j; } }
+  return { l: li, j: best };
 }
+function blobAt(A) { const hd = view.layers[A.l] && view.layers[A.l].heads; if (!hd || A.j + 2 >= hd.length) return null; return proj(hd[A.j], hd[A.j + 1], hd[A.j + 2]); }
+function blobOther(li, live) { const o = live.filter(k => k !== li); return o.length ? o[(Math.random() * o.length) | 0] : li; }
+function blobStep(dt, order, hues) {
+  const live = order.map(L => view.layers.indexOf(L)).filter(k => k >= 0), depth = new Map(live.map((k, i) => [k, i])), B = BLOB.list;
+  if (!live.length) { B.length = 0; return; }
+  // a new blob pairs a particle with the nearest one on another layer, so blobs start all over the picture, not at the
+  // centre where the midpoints of far-apart particles gather
+  const fresh = (x, y) => { const l1 = live[(Math.random() * live.length) | 0], a = blobHead(l1, x, y), pa = a && blobAt(a), b = pa && blobHead(blobOther(l1, live), pa[0], pa[1]); return a && b ? { a, b, x: x ?? 0.5, y: y ?? 0.5, r: 0.02, v: 0, bo: 0, cool: 1.5, hop: 5 + Math.random() * 8 } : null; };
+  while (B.length < 7) { const nb = fresh(); if (!nb) break; const p = blobAt(nb.a); if (p) { nb.x = p[0]; nb.y = p[1]; } B.push(nb); }
+  const k = 1 - Math.exp(-dt / 0.35), kr = 1 - Math.exp(-dt / 0.8);
+  let vm = 0;
+  for (let i = B.length - 1; i >= 0; i--) {
+    const b = B[i];
+    if (!depth.has(b.a.l)) b.a = blobHead(live[0], b.x, b.y) || b.a; if (!depth.has(b.b.l)) b.b = blobHead(blobOther(b.a.l, live), b.x, b.y) || b.b;
+    let pa = blobAt(b.a), pb = blobAt(b.b);
+    if (!pa) { b.a = blobHead(b.a.l, b.x, b.y) || b.a; pa = blobAt(b.a); } if (!pb) { b.b = blobHead(b.b.l, b.x, b.y) || b.b; pb = blobAt(b.b); }
+    if (!pa || !pb) { B.splice(i, 1); continue; }
+    const mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2, d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
+    const ox = b.x, oy = b.y; b.x += (mx - b.x) * k; b.y += (my - b.y) * k;
+    b.v += ((dt > 0 ? Math.hypot(b.x - ox, b.y - oy) / dt : 0) - b.v) * kr; vm += b.v;
+    b.r += (Math.max(0.03, Math.min(0.085, 0.2 * d + 0.02)) - b.r) * kr;
+    const da = depth.get(b.a.l) ?? 0, db = depth.get(b.b.l) ?? 0; b.d = Math.round((da + db) / 2 + 0.01);
+    const h1 = hues[da] ?? 0, h2 = hues[db] ?? 0, dh = ((h2 - h1 + 9) % 6) - 3; b.hue = (h1 + Math.round(dh / 2) + 6) % 6;
+    b.cool -= dt; b.hop -= dt;
+    // split: the anchors have drifted apart
+    if (d > 0.36 && b.cool <= 0 && B.length < BLOB.max) {
+      const nb = { ...b, a: b.b, b: blobHead(blobOther(b.b.l, live), pb[0], pb[1]) || b.a, r: b.r * 0.7, cool: 2, hop: 5 + Math.random() * 8 };
+      b.b = blobHead(blobOther(b.a.l, live), pa[0], pa[1]) || b.b; b.r *= 0.7; b.cool = 2; B.push(nb);
+    } else if (b.hop <= 0) {
+      // hop: one anchor jumps to the nearest particle on another layer
+      if (Math.random() < 0.5) b.a = blobHead(blobOther(b.b.l, live), b.x, b.y) || b.a; else b.b = blobHead(blobOther(b.a.l, live), b.x, b.y) || b.b;
+      b.hop = 5 + Math.random() * 8; b.cool = Math.max(b.cool, 1.5);
+    }
+  }
+  // merge: two blobs at one depth run into each other
+  for (let i = 0; i < B.length; i++) for (let j = B.length - 1; j > i; j--) {
+    const p = B[i], q = B[j]; if (p.d !== q.d || p.cool > 0 || q.cool > 0 || B.length <= 5) continue;
+    if (Math.hypot(p.x - q.x, p.y - q.y) < 0.35 * (p.r + q.r)) { p.b = q.b; p.r = Math.min(0.11, Math.hypot(p.r, q.r)); p.x = (p.x + q.x) / 2; p.y = (p.y + q.y) / 2; p.cool = 2.5; B.splice(j, 1); }
+  }
+  // each blob's lines run ahead where it moves faster than the blobs' average, and lag where slower (bounded, relaxing)
+  vm = B.length ? vm / B.length : 0; const relax = Math.exp(-dt / 2);
+  for (const b of B) b.bo = Math.max(-6, Math.min(6, b.bo * relax + dt * (vm > 1e-4 ? Math.max(0.3, Math.min(3, b.v / vm)) - 1 : 0) * 3));
+}
+function blobUniforms(gl, loc) {
+  const B = BLOB.list, bl = new Float32Array(48), bk = new Float32Array(24);
+  B.slice(0, 12).forEach((b, i) => { bl.set([b.x, b.y, b.r, b.d || 0], i * 4); bk.set([b.hue || 0, b.bo], i * 2); });
+  gl.uniform4fv(loc("u_bl"), bl); gl.uniform2fv(loc("u_bk"), bk); gl.uniform1i(loc("u_nb"), Math.min(12, B.length));
+}
+// lines one pixel thick, three pixels apart, at the screen's own resolution
+const ILL_PITCH = 3;
 const pcHue = pc => Math.floor(((pc * 7) % 12) / 2);   // a pitch class's place in the six hues, round the circle of fifths
 const ILL_FS = `#version 300 es
 precision highp float; in vec2 v_q; out vec4 o;
-uniform sampler2D u_t0; uniform sampler2D u_t1; uniform sampler2D u_t2; uniform int u_n; uniform float u_rows; uniform vec3 u_off; uniform vec3 u_dir; uniform vec3 u_hue;
-uniform sampler2D u_d0; uniform sampler2D u_d1; uniform sampler2D u_d2; uniform float u_rot;   // each body's bend, and where the key starts the hues
-uniform vec3 u_pulse;   // each body's depth pulse, on the shared clock
+uniform int u_n; uniform vec3 u_off; uniform vec3 u_dir; uniform float u_rot; uniform vec2 u_res;
+uniform vec3 u_pulse;   // each depth's pulse, on the shared clock
+${ILL_GLSL}
 const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
-int hueOf(vec3 c) { float h = atan(sqrt(3.0) * (c.g - c.b), 2.0 * c.r - c.g - c.b); return int(mod(floor(h / 6.2831853 * 6.0 + 0.5) + 6.0, 6.0)); }
-// which row of a layer's array this point is in, and where that row's grid cell is centred
-// dir 0: drifting up, 1: drifting down, 2: streaming out from eye level
-float rowOf(vec2 q, float off, float dir, out float cy) {
-  if (dir < 1.5) { float r = floor(q.y * u_rows + off); cy = (r - off + 0.5) / u_rows; return r; }
-  float d = abs(q.y - 0.5) + 0.02, z = 0.5 / d, r = floor(z * 1.6 - off); cy = q.y; return r;
-}
-vec4 tap(int i, vec2 p) { return i == 0 ? texture(u_t0, p) : i == 1 ? texture(u_t1, p) : texture(u_t2, p); }
-float bend(int i, vec2 p) { return i == 0 ? texture(u_d0, p).r : i == 1 ? texture(u_d1, p).r : texture(u_d2, p).r; }
 int hueRow(float r) { return int(mod(r + u_rot, 6.0)); }
 void main() {
-  vec2 q = vec2(v_q.x, 1.0 - v_q.y);
-  float cyb; float rb = rowOf(q, u_off.x, u_dir.x, cyb);
-  vec3 col = HUES[hueRow(rb)] * 0.34;
+  vec2 px = gl_FragCoord.xy, R = u_res; float on;
+  // the back array, where no blob is
+  float L = lineAt(px.y, R.y, u_off.x, u_dir.x, on);
+  vec3 col = on > 0.5 ? HUES[hueRow(L)] * 0.55 : vec3(0.025, 0.028, 0.04);
+  float yc = (floor(px.y / u_lp) + 0.5) * u_lp; ivec3 ld; vec3 f3 = blobField(vec2(px.x / R.x, 1.0 - yc / R.y), ld);
   for (int i = 0; i < 3; i++) {
     if (i >= u_n) break;
-    // where a body's particles move faster than its average its rows run ahead, where slower they lag: the rows bend
-    float off = (i == 0 ? u_off.x : i == 1 ? u_off.y : u_off.z) + bend(i, q), dir = i == 0 ? u_dir.x : i == 1 ? u_dir.y : u_dir.z, cy;
-    float r = rowOf(q, off, dir, cy);
-    vec2 cell = vec2((floor(q.x * u_rows) + 0.5) / u_rows, cy);
-    vec4 a = vec4(0.0); float s = 1.2 / u_rows;
-    for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) a += tap(i, cell + vec2(float(dx), float(dy)) * s);
-    a /= 9.0; float mass = smoothstep(0.05, 0.22, a.a);
-    int want = int(i == 0 ? u_hue.x : i == 1 ? u_hue.y : u_hue.z);    // each body projects one colour, its own
-    int row = hueRow(r); vec3 band = HUES[row];
+    int lead = ld[i]; float mass = edge(f3[i]);
+    if (mass <= 0.0) continue;
+    // inside a blob, its depth's lines run through it, shifted by how fast the blob itself is moving; only the lines
+    // of the blob's hue pass, the rest go grey, so the grey takes that hue (Munker-White)
+    vec2 kb = u_bk[lead]; float off = (i == 0 ? u_off.x : i == 1 ? u_off.y : u_off.z) + kb.y, dir = i == 0 ? u_dir.x : i == 1 ? u_dir.y : u_dir.z, onb;
+    float Lb = lineAt(px.y, R.y, off, dir, onb); int row = hueRow(Lb);
     float pz = i == 0 ? u_pulse.x : i == 1 ? u_pulse.y : u_pulse.z;
-    vec3 inside = (row == want ? band * 0.9 : vec3(0.32 + 0.3 * a.a)) * (0.82 + 0.18 * pz);
+    vec3 inside = (onb > 0.5 && row == int(kb.x) ? HUES[row] * 0.95 : vec3(0.4)) * (0.82 + 0.18 * pz);
     col = mix(col, inside, mass);
   }
   o = vec4(col, 1.0);
@@ -2800,8 +2850,6 @@ function illInit() {
   const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, SKIN_BG_VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, ILL_FS)); gl.linkProgram(P);
   if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
   ILL.gl = gl; ILL.P = P; ILL.vao = gl.createVertexArray();
-  for (let i = 0; i < 3; i++) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); ILL.tex.push(t);
-    const c = document.createElement("canvas"); c.width = c.height = 512; ILL.small.push(c); }
   return gl;
 }
 function illFrame(now) {
@@ -2814,41 +2862,37 @@ function illFrame(now) {
   // to the song's beat; otherwise at speeds from how fast each layer draws
   const rank = order.map((_, i) => [1, 2, 4][order.length === 3 ? i : i + (3 - order.length)]);
   let speeds;
-  if (ck) { const bps = 4 / ck.BAR; speeds = rank.map(k => k * bps); order.forEach((L, i) => { ILL.off[i] = ck.beats * rank[i] * sign[i]; }); }
-  else if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) { const ib = VIS.ibis.slice().sort((a, b) => a - b)[VIS.ibis.length >> 1] / 1000; speeds = rank.map(k => k / ib); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
-  else { speeds = order.map(L => 0.4 + 3.2 * (L.spd || 0) / top); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
-  illSpeeds(order, dt, speeds);
+  // offsets count lines: three lines a beat at the back, six in the middle, twelve in front, so every array is back on
+  // the same hue at each pair of beats
+  if (ck) { const bps = 4 / ck.BAR; speeds = rank.map(k => 3 * k * bps); order.forEach((L, i) => { ILL.off[i] = 3 * ck.beats * rank[i] * sign[i]; }); }
+  else if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) { const ib = VIS.ibis.slice().sort((a, b) => a - b)[VIS.ibis.length >> 1] / 1000; speeds = rank.map(k => 3 * k / ib); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
+  else { speeds = order.map(L => 3 * (0.4 + 3.2 * (L.spd || 0) / top)); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
   ILL.ck = ck;
-  if (view.gl) { $("illu").hidden = true; ILL.off[0] += 0; return; }
-  const gl = illInit(); if (!gl) return;
-  const cv = $("illu"); cv.hidden = false; if (cv.width !== Math.min(HW, 1024)) cv.width = cv.height = Math.min(HW, 1024);
-  order.forEach((L, i) => {
-    const sm = ILL.small[i], x = sm.getContext("2d"); x.clearRect(0, 0, 512, 512); if (L.pc) x.drawImage(L.pc, 0, 0, 512, 512);
-    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, ILL.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sm);
-    if (!ILL.dtex[i]) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); ILL.dtex[i] = t; }
-    gl.activeTexture(gl.TEXTURE3 + i); gl.bindTexture(gl.TEXTURE_2D, ILL.dtex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, ILL.SG, ILL.SG, 0, gl.RED, gl.FLOAT, ILL.dl[i]);
-  });
-  // what you can see is what you hear: twice a second, the part of each body no nearer body hides sets its voice
+  // each depth's hue: its layer's own leading colour, moved to the next free hue if another depth has it (exclusive);
+  // with the band, the chord: the front its root, the middle its fifth, the back its third
+  const want = ck ? order.map((_, i) => pcHue(ck.chord[[1, 2, 0][order.length === 3 ? i : i + (3 - order.length)]])) : null;
+  const taken = new Set(), hues = order.map((L, i) => { let k; if (want) k = (want[i] - pcHue(ck.key) + 6) % 6; else { const [r, g, b] = L.colors[0].rgb.map(v => v / 255); k = ((Math.round(Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) / (2 * Math.PI) * 6) % 6) + 6) % 6; } while (taken.has(k)) k = (k + 1) % 6; taken.add(k); return k; });
+  blobStep(dt, order, hues); ILL.hues = hues; ILL.order = order;
   if (now - ILL.seen > 500) { ILL.seen = now; illVoices(order); }
+  if (view.gl) { $("illu").hidden = true; return; }
+  const gl = illInit(); if (!gl) return;
+  // the canvas at the screen's own pixels, so a line is one pixel of the screen
+  const cv = $("illu"); cv.hidden = false; const px = Math.min(HW, 2048); if (cv.width !== px) cv.width = cv.height = px;
   gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(ILL.P); const u = n => gl.getUniformLocation(ILL.P, n);
-  gl.uniform1i(u("u_t0"), 0); gl.uniform1i(u("u_t1"), 1); gl.uniform1i(u("u_t2"), 2); gl.uniform1i(u("u_n"), order.length);
-  gl.uniform1i(u("u_d0"), 3); gl.uniform1i(u("u_d1"), 4); gl.uniform1i(u("u_d2"), 5); gl.uniform1f(u("u_rot"), ck ? pcHue(ck.key) : 0);
+  gl.uniform1i(u("u_n"), order.length); gl.uniform1f(u("u_rot"), ck ? pcHue(ck.key) : 0);
+  gl.uniform2f(u("u_res"), cv.width, cv.height); gl.uniform1f(u("u_lp"), ILL_PITCH); blobUniforms(gl, u);
   // the bodies swell on the same clock as Pulse: back once a bar, middle every two beats, front every beat
   { const C = pulseClock(now), pm = [0.25, 0.5, 1].slice(3 - order.length), pz = pm.map(m => PULSE.rm ? 1 : 0.5 + 0.5 * Math.cos(C.phi * m)); while (pz.length < 3) pz.push(1); gl.uniform3f(u("u_pulse"), pz[0], pz[1], pz[2]); }
-  gl.uniform1f(u("u_rows"), stripeRows()); gl.uniform3f(u("u_off"), ILL.off[0], ILL.off[1], ILL.off[2]);
+  gl.uniform3f(u("u_off"), ILL.off[0], ILL.off[1], ILL.off[2]);
   const dirs = order.length === 3 ? [0, 1, 2] : order.length === 2 ? [0, 2, 0] : [2, 0, 0]; gl.uniform3f(u("u_dir"), dirs[0], dirs[1], dirs[2]);
-  // each body's colour: its layer's own leading colour, moved to the next free hue if another body has it (exclusive)
-  // with the band, the bodies show the chord: the front its root, the middle its fifth, the back its third
-  const want = ck ? order.map((_, i) => pcHue(ck.chord[[1, 2, 0][order.length === 3 ? i : i + (3 - order.length)]])) : null;
-  const taken = new Set(), hues = order.map((L, i) => { let k; if (want) k = (want[i] - (ck ? pcHue(ck.key) : 0) + 6) % 6; else { const [r, g, b] = L.colors[0].rgb.map(v => v / 255); k = ((Math.round(Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) / (2 * Math.PI) * 6) % 6) + 6) % 6; } while (taken.has(k)) k = (k + 1) % 6; taken.add(k); return k; });
-  while (hues.length < 3) hues.push(0); gl.uniform3f(u("u_hue"), hues[0], hues[1], hues[2]);
   gl.bindVertexArray(ILL.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
+// what you can see is what you hear: each layer's voice follows how much of the blobs it anchors no nearer blob hides
 function illVoices(order) {
-  const N = 32, masks = order.map((L, i) => { const c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(ILL.small[i], 0, 0, N, N); const d = x.getImageData(0, 0, N, N).data, m = new Uint8Array(N * N); for (let k = 0; k < N * N; k++) m[k] = d[k * 4 + 3] > 30 ? 1 : 0; return m; });
-  order.forEach((L, i) => {
-    let area = 0, seen = 0; for (let k = 0; k < N * N; k++) if (masks[i][k]) { area++; let hid = false; for (let j = i + 1; j < order.length; j++) if (masks[j][k]) { hid = true; break; } if (!hid) seen++; }
-    SFX.level(L.i, area ? 0.25 + 0.75 * seen / area : 1);
+  const B = BLOB.list, hidden = b => B.some(o => o !== b && (o.d || 0) > (b.d || 0) && Math.hypot(o.x - b.x, o.y - b.y) < o.r);
+  order.forEach(L => {
+    const li = view.layers.indexOf(L), mine = B.filter(b => b.a.l === li || b.b.l === li), seen = mine.filter(b => !hidden(b)).length;
+    SFX.level(L.i, mine.length ? 0.25 + 0.75 * seen / mine.length : 0.25);
   });
 }
 // each layer's whole history onto its own canvas, drawn out over the next frames, so the back layers are in the
@@ -6649,7 +6693,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__illBend = () => ILL.dl.map(d => d ? [+Math.min(...d).toFixed(2), +Math.max(...d).toFixed(2)] : null); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
