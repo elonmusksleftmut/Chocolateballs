@@ -45,6 +45,7 @@ body.more .app>.panel{display:block}
   padding-block:28px 74px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
 .table{position:relative;width:560px;height:560px;max-width:100%}
 .table canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.table canvas.memo{image-rendering:pixelated;opacity:.55}
 .corner{position:absolute;font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);pointer-events:none;white-space:nowrap}
 .corner.tl{left:0;top:-14px}.corner.tr{right:0;top:-14px}
 .corner.bl{left:0;bottom:-16px;color:var(--ink);letter-spacing:.06em;text-transform:none;font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -256,6 +257,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <canvas id="rim"></canvas>
       <canvas id="trail"></canvas>
       <canvas id="gl" hidden></canvas>
+      <canvas id="memo" class="memo" width="128" height="128" hidden></canvas>
       <canvas id="heads"></canvas>
       <div class="busy" id="busy" hidden>Working</div>
       <div class="viewer" id="viewer" hidden>
@@ -2648,32 +2650,35 @@ function canvasAfterglow(steps) {
 function drawHeads() {
   hctx.clearRect(0, 0, HW, HW);
   if (!view) return;
-  if ((!view.gl || view.space !== "3d") && set.memView) { hctx.save(); hctx.globalAlpha = 0.55; hctx.imageSmoothingEnabled = false; hctx.drawImage(memc, 0, 0, HW, HW); hctx.restore(); }
   if (set.structView && overlay && (!view.gl || isHome())) drawStructures();
   if (view.gl || phase !== "draw" || isWatching()) return;
   drawPending();
   let total = 0; for (const L of view.layers) if (L.heads) total += L.heads.length / 7;
   const base = 3.2 * dpr * (total > 400 ? 0.6 : total > 120 ? 0.8 : 1);
-  // the line being drawn now: faint from the last turn, bright over the stretch nearest the particle
-  hctx.globalCompositeOperation = "lighter";
+  // the line being drawn now: faint from the last turn, bright over the stretch nearest the particle; then the particle,
+  // a hot point (with a soft glow when there are few). Everything of one colour goes in one path, so it stays cheap.
+  hctx.globalCompositeOperation = "lighter"; hctx.lineCap = "round";
+  const d3 = view.space === "3d", glow = total <= 200, core = Math.max(1.5, base * 0.75);
   for (const L of view.layers) {
-    const hd = L.heads; if (!hd) continue;
-    for (let i = 0; i < hd.length; i += 7) {
-      const col = L.colors[hd[i + 3]] || L.colors[0], [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]), [lx, ly] = proj(hd[i + 4], hd[i + 5], hd[i + 6]);
-      const mx = lx + (x - lx) * 0.6, my = ly + (y - ly) * 0.6;
-      hctx.strokeStyle = col.stroke; hctx.globalAlpha = 0.3; hctx.lineWidth = 1.0 * dpr; hctx.beginPath(); hctx.moveTo(lx * HW, ly * HW); hctx.lineTo(mx * HW, my * HW); hctx.stroke();
-      hctx.globalAlpha = 0.9; hctx.lineWidth = 1.3 * dpr; hctx.beginPath(); hctx.moveTo(mx * HW, my * HW); hctx.lineTo(x * HW, y * HW); hctx.stroke();
-    }
-  }
-  // the particle itself: a hot point with a soft glow, added as light
-  for (const L of view.layers) {
-    const hd = L.heads; if (!hd) continue;
-    for (let i = 0; i < hd.length; i += 7) {
-      const col = L.colors[hd[i + 3]] || L.colors[0], [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]);
-      const near = view.space === "3d" ? Math.max(0, (CAMD / (hd[i + 2] + CAMD) - 0.545) / 0.455) : 1;
-      const size = base * (0.6 + 0.4 * near) * 5.5, spr = glowSprite(col);
-      hctx.globalAlpha = 0.6 + 0.4 * near;
-      hctx.drawImage(spr, x * HW - size / 2, y * HW - size / 2, size, size);
+    const hd = L.heads; if (!hd || !hd.length) continue;
+    const by = new Map();
+    for (let i = 0; i < hd.length; i += 7) { const c = hd[i + 3]; let g = by.get(c); if (!g) by.set(c, g = []); g.push(i); }
+    for (const [c, idx] of by) {
+      const col = L.colors[c] || L.colors[0]; hctx.strokeStyle = col.stroke; hctx.fillStyle = col.stroke;
+      hctx.globalAlpha = 0.3; hctx.lineWidth = 1.0 * dpr; hctx.beginPath();
+      for (const i of idx) { const [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]), [lx, ly] = proj(hd[i + 4], hd[i + 5], hd[i + 6]); hctx.moveTo(lx * HW, ly * HW); hctx.lineTo((lx + (x - lx) * 0.6) * HW, (ly + (y - ly) * 0.6) * HW); }
+      hctx.stroke();
+      hctx.globalAlpha = 0.9; hctx.lineWidth = 1.3 * dpr; hctx.beginPath();
+      for (const i of idx) { const [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]), [lx, ly] = proj(hd[i + 4], hd[i + 5], hd[i + 6]); hctx.moveTo((lx + (x - lx) * 0.6) * HW, (ly + (y - ly) * 0.6) * HW); hctx.lineTo(x * HW, y * HW); }
+      hctx.stroke();
+      if (glow) {
+        const spr = glowSprite(col);
+        for (const i of idx) { const [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]), near = d3 ? Math.max(0, (CAMD / (hd[i + 2] + CAMD) - 0.545) / 0.455) : 1, size = base * (0.6 + 0.4 * near) * 5.5; hctx.globalAlpha = 0.6 + 0.4 * near; hctx.drawImage(spr, x * HW - size / 2, y * HW - size / 2, size, size); }
+      } else {
+        hctx.globalAlpha = 1; hctx.beginPath();
+        for (const i of idx) { const [x, y] = proj(hd[i], hd[i + 1], hd[i + 2]); hctx.rect(x * HW - core / 2, y * HW - core / 2, core, core); }
+        hctx.fill();
+      }
     }
   }
   hctx.globalCompositeOperation = "source-over";
@@ -2817,10 +2822,17 @@ function onStats(m) {
   if (!isWatching()) updateHud();
   updateCollab(); updateStructPanel();
 }
+// the memory map over a flat view sits on its own canvas, scaled up by the browser, and changes only when the map does
+function memoSync() {
+  const mo = $("memo"), show = !!(view && set.memView && (!view.gl || view.space !== "3d"));
+  mo.hidden = !show; if (!show) return;
+  if (mo.width !== memc.width) mo.width = mo.height = memc.width;
+  const x = mo.getContext("2d"); x.clearRect(0, 0, mo.width, mo.height); x.drawImage(memc, 0, 0);
+}
 function onMem(m) {
   if (!view || m.id !== view.id) return;
   if (memc.width !== m.map.w) { memc.width = memc.height = m.map.w; }
-  mctx.putImageData(new ImageData(m.map.data, m.map.w, m.map.w), 0, 0);
+  mctx.putImageData(new ImageData(m.map.data, m.map.w, m.map.w), 0, 0); memoSync();
   if (m.needles && view.gl) m.needles.forEach((nd, i) => {
     const L = view.layers[i]; if (!L || !L.nd) return; L.ndData = nd; GLR.ndlDirty = true;
     if (GLR.ok && !GLR.lost) uploadNeedles(L, nd);
@@ -3114,7 +3126,7 @@ function peakCheck(s) {
   PK.ema = PK.ema ? PK.ema * 0.6 + s.score * 0.4 : s.score;
   if (PK.ema > PK.max) {
     PK.max = PK.ema; PK.maxStep = s.step; PK.below = 0; PK.phase = "organising";
-    if (Date.now() - PK.capAt > 4000 && !document.hidden) peakHold(s);
+    if (Date.now() - PK.capAt > 15000 && !document.hidden && !rec.on) peakHold(s);   // holding copies the view and gathers every trail, so at most every 15 s
   } else if (PK.ema < PK.max * 0.9) {
     PK.below++;
     if (PK.below >= 3 && PK.phase !== "backwards") { const top = PK.max; PK.phase = "backwards"; peakSeal(); if (set.evolve) { simSend({ t: "evolveNow", peak: top }); PK.switched = (PK.switched || 0) + 1; } }
@@ -3345,7 +3357,7 @@ function analyseLook(img, n) {
 }
 // read the finished frame in the same task as the draw
 function lookFrame(now) {
-  if (!view || now - LK.last < 1500 || document.hidden || phase !== "draw") return;
+  if (!view || now - LK.last < 5000 || document.hidden || phase !== "draw" || rec.on) return;   // a readback stalls the GPU, so rarely
   LK.last = now;
   const n = LK.N;
   if (!LK.cv) { LK.cv = document.createElement("canvas"); LK.cv.width = LK.cv.height = n; LK.x = LK.cv.getContext("2d", { willReadFrequently: true }); LK.x.imageSmoothingQuality = "high"; }
@@ -4821,8 +4833,10 @@ const SFX = (() => {
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 12;
     out = ac.createGain(); out.gain.value = 0;
     const verb = ac.createConvolver(), wet = ac.createGain(); verb.buffer = impulse(3.4); wet.gain.value = 0.5;
-    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(ac.destination); bus = ac.destination;
-    if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); comp.connect(dest); }
+    // a limiter last, so a pile of notes can't clip
+    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    out.connect(comp); out.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(lim); lim.connect(ac.destination); bus = ac.destination;
+    if (ac.createMediaStreamDestination) { dest = ac.createMediaStreamDestination(); lim.connect(dest); }
   }
   // a song goes straight to the speakers and to recordings, past the band's compressor
   function ctx() { if (!ac) { try { init(); } catch (e) { return null; } } ac.resume(); return ac; }
@@ -4932,8 +4946,12 @@ const SFX = (() => {
     st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
     st.log.unshift({ bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") });
     if (st.log.length > 48) st.log.pop();
-    if (performance.now() - st.lastPluck > 5000) return;          // the band plays while the field does
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
+    // when the field isn't drawing (paused, hidden, or between fields), the layers play their own lines on a rhythm
+    if (performance.now() - st.lastPluck > 2500) {
+      const AUTO = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 3, 6, 11], [1, 5, 9, 13]], nl = Math.min(3, view ? view.layers.length : 3);
+      for (let i = 0; i < nl; i++) { const line = lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => tone(t + pos * SX, fq(line[k % line.length]), { ...tb, g: tb.g * 0.75, pan: (i - 1) * 0.5 })); }
+    }
     M.forEach((m, i) => {
       const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
       tone(at, fq(n), { type: "sine", fm: 2, fmi: 0.6, a: 0.006, d: Math.max(0.3, m.len * SX * 1.5), g: 0.034, pan });
@@ -4964,13 +4982,15 @@ const SFX = (() => {
     return (B.lines[i] = realise(turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around)));
   }
   function tick() {
-    if (!on || !ac || document.hidden) return;
+    if (!on || !ac) return;
     const now = ac.currentTime, id = view ? view.id : "";
     let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
     const T = (h >>> 0) % 12;
     if (!st || st.id !== id) st = { id, T, seed: h >>> 0, bar: 0, next: now + 0.15, log: [], bars: [], vm: 12, lastPluck: st ? st.lastPluck : 0, K: null, cur: null, call: null };
     if (st.next < now) st.next = now + 0.1;                       // back from a pause: carry on from here
-    while (st.next < now + 0.3) { playBar(st.next); st.bar++; st.next += BAR; }
+    // a bar ahead (more when hidden, where timers slow down), so a busy page can't make the band stumble
+    const ahead = document.hidden ? 3.2 : 1.2;
+    while (st.next < now + ahead) { playBar(st.next); st.bar++; st.next += BAR; }
   }
   function enable(v) {
     if (v && !ac) { try { init(); } catch (e) { return false; } }
@@ -4992,8 +5012,11 @@ const SFX = (() => {
     const j = Math.floor(Math.random() * (s.length / 8)) * 8;
     recent.push(Math.round(s[j + 6]) % 12); if (recent.length > 32) recent.shift();
     if (!st) return; st.lastPluck = now;
-    const q = ac.currentTime + 0.01, B = st.bars.filter(x => x.t <= q).pop() || st.bars[0]; if (!B) return;
+    const q = ac.currentTime + 0.04, B = st.bars.filter(x => x.t <= q).pop() || st.bars[0]; if (!B) return;
     const at = q <= B.t ? B.t : B.t + Math.ceil((q - B.t) / SX) * SX;
+    // at most two plucks on a sixteenth, so light that arrives in a burst after a hiccup doesn't pile up
+    const slot = Math.round(at / SX), used = st.slots || (st.slots = new Map()); if ((used.get(slot) || 0) >= 2) return; used.set(slot, (used.get(slot) || 0) + 1);
+    if (used.size > 64) for (const k of used.keys()) { if (k < slot - 32) used.delete(k); }
     const line = lineFor(L.i, B); let n = line[ln.ai++ % line.length];
     if (Math.random() < 0.2) { const k = B.K.S.indexOf(pcOf(n - B.K.pc)); if (k >= 0) n += semi(B.K, k, Math.random() < 0.5 ? 1 : -1) - semi(B.K, k, 0); } // a little improvising round it
     const zMax = Math.max(1e-6, ...view.layers.map(l => (l.z0 || 0) + (l.Lz || 0))), far = view.space === "3d" ? Math.min(1, s[j + 5] / zMax) : 0;
@@ -5525,7 +5548,7 @@ async function layerTick() {
     const ls = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&select=idx,holder_handle,lease_until,step,live_step,pulse_at,latest_move`) || [];
     sh.layers = ls;
     const changed = ls.filter(l => !sh.own.has(l.idx) && l.pulse_at && l.pulse_at !== sh.pulseSeen[l.idx]);
-    if (changed.length && heavy) {
+    if (changed.length && heavy && !document.hidden) {
       const ps = await api(`nl_layers?field_id=eq.${encodeURIComponent(sh.fieldId)}&idx=in.(${changed.map(l => l.idx).join(",")})&select=idx,pulse,pulse_at`) || [];
       for (const p of ps) if (p.pulse && !sh.own.has(p.idx)) { await applyLayerPulse(p.idx, p.pulse, net.lite ? 7800 : 3800); sh.pulseSeen[p.idx] = p.pulse_at; }
     }
@@ -5663,6 +5686,8 @@ window.addEventListener("pagehide", () => {
   else if (sh && sh.role === "runner") send("nl_release", { p_field: sh.fieldId, p_runner: net.runner });
 });
 document.addEventListener("visibilitychange", () => {
+  // the sim rests while the tab is hidden (the band, if it's on, keeps playing) and picks up when you come back
+  simSend({ t: "run", v: document.visibilityState === "hidden" ? false : set.running });
   if (document.visibilityState !== "hidden" || !view) return;
   if (view.shared && view.shared.layered) { for (const idx of [...view.shared.own]) releaseLayer(idx, true); return; }
   if (view.shared && view.shared.role === "runner") {
@@ -5737,7 +5762,7 @@ function frame(t) {
 
 // ================= controls =================
 function setRunning(v) { set.running = v; setText($("bPlay"), v ? "Pause" : "Play"); simSend({ t: "run", v }); }
-function setMemView(v) { set.memView = v; $("bMem").setAttribute("aria-pressed", String(v)); simSend({ t: "needles", v, stride: set.ndStride }); GLR.ndlDirty = true; }
+function setMemView(v) { set.memView = v; $("bMem").setAttribute("aria-pressed", String(v)); simSend({ t: "needles", v, stride: set.ndStride }); GLR.ndlDirty = true; memoSync(); }
 function setStructView(v) { set.structView = v; $("bStruct").setAttribute("aria-pressed", String(v)); }
 function setStrict(v) { set.strict = v; $("cRule").checked = v; simSend({ t: "strict", v }); if (view) log(view.id, v ? "no-repeat rules on" : "no-repeat rules off: plain billiards", v ? "ok" : "echo"); }
 function setDrift(v) { set.drift = v; $("bDrift").setAttribute("aria-pressed", String(v)); }

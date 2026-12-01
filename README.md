@@ -336,9 +336,16 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   It keeps the call's contour: where the call dropped three, the answer drops about three. Its mode is the one (a fifth, fourth or sixth from the call) whose home is nearest on the torus to where the turned path ends. The last answer of a section comes home. Some answers get 2-4-6 stacked on their strong notes, and bar 4's leans into each beat from a semitone below.
 - **Chords in parts:** the bass plays on the one, with its octave halfway through the bar. The rest of the chord is broken across the bar in one of four patterns, voiced close, drop-2, shell, spread, in fourths or with a ninth, and voice-led from the chord before.
 - **The band:** each layer plays the bar's phrase rephrased its own way on the torus (moved, mirrored or turned round the anchor), in its own register and voice. Its light decides when it plays, on the bar's sixteenths, with a little improvising round the line. When the field stops drawing, the band stops and the drone carries on.
+- **Its own clock:** the band schedules a bar ahead on the audio clock (more while the tab is hidden, where timers slow down), so a busy page can't make it stumble. It plays with the field paused or the tab hidden: when the field isn't drawing, each layer plays its line on its own rhythm. Light from the field lands on the next sixteenth, at most two notes a step, so a burst after a hiccup can't pile up. A limiter sits last.
 - **Events:** a new structure rings a chord from the bar playing, a ban thuds, a rule change climbs the current mode, and an emergent structure plays chords from the layers that made it.
 - **Recording:** with sound on, recordings include it.
 - **Off by default, every visit.** It only plays when you press Sound (or `A`); nothing turns it on by itself.
+
+## Keeping it smooth
+
+- **Hidden tab:** the sim and the drawing rest while the tab is hidden, and pick up where they left off when you come back. Peers' pulses wait too. The band keeps playing if it's on.
+- **No readbacks every frame:** copying a WebGL picture back makes the processor wait for the GPU. The look detector does it every 5 seconds (it was 1.5). Holding a peak, which also gathers every trail in the sim, happens at most every 15 seconds (it was 4). Neither runs while recording.
+- **Flat view:** the memory map has its own canvas, scaled up by the browser and redrawn only when the map changes. Particles are drawn in one path per colour, with a glow only when there are 200 or fewer. In a 45-second test with 768 particles, idle time on the page's thread went from 1.8 s to 7.6 s, image drawing from 2.7 s to 0.1 s, and long tasks from 11 to 5.
 
 ## Frame rate
 
