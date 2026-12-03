@@ -2776,6 +2776,7 @@ const ILL = { on: false, gl: null, P: null, off: [0, 0, 0], t: 0, seen: 0 };
 // keeping one anchor from each, so the new blob has a new rule; and now and then a blob hops one anchor to the nearest
 // particle on another layer.
 const BLOB = { list: [], max: 10 };
+const RMI = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function blobHead(li, nx, ny) {
   const L = view.layers[li], hd = L && L.heads; if (!hd || hd.length < 7) return null;
   const n = hd.length / 7; if (nx === undefined) return { l: li, j: ((Math.random() * n) | 0) * 7 };
@@ -2841,7 +2842,9 @@ function blobStep(dt, order, hues) {
 }
 function blobUniforms(gl, loc) {
   const B = BLOB.list, bl = new Float32Array(48), bk = new Float32Array(24);
-  B.slice(0, 12).forEach((b, i) => { bl.set([b.x, b.y, b.r, b.d || 0], i * 4); bk.set([b.hue || 0, b.bo], i * 2); });
+  // with the band, each depth's blobs swell on its own count of the bar (7, 8 or 10), a polyrhythm you can see
+  const ck = ILL.ck, per = ILL.per || [7, 8, 10], pulse = d => { if (!ck || RMI) return 0; const ph = (ck.beats / 4 * per[Math.min(per.length - 1, d)]) % 1; return Math.exp(-ph * 5); };
+  B.slice(0, 12).forEach((b, i) => { bl.set([b.x, b.y, b.r * (1 + 0.12 * pulse(b.d || 0)), b.d || 0], i * 4); bk.set([b.hue || 0, b.bo], i * 2); });
   gl.uniform4fv(loc("u_bl"), bl); gl.uniform2fv(loc("u_bk"), bk); gl.uniform1i(loc("u_nb"), Math.min(12, B.length));
 }
 // lines one pixel thick, three pixels apart, at the screen's own resolution
@@ -2895,7 +2898,9 @@ function illFrame(now) {
   let speeds;
   // offsets count lines: three lines a beat at the back, six in the middle, twelve in front, so every array is back on
   // the same hue at each pair of beats
-  if (ck) { const bps = 4 / ck.BAR; speeds = rank.map(k => 3 * k * bps); order.forEach((L, i) => { ILL.off[i] = 3 * ck.beats * rank[i] * sign[i]; }); }
+  // with the band: a septimal polyrhythm, 7, 8 and 10 lines a bar (back to front), so every array is back on the same hue
+  // together every six bars
+  if (ck) { const per = [7, 8, 10].slice(3 - order.length), bps = 4 / ck.BAR; speeds = per.map(k => k / 4 * bps); order.forEach((L, i) => { ILL.off[i] = ck.beats / 4 * per[i] * sign[i]; }); ILL.per = per; }
   else if (VIS.el && !VIS.el.paused && VIS.ibis && VIS.ibis.length > 3) { const ib = VIS.ibis.slice().sort((a, b) => a - b)[VIS.ibis.length >> 1] / 1000; speeds = rank.map(k => 3 * k / ib); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
   else { speeds = order.map(L => 3 * (0.4 + 3.2 * (L.spd || 0) / top)); order.forEach((L, i) => { ILL.off[i] += dt * speeds[i] * sign[i]; }); }
   ILL.ck = ck;
@@ -5662,7 +5667,9 @@ const SFX = (() => {
   const bars = [], logs = [], lanes = [], gates = [], levels = [], pending = [];
   const send = m => { if (node) node.port.postMessage(m); else { pending.push(m); if (pending.length > 200) pending.shift(); } };
   function sync() {
-    const id = view ? view.id : ""; if (id !== seedId) { seedId = id; let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); send({ t: "seed", h: h >>> 0 }); }
+    const id = view ? view.id : ""; if (id !== seedId) { seedId = id; let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); send({ t: "seed", h: h >>> 0 });
+      // carry on from where this field's band got to last time, instead of starting the same tune over
+      let b = 0; try { b = parseInt(localStorage.getItem("band:bar:" + id) || "0", 10) || 0; } catch (e) {} send({ t: "resume", bar: b }); }
     const n = view ? view.layers.length : 3; if (n !== nLayers) { nLayers = n; send({ t: "layers", n }); }
   }
   function init() {
@@ -5674,7 +5681,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift(d.log); if (logs.length > 48) logs.pop(); } else if (d.t === "meter") meter = d; };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar:" + seedId, String(d.n)); } catch (er) {} } else if (d.t === "meter") meter = d; };
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
       while (pending.length) node.port.postMessage(pending.shift());
     }).catch(() => { node = null; });
@@ -5722,7 +5729,7 @@ const SFX = (() => {
   // the bar clock, for the picture: which bar, how far into it, call or answer, and the key's home note
   function clock() {
     if (!on || !ac || !bars.length) return null; const now = ac.currentTime, B = bars.filter(x => x.t0 <= now).pop(); if (!B) return null;
-    return { now, t0: B.t0, BAR, p: Math.min(1, (now - B.t0) / BAR), call: B.call, pc: B.pc, bar: B.n, beats: B.n * 4 + (now - B.t0) / (BAR / 4), chord: B.chord, key: B.key };
+    const L = B.BAR || BAR; return { now, t0: B.t0, BAR: L, bpm: B.bpm, p: Math.min(1, (now - B.t0) / L), call: B.call, pc: B.pc, bar: B.n, beats: B.n * 4 + (now - B.t0) / (L / 4), chord: B.chord, key: B.key };
   }
   const jump = () => send({ t: "jump" });
   const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };

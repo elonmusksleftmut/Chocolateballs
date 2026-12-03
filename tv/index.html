@@ -9,6 +9,7 @@
 :root{color-scheme:light;--wall:#ebe7de;--wall2:#dcd5c6;--mould:#c9c0ae;--line:#1c120c;--wood:#b9824f;--wood2:#8d5c34;--cream:#efe2c4;--cream2:#d8c59c;--glass:#07090a;--sub:#ffe27a;--osd:#9df5c4;--ink:#f3ead6;
   --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;--body:"Inter Tight",system-ui,sans-serif}
 html,body{height:100%;margin:0}
+[hidden]{display:none!important}
 body{color:var(--ink);font:14px/1.4 var(--body);overflow:hidden;background:linear-gradient(#f4f1ea,var(--wall) 40%,var(--wall2))}
 /* the room: panelled walls under a cornice, and a floor of tiles lit from below */
 .walls{position:fixed;inset:0 0 30vh 0;display:grid;grid-template-columns:repeat(4,1fr);gap:3vw;padding:9vh 4vw 3vh;pointer-events:none;
@@ -774,7 +775,8 @@ function draw(now) {
     for (let i = 0; i < N; i++) { const c = g[i]; for (let q = 0; q < 3; q++) { const v = PAL[c * 3 + q]; img.data[i * 4 + q] = gain === 1 && !off ? v : (v - 128) * gain + 128 + off; } img.data[i * 4 + 3] = 255; }
   }
   sx.putImageData(img, 0, 0);
-  if (S.hand && !burst && TURN) {
+  if (S.munker && !burst) munkerFrame(g, now);
+  else if (S.hand && !burst && TURN) {
     penStep(g, now);
     tx.globalAlpha = 1; tx.drawImage(paint, 0, 0);
     tx.globalAlpha = 0.12; tx.imageSmoothingEnabled = true; tx.drawImage(small, 0, 0, 640, 480); tx.globalAlpha = 1;
@@ -797,6 +799,28 @@ function draw(now) {
   if (M && $("stat") && now - (S.stAt || 0) > 500) { S.stAt = now; $("stat").textContent = ` · ${S.fed} film frames · ${M.frames} ${S.shot} shots learnt · ${Math.round((1 - eps) * 100)}% dreamt${S.hand ? handLabel() : ""}${formulaLine()}`; }
   hiss(eps);
 }
+// ----- the channel through Munker-White: the dream as grey masses, with lines of six hues running behind and through
+// them, one pixel thick and three apart. Inside a mass only the lines of that region's own hue pass, and the rest go
+// grey, so the grey takes its colour from the lines (assimilation); outside, every line shows, dim, on black. The
+// lines drift up; the grid behind is the dream's own picture, blurred a little.
+const MK = { img: null };
+const HUE6 = [[255, 80, 70], [255, 220, 60], [80, 230, 110], [70, 220, 235], [90, 110, 255], [235, 90, 235]];
+function munkerFrame(g, now) {
+  if (!MK.img) MK.img = tx.createImageData(640, 480); const d = MK.img.data, off = Math.floor(now / 70);
+  // each grid cell's hue (one of six) and lightness
+  const hue = new Uint8Array(N), lum = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const c = g[i], r = PAL[c * 3], gg = PAL[c * 3 + 1], b = PAL[c * 3 + 2]; lum[i] = (r * 0.3 + gg * 0.59 + b * 0.11) / 255; hue[i] = ((Math.round(Math.atan2(Math.sqrt(3) * (gg - b), 2 * r - gg - b) / (2 * Math.PI) * 6) % 6) + 6) % 6; }
+  for (let y = 0; y < 480; y++) {
+    const yy = y + off, on = yy % 3 === 0, L = Math.floor(yy / 3) % 6, gy = (y / 8) | 0, row = gy * GW;
+    for (let x = 0; x < 640; x++) {
+      const k = row + ((x / 8) | 0), m = lum[k], o = (y * 640 + x) * 4; let r, gg, b;
+      if (m > 0.32) { const gr = 70 + m * 90; if (on && L === hue[k]) { const h = HUE6[L]; r = h[0]; gg = h[1]; b = h[2]; } else { r = gr; gg = gr; b = gr; } }
+      else if (on) { const h = HUE6[L]; r = h[0] * 0.45; gg = h[1] * 0.45; b = h[2] * 0.45; } else { r = 6; gg = 6; b = 10; }
+      d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255;
+    }
+  }
+  tx.putImageData(MK.img, 0, 0);
+}
 function handLabel() { const H = S.H; return H && typeof H.A === "number" ? ` · hand ${Math.round(H.A * 100)}% learnt` : " · no hand learnt yet"; }
 
 // ----- sound: tube hiss that quiets as the picture settles (only after you press Sound)
@@ -811,6 +835,19 @@ function noiseHit(t, d, f, q, g, out) { const n = Math.ceil(ac.sampleRate * d), 
 function glide(t, f0, f1, d, type, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + d * 0.3); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
 function pad(t, f, d, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = "sine"; o.frequency.value = f; v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + d * 0.4); v.gain.linearRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
 // a theme: the show's own key and tune over one-six-four-five, bass, stabs and a bright lead
+// themes in styles, one per kind of programme: the game show's bright stabs; the soap's slow minor organ and piano;
+// Gravity Stage's fast octave-bass synth; the cube final's swung lo-fi; Dr. Glib's jazzy two-five-one
+function themeStyle(style, id, t, out) {
+  const r = mul(strHash(id + style)), root = 196 * Math.pow(2, ((strHash(id) % 7) * 2) / 12), hz = (sc, d) => root * Math.pow(2, (sc[((d % sc.length) + sc.length) % sc.length] + 12 * Math.floor(d / sc.length)) / 12);
+  const MIN = [0, 2, 3, 5, 7, 8, 10], MAJ = [0, 2, 4, 5, 7, 9, 11], DOR = [0, 2, 3, 5, 7, 9, 10];
+  if (style === "soap") { const beat = 0.9; [[0, 2, 4], [5, 7, 9], [3, 5, 7], [4, 6, 8]].forEach((ch, i) => { for (const d of ch) pad(t + i * beat * 2, hz(MIN, d) / 2, beat * 2.2, 0.04, out); [0, 2, 4, 2].forEach((d, k) => note(t + i * beat * 2 + k * beat / 2, hz(MIN, ch[0] + d + 7), beat * 0.8, "triangle", 0.035, out)); }); return; }
+  if (style === "stage") { const beat = 60 / 168; for (let i = 0; i < 16; i++) { note(t + i * beat / 2, hz(MAJ, [0, 0, 5, 5, 3, 3, 4, 4][(i >> 1) % 8]) / 4 * (i % 2 ? 2 : 1), beat * 0.4, "square", 0.05, out); if (i % 2 === 0) noiseHit(t + i * beat / 2, 0.05, 5000, 1, 0.12, out); }
+    let d = 7; for (let i = 0; i < 8; i++) { d += [2, -1, 1, 3, -2, 1, 2, -3][i]; note(t + i * beat, hz(MAJ, d), beat * 0.8, "sawtooth", 0.035, out); } return; }
+  if (style === "cube") { const beat = 60 / 84; for (let i = 0; i < 8; i++) { const sw = i % 2 ? beat * 0.12 : 0; noiseHit(t + i * beat / 2 + sw, 0.15, i % 4 === 0 ? 90 : 2500, i % 4 === 0 ? 1 : 3, i % 4 === 0 ? 0.6 : 0.08, out); }
+    [[0, 2, 4, 6], [3, 5, 7, 9]].forEach((ch, i) => ch.forEach(d => note(t + i * beat * 2, hz(DOR, d), beat * 1.8, "triangle", 0.025, out))); return; }
+  if (style === "talk") { const beat = 0.42; [[1, 3, 5, 7], [4, 6, 8, 10], [0, 2, 4, 6]].forEach((ch, i) => ch.forEach(d => note(t + i * beat * 2 + 0.01 * d, hz(MAJ, d), beat * 1.9, "triangle", 0.028, out))); for (let i = 0; i < 6; i++) note(t + i * beat, hz(MAJ, [1, 4, 0, 4, 1, 0][i]) / 2, beat * 0.9, "triangle", 0.07, out); return; }
+  theme(id, t, out);
+}
 function theme(id, t, out) {
   const r = mul(strHash(id + "theme")), root = 196 * Math.pow(2, ((strHash(id) % 7) * 2) / 12), maj = [0, 2, 4, 5, 7, 9, 11], beat = 60 / (118 + (strHash(id) % 24));
   const prog = [0, 5, 3, 4], hz = d => root * Math.pow(2, (maj[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12);
@@ -845,6 +882,30 @@ function wobble(how, quick) {
   const N = WOB.nodes; WOB.nodes = null; if (!N || !ac) return; const t = ac.currentTime, d = quick ? 0.1 : how === "die" ? 1.6 : 0.6;
   if (how === "die") N.o.frequency.exponentialRampToValueAtTime(60, t + d); N.v.gain.setTargetAtTime(0, t, d / 4); setTimeout(() => { for (const x of [N.o, N.l1, N.l2]) try { x.stop(); } catch (e) {} }, d * 1000 + 300);
 }
+// ----- the narrator's own voice. The browser's speech can't be filtered, so the narrator speaks through a little
+// formant synthesiser instead: each syllable a consonant burst and a vowel (a buzz through two resonances placed for
+// that vowel), with the pitch falling at the end of a sentence, all through a high-pass filter and a presence peak,
+// thin like an old broadcast. It speaks the alien language, as everyone does.
+const FORMANT = { a: [730, 1090], e: [530, 1840], i: [270, 2290], o: [570, 840], u: [300, 870], y: [400, 1900] };
+function narrate(text) {
+  const out = fxBus(); if (!out || S.sound !== "voice") return 0;
+  const hp = ac.createBiquadFilter(), pk = ac.createBiquadFilter(), v = ac.createGain(); hp.type = "highpass"; hp.frequency.value = 650; hp.Q.value = 0.8; pk.type = "peaking"; pk.frequency.value = 2200; pk.gain.value = 7; pk.Q.value = 1; v.gain.value = 0.9;
+  hp.connect(pk); pk.connect(v); v.connect(out);
+  const t0 = ac.currentTime + 0.05, words = text.toLowerCase().split(/\s+/); let t = t0, f0 = 118;
+  words.forEach((w, wi) => {
+    const syl = w.match(/[^aeiouy]*[aeiouy]+[^aeiouy]?/g) || [w], last = wi === words.length - 1 || /[.!?]$/.test(w);
+    syl.forEach((sy, si) => {
+      const vow = (sy.match(/[aeiouy]/) || ["a"])[0], [F1, F2] = FORMANT[vow], d = 0.11 + 0.02 * (sy.length > 3), fall = last && si === syl.length - 1 ? 0.78 : 1 + 0.06 * Math.sin(wi + si);
+      if (/^[^aeiouy]/.test(sy)) { const n = Math.ceil(ac.sampleRate * 0.035), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / n);
+        const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = b; bp.type = "bandpass"; bp.frequency.value = /[szx]/.test(sy[0]) ? 5200 : /[kgtdpbq]/.test(sy[0]) ? 2600 : 1600; bp.Q.value = 2; g.gain.value = 0.25; src.connect(bp); bp.connect(g); g.connect(hp); src.start(t); t += 0.03; }
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = "sawtooth"; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * fall, t + d);
+      for (const [F, q, a] of [[F1, 6, 0.5], [F2, 8, 0.32]]) { const bp = ac.createBiquadFilter(), ga = ac.createGain(); bp.type = "bandpass"; bp.frequency.value = F; bp.Q.value = q; ga.gain.value = a; o.connect(bp); bp.connect(ga); ga.connect(g); }
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.setValueAtTime(0.12, t + d - 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d); g.connect(hp); o.start(t); o.stop(t + d + 0.02); t += d;
+    });
+    t += /[.!?,]$/.test(w) ? 0.22 : 0.06; if (/[.!?]$/.test(w)) f0 = 118;
+  });
+  return (t - ac.currentTime) * 1000;
+}
 function morseSound(text) {
   const out = fxBus(); if (!out || S.sound === "mute") return 0; let t = ac.currentTime + 0.1; const u = 0.075;
   for (const w of text.toUpperCase().split(" ")) { for (const c of w) { for (const s of MORSE[c] || "") { const d = s === "." ? u : u * 3; note(t, 760, d, "square", 0.04, out); t += d + u; } t += u * 2; } t += u * 4; }
@@ -855,7 +916,7 @@ function cueSound(text, B, ln) {
   const out = fxBus(); if (!out || S.sound === "mute") return; const t = ac.currentTime + 0.05, id = (B && B.id) || "show";
   if (ln && ln.song) { if (SUB.band) SUB.band.gain.setTargetAtTime(0, t, 0.1); SUB.band = ac.createGain(); SUB.band.connect(out); song(ln.song, SUB.band, SUB.bar / 1000); }
   else if (ln && ln.hum) theme(ln.hum, t, out);
-  else if (/theme/.test(text)) theme(id, t, out);
+  else if (/theme/.test(text)) themeStyle(SUB.ep && SUB.ep.fmt ? SUB.ep.fmt : "gameshow", id, t, out);
   else if (/jingle/.test(text)) { [784, 988, 1175, 1568].forEach((f, i) => note(t + i * 0.11, f, 0.35, "triangle", 0.1, out)); note(t + 0.5, 2093, 0.9, "sine", 0.08, out); }
   else if (/sparks|flicker/.test(text)) { for (let i = 0; i < 26; i++) noiseHit(t + rnd() * 0.7, 0.015, 3000 + rnd() * 5000, 3, 0.3, out); }
   else if (/static/.test(text)) noiseHit(t, 0.9, 3000, 0.5, 0.35, out);
@@ -864,6 +925,13 @@ function cueSound(text, B, ln) {
   else if (/beeps/.test(text)) { for (let i = 0; i < 9; i++) note(t + rnd() * 0.9, 600 + ((rnd() * 8) | 0) * 110, 0.12, "square", 0.04, out); }
   else if (/gasps/.test(text)) { for (let i = 0; i < 40; i++) noiseHit(t + rnd() * 0.25, 0.35, 700 + rnd() * 700, 2, 0.12, out); }
   else if (/floats/.test(text)) glide(t, 220, 880, 1.6, "sine", 0.1, out);
+  else if (/drumroll/.test(text)) { for (let i = 0; i < 40; i++) noiseHit(t + i * 0.04, 0.05, 900, 2, 0.12 + i * 0.006, out); noiseHit(t + 1.65, 0.3, 300, 1, 0.8, out); }
+  else if (/rimshot/.test(text)) { noiseHit(t, 0.06, 1800, 3, 0.5, out); noiseHit(t + 0.18, 0.06, 1800, 3, 0.4, out); noiseHit(t + 0.36, 0.4, 6000, 1, 0.3, out); }
+  else if (/trombone/.test(text)) { [[294, 0], [277, 0.4], [262, 0.8], [247, 1.2]].forEach(([f, d], i) => glide(t + d, f, i === 3 ? f * 0.92 : f, i === 3 ? 1.2 : 0.38, "sawtooth", 0.04, out)); }
+  else if (/register|ka-ching/.test(text)) { note(t, 2093, 0.25, "square", 0.04, out); note(t + 0.08, 2637, 0.6, "triangle", 0.06, out); noiseHit(t + 0.02, 0.1, 4000, 2, 0.2, out); }
+  else if (/whoosh/.test(text)) { for (let i = 0; i < 20; i++) noiseHit(t + i * 0.02, 0.06, 400 + i * 200, 1.5, 0.08, out); }
+  else if (/airhorn/.test(text)) { for (const f of [466, 470, 932]) note(t, f, 0.9, "sawtooth", 0.03, out); for (const f of [466, 470, 932]) note(t + 1, f, 0.5, "sawtooth", 0.03, out); }
+  else if (/record scratch/.test(text)) glide(t, 900, 120, 0.25, "sawtooth", 0.06, out);
   else if (/sting/.test(text)) { [[392, 0], [370, 0.32], [311, 0.64]].forEach(([f, d]) => { note(t + d, f, d === 0.64 ? 1.6 : 0.3, "sawtooth", 0.05, out); note(t + d, f / 2, d === 0.64 ? 1.6 : 0.3, "triangle", 0.08, out); }); }
   else if (/piano/.test(text)) { [523, 659, 784, 659].forEach((f, i) => note(t + i * 0.45, f, 1.4, "triangle", 0.035, out)); }
   else if (/splash/.test(text)) { for (let i = 0; i < 50; i++) noiseHit(t + rnd() * 0.5, 0.25, 600 + rnd() * 2500, 1.5, 0.12, out); glide(t, 600, 120, 0.5, "sine", 0.08, out); }
@@ -894,7 +962,7 @@ function sound(on) {
 
 // ================= the knobs =================
 // Each knob's tabs sit round it: tap a tab to turn to it, or tap the knob to click it round to the next.
-const KN = { ch: { el: "kCh", dial: "dCh", tabs: [] }, pic: { el: "kPic", dial: "dPic", tabs: ["dream", "colour", "hand"] }, snd: { el: "kSnd", dial: "dSnd", tabs: ["mute", "hiss", "voice"] } };
+const KN = { ch: { el: "kCh", dial: "dCh", tabs: [] }, pic: { el: "kPic", dial: "dPic", tabs: ["dream", "colour", "hand", "munker"] }, snd: { el: "kSnd", dial: "dSnd", tabs: ["mute", "hiss", "voice"] } };
 const at = { ch: 0, pic: 0, snd: 0 };
 function knobTabs(k) {
   const K = KN[k], box = $(K.el); box.querySelectorAll(".tab").forEach(t => t.remove());
@@ -902,7 +970,7 @@ function knobTabs(k) {
   K.tabs.forEach((label, i) => {
     const a = (-120 + 240 * (n === 1 ? 0.5 : i / (n - 1))) * Math.PI / 180, b = document.createElement("span");
     b.className = "tab"; b.textContent = label; b.style.left = `${38 + Math.sin(a) * 40}px`; b.style.top = `${46 - Math.cos(a) * 36}px`;
-    b.setAttribute("role", "button"); b.tabIndex = 0; b.addEventListener("click", () => turn(k, i)); box.append(b);
+    b.setAttribute("role", "button"); b.tabIndex = 0; b.addEventListener("click", () => { if (KD.moved) { KD.moved = false; return; } turn(k, i); }); box.append(b);
   });
 }
 function dialTo(k, i) {
@@ -913,10 +981,22 @@ function dialTo(k, i) {
 function turn(k, i) {
   const n = KN[k].tabs.length; if (!n) return; i = ((i % n) + n) % n; dialTo(k, i);
   if (k === "ch") { if (i !== S.ch) tune(i); }
-  else if (k === "pic") { S.colour = i === 1; setHand(i === 2); }
+  else if (k === "pic") { S.colour = i === 1; S.munker = i === 3; setHand(i === 2); }
   else setSound(KN.snd.tabs[i]);
 }
-for (const k of Object.keys(KN)) { const d = $(KN[k].dial); d.addEventListener("click", () => turn(k, at[k] + 1)); d.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); turn(k, at[k] + 1); } }); }
+// a knob turns like a knob: drag round it, and every 35 degrees it clicks a tab on (clockwise) or back (anticlockwise);
+// a tap still clicks it on one
+const KD = { k: null, a: 0, acc: 0, moved: false };
+const angOf = (e, el) => { const r = el.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+for (const k of Object.keys(KN)) { const d = $(KN[k].dial), kb = $(KN[k].el);
+  // the whole knob takes the drag (its tabs sit over the dial's edge), measured round the dial's centre
+  kb.style.touchAction = "none";
+  // the pointer is only captured once it's clearly a drag, so a tap still lands on the tab or the dial under it
+  kb.addEventListener("pointerdown", e => { KD.k = k; KD.a = angOf(e, d); KD.acc = 0; KD.moved = false; KD.id = e.pointerId; });
+  kb.addEventListener("pointermove", e => { if (KD.k !== k) return; const a = angOf(e, d); let da = a - KD.a; if (da > 180) da -= 360; if (da < -180) da += 360; KD.a = a; KD.acc += da;
+    if (Math.abs(KD.acc) > 8 && !KD.moved) { KD.moved = true; try { kb.setPointerCapture(KD.id); } catch (er) {} } while (KD.acc > 35) { KD.acc -= 35; turn(k, at[k] + 1); } while (KD.acc < -35) { KD.acc += 35; turn(k, at[k] - 1); } });
+  kb.addEventListener("pointerup", () => { KD.k = null; }); kb.addEventListener("pointercancel", () => { KD.k = null; });
+  d.addEventListener("click", e => { if (KD.moved) { KD.moved = false; return; } turn(k, at[k] + 1); }); d.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); turn(k, at[k] + 1); } }); }
 async function setHand(on) {
   S.hand = on; if (on) { const r = await readHand(); S.H = r.hand || null; S.T = r.techs && r.techs[0] || null; handSetup(); }
 }
@@ -1121,7 +1201,7 @@ function runEpisode(W, arc = []) {
     else quiz(`In ${c.name}'s journey, who ${e.rest}?`, e.who, [...C.map(x => x.name), Hh.name].filter(x => x !== e.who).sort(() => r() - 0.5), 200);
     const q = L[L.length - 1].quiz;
     for (const p of C) { const right = r() < 0.38 + 0.2 * (p.trait === "curious") + 0.1 * (p === c); const ans = right ? q.a : pick(q.opts.filter(x => x !== q.a)); say(p, p.kind === "robot" ? `ANSWER: ${String(ans).toUpperCase()}.` : `${pick(["Is it", "I'll say", "Definitely"])} ${ans}?`); if (right) p.score += q.pts; }
-    say(Hh, `The answer is… ${q.a}!`); cue(k % 2 ? "[applause]" : "[bells]");
+    cue("[drumroll]"); say(Hh, `The answer is… ${q.a}!`); cue(k % 2 ? "[applause]" : "[bells]");
   });
   const rank = C.slice().sort((a, b) => b.score - a.score), lead = rank[0];
   say(Hh, `${lead.name} leads with ${lead.score} points. And at home, your score is in the corner.`);
@@ -1163,7 +1243,7 @@ function askOffer(price) {
   box.append(pay, keep); const bar = document.createElement("i"); box.append(bar); requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = "0%"; }));
   const done = paid => {
     if (Q.done) return; Q.done = true; clearTimeout(Q.timer); closeQuiz();
-    if (paid) { P.score -= price; TAPE.psa.premium = 3; TAPE.psa.unpaid = 0; scoreSync(); TAPE.save(); cueSound("[bells]", SUB.bible); SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i).concat([{ who: "Announcer", text: "Thank you for choosing Galactic Premium. This service will not run. For now." }]); }
+    if (paid) { cueSound("[ka-ching]", SUB.bible); P.score -= price; TAPE.psa.premium = 3; TAPE.psa.unpaid = 0; scoreSync(); TAPE.save(); cueSound("[bells]", SUB.bible); SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i).concat([{ who: "Announcer", text: "Thank you for choosing Galactic Premium. This service will not run. For now." }]); }
     else { TAPE.psa.unpaid++; TAPE.save(); }
     SUB.next = performance.now() + 300;
   };
@@ -1201,7 +1281,7 @@ function qmorse(seed) {
 // but can never check one. Each answers the philosophy of it plainly, without maths, before a ten-second timer runs out.
 function drGlib(which, W, seed) {
   const r = mul(seed), pick = a => a[(r() * a.length) | 0], g = pick(W.cast), D = "Dr. Glib", L = [], say = (who, text) => L.push({ who: who.name || who, text }), cue = (t, x) => L.push({ who: "", text: t, cue: true, ...x });
-  cue("[jingle]", { logo: D }); cue("[the Dr. Glib stage]"); cue("[applause]");
+  cue("[jingle]", { logo: D }); cue("[theme music]"); cue("[the Dr. Glib stage]"); cue("[applause]");
   if (which === "pnp") {
     say(D, `Today on ${D}: does P equal NP? For the procrastinator. My guest, ${g.name}, can check any to-do list in a second, and can't do a single thing on it.`);
     say(g, "Hand me a finished list and I'll tell you it's right, instantly. I just can't make one.");
@@ -1360,7 +1440,8 @@ function subsTick(now) {
   if (ln.quiz) askQuiz(ln.quiz); if (ln.premium && !SUB.playing) askOffer(ln.premium);
   const words = ln.text.split(/\s+/).length, soapy = SUB.ep && SUB.ep.program === "soap" && !ln.cue ? 1.35 : 1, dur = ln.hold ? ln.hold : ln.solve ? ln.solve * 1000 + 1500 : soapy * (ln.morse ? morseLen(ln.morse) * 1000 + 2200 : ln.eggRun && EGGTV.E ? EGGTV.E.frames.length * 220 + 900 : ln.song ? SUB.bar : ln.lyric ? SUB.bar * 2 : ln.hum ? 4200 : ln.cue && /applause/.test(ln.text) && formula() && formula().clap.lens.length ? Math.max(1200, Math.min(6000, formula().clap.lens[(Math.random() * formula().clap.lens.length) | 0] * 1000)) : ln.cue ? 1600 : Math.max(2200, words * 380));
   SUB.next = now + dur;
-  if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric && !ln.morse) {
+  if (S.sound === "voice" && ln.who === "Narrator" && !ln.cue) { const ms = narrate(alienLine(ln.text, SUB.bible)); if (ms) SUB.next = Math.max(SUB.next, now + ms + 400); }
+  else if (S.sound === "voice" && window.speechSynthesis && !ln.cue && !ln.lyric && !ln.morse) {
     const B = SUB.bible, vv = voiceFor(B, ln.who), u = new SpeechSynthesisUtterance(alienLine(ln.text, B));
     const em = EMO[ln.emo] || [1, 0]; if (vv.v) u.voice = vv.v; u.pitch = Math.max(0, Math.min(2, vv.pitch + em[1])); u.rate = vv.rate * em[0]; SUB.speaking = true;
     u.onend = u.onerror = () => { SUB.speaking = false; SUB.next = performance.now() + 350; };
@@ -1491,7 +1572,7 @@ function soapEpisode() {
   const by = n => B.cast.find(c => c.name === n), idx = c => B.cast.indexOf(c), feel = (a, b, d) => { B.rel[idx(a)][idx(b)] = Math.max(-1, Math.min(1, B.rel[idx(a)][idx(b)] + d)); };
   for (const c of B.cast) if (c.status === "away" && --c.away <= 0) { c.status = "around"; c.back = true; }
   const here = B.cast.filter(c => c.status !== "away");
-  cue("[jingle]", { logo: B.name }); cue("[soft piano]");
+  cue("[jingle]", { logo: B.name }); cue("[theme music]");
   if (B.log.length) nar(`Previously on ${B.name}: ${B.log.slice(-2).join(". ")}.`);
   // last time's cliffhanger, answered: THEREFORE
   if (B.cliff) { const a = by(B.cliff.a), b = by(B.cliff.b); if (a && b) { cue(`[${B.cliff.place}]`); look(a);
@@ -1542,7 +1623,7 @@ const STAGES = ["THE ROLLING LOGS", "THE SPINNING BRIDGE", "THE FALLING STAIRS",
 function stageShow() {
   const W = world(), r = mul(strHash("stage:" + Date.now())), pick = a => a[(r() * a.length) | 0], L = [], H = "Host";
   const host = t => L.push({ who: H, text: t, emo: "hype" }), tel = (t, c) => L.push({ who: "", text: `[${t}]`, cue: true, telop: t, tcol: c || 0 }), wipe = t => L.push({ who: "", text: "[the panel reacts]", cue: true, wipe: t });
-  cue0(L, "[jingle]", { logo: "Gravity Stage" }); tel("GRAVITY STAGE!!", 1);
+  cue0(L, "[jingle]", { logo: "Gravity Stage" }); cue0(L, "[theme music]"); tel("GRAVITY STAGE!!", 1);
   host("Welcome to GRAVITY STAGE!! Four stages! Three challengers! Almost nobody clears!!"); host("Brought to you by Orbit Cola! Stay grounded!!"); wipe("Waaah!");
   const ch = W.cast.slice(0, 3), skill = ch.map(() => 0.6 + r() * 0.3), res = ch.map((c, i) => { let s = 0; while (s < 4 && r() < skill[i] - s * 0.13) s++; return s; });
   ch.forEach((c, i) => {
@@ -1550,8 +1631,8 @@ function stageShow() {
     if (i === 2) L.push({ who: H, text: `Will ${c.name} clear Stage 2?!`, quiz: { opts: ["Yes!!", "No!!"], a: res[i] >= 2 ? "Yes!!" : "No!!", pts: 150 }, emo: "hype" });
     for (let k = 0; k < 4; k++) {
       host(`Stage ${k + 1}: ${STAGES[k]}!!`);
-      if (k < res[i]) { cue0(L, "[boing]"); tel(`STAGE ${k + 1} CLEAR!!`, 3); if (k === 1) wipe("Sugoi!"); }
-      else { cue0(L, "[splash]"); tel("SPLASH!!", 4); wipe("Eeeeh?!"); host(pick([`NOOO!! ${c.name} is in the water!!`, "So close!! SO CLOSE!!", "The Ninth Moon claims another one!!"])); break; }
+      if (k < res[i]) { cue0(L, k === 3 ? "[airhorn]" : "[boing]"); tel(`STAGE ${k + 1} CLEAR!!`, 3); if (k === 1) wipe("Sugoi!"); }
+      else { cue0(L, "[splash]"); cue0(L, "[sad trombone]"); tel("SPLASH!!", 4); wipe("Eeeeh?!"); host(pick([`NOOO!! ${c.name} is in the water!!`, "So close!! SO CLOSE!!", "The Ninth Moon claims another one!!"])); break; }
     }
     if (res[i] === 4) { tel("ALL CLEAR!!!", 5); cue0(L, "[the crowd erupts]"); host(`${c.name} has done it!! A COMPLETE CLEAR!!`); c.score += 300; }
   });
@@ -1569,7 +1650,7 @@ function cubeComp() {
   const r = mul(strHash("cube:" + Date.now())), pick = a => a[(r() * a.length) | 0], L = [], Cm = "Commentator", used = new Set();
   const fin = [0, 1].map(() => reg(Object.assign(person(r, pick(["robot", "alien", "human"]), used), { mu: 6.6 + r() * 4.5, sd: 0.6 + r() * 1.2 })));
   const say = (w, t, emo) => L.push({ who: w.name || w, text: t, emo });
-  cue0(L, "[jingle]", { logo: "Ninth Moon Open" });
+  cue0(L, "[jingle]", { logo: "Ninth Moon Open" }); cue0(L, "[theme music]");
   say(Cm, `Welcome to the final of the Ninth Moon Open, three by three. ${fin[0].name} against ${fin[1].name}. Average of five, best and worst dropped.`);
   say(Cm, `${fin[0].name} averages around ${fin[0].mu.toFixed(1)}. ${fin[1].name}, around ${fin[1].mu.toFixed(1)}. This could go either way.`);
   const times = [[], []];
@@ -1632,7 +1713,7 @@ const GHOST = [
 ];
 function startGhost() {
   closeQuiz(); closeEgg(); cubeOff(); SUB.saved = { ep: SUB.ep, i: Math.max(0, SUB.i - 1) };
-  const lines = [{ who: "", text: "[static crackles]", cue: true }].concat(GHOST.map(([who, text]) => ({ who, text, emo: who === "MOTHERBOARD" ? "cold" : "sad" })), [{ who: "", text: "[the ghost drifts through the wall]", cue: true }]);
+  const lines = [{ who: "", text: "[record scratch]", cue: true }, { who: "", text: "[static crackles]", cue: true }].concat(GHOST.map(([who, text]) => ({ who, text, emo: who === "MOTHERBOARD" ? "cold" : "sad" })), [{ who: "", text: "[the ghost drifts through the wall]", cue: true }]);
   SUB.ep = { show: "Interference", fmt: "zoo", ep: 0, title: "Somebody in the set", lines, zoo: true, ghost: true }; SUB.i = 0; SUB.next = performance.now() + 600;
   document.body.dataset.ghost = "1"; $("osd").textContent = "CH ?? · ▒▒▒"; $("title").textContent = "Interference"; S.burst = performance.now() + 900;
 }
@@ -1749,7 +1830,7 @@ requestAnimationFrame(step);
   setTimeout(study, 8000);
   try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { skinAd: () => { const A = skinAdvert(7); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; $("ticker").hidden = false; return A.title; }, prog: k => { startProgram(k); return SUB.ep.lines.length; }, ghost: () => { startGhost(); return SUB.ep.lines.length; }, soap: () => { const B = soapWorld(); return { ep: B.ep, cast: B.cast.map(c => `${c.name}:${c.status}:${c.goal}`), cliff: B.cliff, log: B.log.slice(-3) }; }, study: () => ({ busy: STUDY.busy, film: STUDY.film && STUDY.film.title, P: STUDY.prof && { films: STUDY.prof.films, shots: STUDY.prof.shots, med: SK.map(k => [k, P_med(k)]), trans: STUDY.prof.trans, light: STUDY.prof.light, motion: STUDY.prof.motion, clap: STUDY.prof.clap.n, overlay: [STUDY.prof.overlay.hits, STUDY.prof.overlay.frames, median(STUDY.prof.overlay.ys)], board: [median(STUDY.prof.board.rows), median(STUDY.prof.board.cols), STUDY.prof.board.rows.length] }, line: formulaLine() }), studyNow: () => study(), shotNow: () => ({ shot: S.shot, hold: S.hold, mo: S.mo }), qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+window.__tv = { pic: () => ({ munker: !!S.munker, colour: !!S.colour, hand: !!S.hand, at: at.pic }), skinAd: () => { const A = skinAdvert(7); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; $("ticker").hidden = false; return A.title; }, prog: k => { startProgram(k); return SUB.ep.lines.length; }, ghost: () => { startGhost(); return SUB.ep.lines.length; }, soap: () => { const B = soapWorld(); return { ep: B.ep, cast: B.cast.map(c => `${c.name}:${c.status}:${c.goal}`), cliff: B.cliff, log: B.log.slice(-3) }; }, study: () => ({ busy: STUDY.busy, film: STUDY.film && STUDY.film.title, P: STUDY.prof && { films: STUDY.prof.films, shots: STUDY.prof.shots, med: SK.map(k => [k, P_med(k)]), trans: STUDY.prof.trans, light: STUDY.prof.light, motion: STUDY.prof.motion, clap: STUDY.prof.clap.n, overlay: [STUDY.prof.overlay.hits, STUDY.prof.overlay.frames, median(STUDY.prof.overlay.ys)], board: [median(STUDY.prof.board.rows), median(STUDY.prof.board.cols), STUDY.prof.board.rows.length] }, line: formulaLine() }), studyNow: () => study(), shotNow: () => ({ shot: S.shot, hold: S.hold, mo: S.mo }), qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
   run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
   quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();

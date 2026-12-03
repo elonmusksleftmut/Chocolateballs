@@ -188,7 +188,7 @@ function analyse(now, dt) {
   const hit = (F, v) => { F.push(v); if (F.length > 43) F.shift(); const m = F.reduce((a, b) => a + b, 0) / F.length, sd = Math.sqrt(F.reduce((a, b) => a + (b - m) ** 2, 0) / F.length); return F.length > 10 && v > m + 1.4 * sd && v > 4; };
   if (AU.src === "band" && AU.bars.length) {
     const t = AU.ac.currentTime, B = AU.bars.filter(x => x.t0 <= t).pop();
-    if (B) { const bt = Math.floor((t - B.t0) / (2.6 / 4)) + B.n * 4; if (bt !== A.bandBeat) { A.bandBeat = bt; A.kick = 1; A.beat++; A.last = now; A.period = 0.65; if (bt % 2 === 1) A.snare = 1; } }
+    if (B) { const bt = Math.floor((t - B.t0) / ((B.BAR || 2.4) / 4)) + B.n * 4; if (bt !== A.bandBeat) { A.bandBeat = bt; A.kick = 1; A.beat++; A.last = now; A.period = (B.BAR || 2.4) / 4; if (bt % 2 === 1) A.snare = 1; } }
   } else {
     if (hit(A.fk, fk) && now - A.last > 220) { const ibi = now - A.last; if (ibi < 1500) { A.ibi.push(ibi); if (A.ibi.length > 12) A.ibi.shift(); A.period = A.ibi.slice().sort((a, b) => a - b)[A.ibi.length >> 1] / 1000; } A.last = now; A.kick = 1; A.beat++; }
     if (hit(A.fs, fsn) && now - A.lastS > 180) { A.lastS = now; A.snare = 1; }

@@ -4,7 +4,13 @@
 // when a layer draws, discoveries, bans and rule changes, and which voices the picture has covered.
 // Voices come from a fixed pool (the oldest give way when it's full); a light algorithmic reverb replaces the
 // convolution one; a soft limiter last, so a pile of notes can't clip.
-const BASE = 110, BAR = 2.6, SX = BAR / 16;
+// tuned to A = 420 Hz (A2 = 105 Hz), and the tempo locked, section by section, to the ones that divide both the 50 Hz
+// mains and A = 420 into whole cycles a beat: 150, 120, 100 and 84 BPM (a bar is four beats). A polytempo layer runs
+// against each (150 over 120 is 5:4, 105 over 120 is 8:7, 100 over 150 is 2:3, 105 over 84 is 5:4), phase-locked to the
+// section's start so the two land together on its downbeat; and a sub layer plays 50 Hz against 50 Hz plus the beat
+// rate, so the two physically beat at the tempo (150 BPM: 52.5 Hz, which is A1, against the mains).
+const BASE = 105, TEMPI = [150, 120, 100, 84], POLY = { 150: [100, 120], 120: [150, 105], 100: [150], 84: [105] };
+let BAR = 2.0, SX = BAR / 16;
 const TIMBRE = [{ type: 0, fm: 2, d: 1.5, g: 0.05 }, { type: 1, d: 1.1, lp: 2600, g: 0.05 }, { type: 0, fm: 3.5, d: 1.9, g: 0.045 }, { type: 2, lp: 1100, d: 0.9, g: 0.022 }];
 const CHORD = [[0], [0, 4], [0, 2], [0, 2, 4], [0, 1, 4], [0, 2, 4, 6], [0, 3, 5], [-3, 0], [-3, -1]];
 const SETS = { major: [0, 2, 4, 5, 7, 9, 11], harm: [0, 2, 3, 5, 7, 8, 11], mel: [0, 2, 3, 5, 7, 9, 11] };
@@ -39,7 +45,7 @@ class Band extends AudioWorkletProcessor {
     super();
     this.on = false; this.master = 0; this.q = []; this.v = []; this.st = null; this.seed = 0; this.T = 0; this.layers = 3; this.gates = []; this.levels = []; this.recent = []; this.lastPluck = -99; this.slots = new Map(); this.lanes = [];
     // the drone: two detuned saws and a fifth, low-passed, following each section's home
-    this.dr = { f: [fq(-12), fq(-12) * 1.0045, fq(-5)], ft: [fq(-12), fq(-12) * 1.0045, fq(-5)], ph: [0, 0, 0], lp: 420, lpT: 420, y: 0, g: 0 };
+    this.dr = { f: [fq(-12), fq(-12) * 1.0045, fq(-5)], ft: [fq(-12), fq(-12) * 1.0045, fq(-5)], ph: [0, 0, 0], lp: 420, lpT: 420, y: 0, g: 0, mainsF: 52, secT: 0, pend: null };
     // reverb: four combs and two allpasses, a little longer on the right
     const S = sampleRate / 44100, mk = n => ({ b: new Float32Array(Math.round(n * S)), i: 0, f: 0 });
     this.rv = { cl: [1116, 1188, 1277, 1356].map(mk), cr: [1139, 1211, 1300, 1379].map(mk), al: [556, 441].map(mk), ar: [579, 464].map(mk), wet: 0.32, wetT: 0.32 };
@@ -50,6 +56,7 @@ class Band extends AudioWorkletProcessor {
     if (d.t === "on") this.on = d.v;
     else if (d.t === "seed") { if (d.h !== this.seed) { this.seed = d.h; this.T = d.h % 12; this.st = null; } }
     else if (d.t === "layers") this.layers = d.n;
+    else if (d.t === "resume") this.resumeAt = Math.max(0, d.bar | 0);
     else if (d.t === "gate") this.gates[d.i] = d.v;
     else if (d.t === "level") this.levels[d.i] = d.v;
     else if (d.t === "jump") { if (this.st) this.st.jump = true; }
@@ -98,7 +105,13 @@ class Band extends AudioWorkletProcessor {
     const st = this.st;
     if (st.jump) { st.jump = false; st.bar = (Math.floor(st.bar / 8) + 1) * 8; }
     const b = st.bar % 8, sec = Math.floor(st.bar / 8);
-    if (b === 0 || !st.K) { const [set, off, home] = PLAN[sec % PLAN.length]; st.K = { set, S: SETS[set], pc: (this.T + off) % 12, home }; st.rnd = mulberry32((this.seed + sec * 7919) >>> 0); st.motif = this.newMotif(st.rnd); st.ansD = null; st.call = null; this.retune(st.K); }
+    if (b === 0 || !st.K) {
+      // every time the plan comes round, the whole journey moves up a fourth, so the keys keep going somewhere new
+      const [set, off, home] = PLAN[sec % PLAN.length], cyc = Math.floor(sec / PLAN.length); st.K = { set, S: SETS[set], pc: (this.T + off + 5 * cyc) % 12, home }; st.rnd = mulberry32((this.seed + sec * 7919) >>> 0); st.motif = this.newMotif(st.rnd); st.ansD = null; st.call = null; this.retune(st.K);
+      st.bpm = TEMPI[(this.seed + sec * 3 + (sec >> 2)) % 4]; const pl = POLY[st.bpm]; st.poly = st.rnd() < 0.6 ? pl[(st.rnd() * pl.length) | 0] : 0; st.polyNext = t; st.secT = t;
+      this.dr.pend = { at: t, F: 50 + st.bpm / 60 };   // switches when this section actually starts
+    }
+    BAR = 240 / st.bpm; SX = BAR / 16;
     const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home); let d, notes, how;
     if (call) {
       d = K.home + CALLS[(b >> 1) % 4]; const top = near(semi(K, d, 0), 24), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
@@ -111,10 +124,12 @@ class Band extends AudioWorkletProcessor {
       st.ansD = d; ap[ap.length - 1] = tonic(K, d); notes = this.realise(ap, c.notes, K, b === 3, near(semi(K, d, 0), 24));
       how = rule === "mirror" ? `the call wound ${sp.wind > 0 ? "counter-clockwise" : "clockwise"} round ${NOTE[anc]}, so the answer winds back the other way` : rule === "turn" ? `the call ran diagonal, so the answer turns a quarter round ${NOTE[anc]}` : `the call's moves, made again from the far side of ${NOTE[anc]}`;
     }
-    const B = { t, K, d, notes, lines: [], call, n: st.bar, chord: [0, 2, 4].map(k => pcOf(semi(K, d, k))) };
+    const B = { t, K, d, notes, lines: [], call, n: st.bar, chord: [0, 2, 4].map(k => pcOf(semi(K, d, k))), SX };
     st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
-    this.port.postMessage({ t: "bar", t0: t, n: st.bar, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    this.port.postMessage({ t: "bar", t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
+    // the polytempo: bright short ticks high up, on their own grid from the section's start
+    if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { type: 2, d: 0.06, g: 0.012, lp: 3800, pan: 0.6 }); st.polyNext += iv; } }
     // when the field isn't drawing (paused, hidden, between fields), the layers play their own lines on a rhythm
     if (t - this.lastPluck > 2.5) {
       const AUTO = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 3, 6, 11], [1, 5, 9, 13]], nl = Math.min(3, this.layers);
@@ -139,7 +154,7 @@ class Band extends AudioWorkletProcessor {
     this.recent.push(p.c % 12); if (this.recent.length > 32) this.recent.shift();
     const st = this.st; if (!st) return; this.lastPluck = currentTime; if (this.gates[p.i] === false) return;
     const q = currentTime + 0.04, B = st.bars.filter(x => x.t <= q).pop() || st.bars[0]; if (!B) return;
-    const at = q <= B.t ? B.t : B.t + Math.ceil((q - B.t) / SX) * SX, slot = Math.round(at / SX);
+    const at = q <= B.t ? B.t : B.t + Math.ceil((q - B.t) / B.SX) * B.SX, slot = Math.round(at / B.SX);
     if ((this.slots.get(slot) || 0) >= 2) return; this.slots.set(slot, (this.slots.get(slot) || 0) + 1);
     if (this.slots.size > 64) for (const k of this.slots.keys()) if (k < slot - 32) this.slots.delete(k);
     const ln = this.lanes[p.i] || (this.lanes[p.i] = { ai: 0 }), line = this.lineFor(p.i, B); let n = line[ln.ai++ % line.length];
@@ -163,9 +178,9 @@ class Band extends AudioWorkletProcessor {
     if (!this.on && this.master < 1e-4 && !this.v.length) { L.fill(0); if (R !== L) R.fill(0); return true; }
     // compose half a second ahead
     if (this.on) {
-      if (!this.st) this.st = { bar: 0, next: t0 + 0.15, bars: [], vm: 12, K: null, cur: null, call: null };
+      if (!this.st) { const b0 = this.resumeAt ? Math.floor(this.resumeAt / 8) * 8 : 0; this.st = { bar: b0, next: t0 + 0.15, bars: [], vm: 12, K: null, cur: null, call: null, bpm: 120 }; }
       if (this.st.next < t0) this.st.next = t0 + 0.1;
-      while (this.st.next < t0 + 0.5) { this.playBar(this.st.next); this.st.bar++; this.st.next += BAR; }
+      while (this.st.next < t0 + 0.5) { this.playBar(this.st.next); this.st.bar++; this.st.next += BAR; }   // BAR is the bar just played
     }
     // notes due in this block start now (at their sample); the rest wait
     const due = []; const keep = []; for (const q of this.q) (q.t < t0 + n / sr ? due : keep).push(q); this.q = keep;
@@ -187,6 +202,9 @@ class Band extends AudioWorkletProcessor {
       }
       // the drone
       dr.g += ((this.on ? 0.018 : 0) - dr.g) * 0.0002; let dsum = 0;
+      // mains against mains-plus-the-beat: their sum swells and fades at exactly the tempo, peaking on the downbeat
+      const now = t0 + i * dt; if (dr.pend && now >= dr.pend.at) { dr.secT = dr.pend.at; dr.mainsF = dr.pend.F; dr.pend = null; }
+      if (dr.g > 1e-5) { const tt = now - dr.secT, p1 = 50 * tt, p2 = dr.mainsF * tt, m = (sine(p1 - Math.floor(p1)) + sine(p2 - Math.floor(p2))) * dr.g * 0.6; l += m; r += m; }
       if (dr.g > 1e-5) { for (let j = 0; j < 3; j++) { dr.f[j] += (dr.ft[j] - dr.f[j]) * 0.00002; dr.ph[j] += dr.f[j] * dt; dr.ph[j] -= Math.floor(dr.ph[j]); dsum += 2 * dr.ph[j] - 1; } dr.lp += (dr.lpT - dr.lp) * 0.00002; dr.y += (dsum - dr.y) * (1 - Math.exp(-2 * Math.PI * dr.lp / sr)); l += dr.y * dr.g; r += dr.y * dr.g; }
       // reverb on the sum
       rv.wet += (rv.wetT - rv.wet) * 0.00005; const inp = (l + r) * 0.5 * 0.2; let wl = 0, wr = 0;

@@ -347,6 +347,12 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   It keeps the call's contour: where the call dropped three, the answer drops about three. Its mode is the one (a fifth, fourth or sixth from the call) whose home is nearest on the torus to where the turned path ends. The last answer of a section comes home. Some answers get 2-4-6 stacked on their strong notes, and bar 4's leans into each beat from a semitone below.
 - **Chords in parts:** the bass plays on the one, with its octave halfway through the bar. The rest of the chord is broken across the bar in one of four patterns, voiced close, drop-2, shell, spread, in fourths or with a ninth, and voice-led from the chord before.
 - **The band:** each layer plays the bar's phrase rephrased its own way on the torus (moved, mirrored or turned round the anchor), in its own register and voice. Its light decides when it plays, on the bar's sixteenths, with a little improvising round the line. When the field stops drawing, the band stops and the drone carries on.
+- **Tuning and tempo:**
+  - **Tuning:** the band is tuned to A = 420 Hz (A2 = 105 Hz).
+  - **Locked tempos:** each eight-bar section is locked to one of the tempos that divide both the 50 Hz mains and A = 420 into whole cycles a beat: 150, 120, 100 or 84 BPM. It changes with the section, so the band doesn't sit at one speed.
+  - **Polytempo:** most sections add one, as short bright ticks high up, on their own grid from the section's start so both land together on its downbeat: 150 over 120 (5:4), 105 over 120 (8:7), 100 or 120 over 150 (2:3, 4:5), 105 over 84 (5:4).
+  - **The mains beat:** a sub layer plays 50 Hz against 50 Hz plus the beat rate (at 150 BPM, 52.5 Hz, which is A1). Their sum swells at exactly the tempo, timed from the section's start so it peaks on the downbeats. Phone speakers mostly can't reproduce it; headphones and bigger speakers can.
+- **It remembers:** the bar it reached is saved for each field, and next time it carries on from that section instead of starting the same tune again. Each section writes a new motif. Every time the plan of keys comes round, the whole journey moves up a fourth, so it keeps going somewhere new. In a test, it reloaded and carried on at bar 16.
 - **On the audio thread:** the band, both its composing and its synthesis, runs in an AudioWorklet (`band-worklet.js`, served at `/band-worklet.js`). The page only sends it what the field does: a pluck when a layer draws, discoveries, bans, rule changes, and which voices the picture has covered. So a busy page (top speed, the most particles) or a hidden one (screen off, another tab, where the page's timers slow to a crawl) can't make it stumble.
   - **Voices:** a pool of 40 voices; when it's full, the oldest gives way. Each voice is an oscillator (sine, triangle or square, with FM where the voice calls for it) through a one-pole filter. Envelopes, FM depth and glide run as per-sample multipliers, and sine comes from a table, so nothing costly happens per sample.
   - **Reverb and limiter:** a light algorithmic reverb (four combs and two allpasses a side) replaces the convolution one. A limiter (fast down, slow up) and a soft knee sit last, so a pile of notes can't clip.
@@ -429,7 +435,8 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
 - **Speed is closeness:** each depth's lines move at a speed set by how fast that layer is drawing (1.2 to 10.8 lines a second). The fastest layer is the front, so the line speeds and the depth order follow the sim's own motion.
 - **Speed per blob:** where a blob moves faster than the blobs' average, its lines run ahead, and where it moves slower, they lag. Where blobs meet, their lines step, showing which is nearer. The shift relaxes over 2 seconds and is capped at six lines.
 - **With the band:**
-  - the lines move to its beat: three lines a beat at the back, six in the middle, twelve in front, so every array is back on the same hue every two beats;
+  - the lines move in a septimal polyrhythm: 7, 8 and 10 lines a bar (back to front), so every array is back on the same hue together every six bars;
+  - each depth's blobs swell on its own count of the bar (7, 8 or 10), a polyrhythm you can see (held still with reduced motion);
   - each body swells on the same clock as Pulse (back once a bar, middle every two beats, front every beat), so the stripes and the depth pulses share phases;
   - the six hues start at the band's key, round the circle of fifths;
   - the depths show the chord bar by bar: the front its root, the middle its fifth, the back its third (a blob between two depths shows the hue between theirs).
@@ -460,14 +467,14 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - **The room:** an original white neoclassical room: panelled walls under a cornice, and a floor of square tiles lit from below.
   - **The set:** a cartoon cathode-ray set on tapered legs with brass feet. It has a grained wooden cabinet and a cream bezel in a chrome ring, with a maker's plate. The glass is curved, with scanlines, and the rabbit ears have chrome tips. There's a speaker grille and three knobs ringed with ticks.
   
-  Each knob's tabs sit round it; tap a tab to turn to it, or tap the knob to click it round.
+  Each knob's tabs sit round it. Tap a tab to turn to it, or tap the knob to click it round. Or drag round a knob like a real one: every 35 degrees clockwise clicks it on a tab, and anticlockwise clicks it back.
   - **Camera:** Live, where a director cuts between shots as the show goes, or one camera: Crowd, Close-up, Board or Stage. Turning the dial changes the room and the set too:
     - Live: the white room, with the wooden set.
     - Crowd: a wood-panelled den with an orange shag floor, with an avocado plastic set.
     - Close-up: a purple space lounge with porthole windows and a neon grid floor, with a white space-age set.
     - Board: a mint diner with a checkerboard floor, with a chrome set.
     - Stage: a moon base with the Earth in the window, with a black set trimmed in gold.
-  - **Picture:** Dream (the predictor's picture), Colour, or Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt).
+  - **Picture:** Dream (the predictor's picture), Colour, Hand (drawn with the pen from what it believes the dream shows, in the hand Hexfield has learnt), or Munker. Munker shows the dream through Munker-White: its bright regions become grey masses, and lines of six hues (one pixel thick, three apart, drifting up) run behind and through them. Inside a mass only the lines of that region's own hue pass, so the grey takes its colour from them; outside, every line shows, dim, on black.
   - **Sound:** Mute, Hiss (tube hiss that quietens as the picture settles), or Voice (hiss, with the show spoken in its own language).
   
   Home goes back to Hexfield. It fits a phone screen without scrolling.
@@ -532,9 +539,16 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - how far the baseline arches.
   
   A logo sets the title over an emblem: a starburst, a ring, a planet or a bolt. The show's logo comes from the show's seed. It sits in the corner of the screen like a station logo and fills the screen as the title card. Each product in the breaks gets its own logo and typeface.
-- **Playing along:** when the show asks a question, the answers come up on the screen with a nine-second timer, and the show waits for you. A right answer scores the question's points. Your score shows in the corner and is kept on the tape.
+- **Playing along:** when the show asks a question, the answers come up on the screen with a nine-second timer, and the show waits for you. The answers clear away a moment after you answer. A right answer scores the question's points. Your score shows in the corner and is kept on the tape.
 - **Voices** (on Voice): the browser's own speech, a voice for each character. Robots are low and slow or high and thin, aliens are quick and pitched, and the host and the narrator each have their own.
-- **The shows' sounds** (on Hiss or Voice): the show has its own theme from its seed (key, tempo and tune) over one-six-four-five, with bass, chord stabs and a lead. There are also:
+- **The narrator's voice** (on Voice): the browser's own speech can't be filtered, so the narrator speaks through a small formant synthesiser instead. Each syllable is a consonant burst and a vowel (a buzz through two resonances placed for that vowel), the pitch falls at the end of a sentence, and it all goes through a high-pass filter and a presence peak, thin like an old broadcast. Everyone else uses the browser's speech.
+- **Theme music, in styles:**
+  - the game show: its own key, tempo and tune over one-six-four-five, with bass, chord stabs and a lead;
+  - the soap: slow minor organ chords under a piano;
+  - Gravity Stage: fast octave-bass synth with hi-hats;
+  - the cube final: swung lo-fi;
+  - Dr. Glib: a jazzy two-five-one.
+- **Sound effects** (on Hiss or Voice): a drumroll before every answer, a rimshot, a sad trombone after a splash, an airhorn for a stage-4 clear, a ka-ching when you pay for Premium, a whoosh, and a record scratch before the ghost breaks in. There are also:
   - applause, laughter, bells, a buzzer, a jingle and a break sting;
   - sparks, static, an ominous hum, floating and a clock running backwards.
 - **Sometimes the channel is you:** about one turn of the dial in six (never the first), the room goes dark and aliens watch through the glass. The picture is your room as they see it: a white room, a glowing floor, a television, someone on a sofa watching it, and the reflections of their heads. A docent narrates ("Note how it watches its little screen. It believes it is the one watching."). After three lines, or when you turn the dial, the show carries on from where it was.
