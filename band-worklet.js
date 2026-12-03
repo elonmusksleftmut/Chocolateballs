@@ -16,7 +16,7 @@
 // rate, so the two physically beat at the tempo (150 BPM: 52.5 Hz, which is A1, against the mains).
 const BASE = 105, TEMPI = [150, 120, 100, 84], POLY = { 150: [100, 120], 120: [150, 105], 100: [150], 84: [105] };
 let BAR = 2.0, SX = BAR / 16;
-const PR = [0.5, 1, 2, 4, 8], PW = [0.08, 0.1, 0.12, 0.14, 0.1];   // the press LFOs: cycles a bar, and depth
+const PR = [3, 7, 14, 28, 56], PW = [0.08, 0.1, 0.12, 0.14, 0.1];   // the press LFOs: cycles per seven-bar turn of the global clock, and depth
 // the layers' levels and lengths (their sounds are the layer roles' families)
 const TIMBRE = [{ d: 1.1, g: 0.07 }, { d: 0.9, g: 0.07 }, { d: 0.9, g: 0.06 }, { d: 0.9, g: 0.05 }];
 const CHORD = [[0], [0, 4], [0, 2], [0, 2, 4], [0, 1, 4], [0, 2, 4, 6], [0, 3, 5], [-3, 0], [-3, -1]];
@@ -202,7 +202,7 @@ const odd = k => (k % 2 ? 1 / k : 0);
 // the families: a starting genome each (h harmonics, i free partials [ratio, amp], a attack, dm decay multiplier, lp filter
 // as a multiple of the note's frequency, cl how fast the filter closes, det detune, hit click)
 const FAM = {
-  "soft keys": { h: H(k => Math.exp(-(k - 1) * 1.1)), a: 0.006, dm: 1, lp: 8, cl: 0, det: 0, hit: 0.5 },
+  "soft keys": { h: H(k => Math.exp(-(k - 1) * 1.1)), a: 0.006, dm: 1, lp: 6, cl: 0, det: 0, hit: 0.5 },
   "saw lead": { h: H(k => 1 / k), a: 0.008, dm: 1.1, lp: 5, cl: 0, det: 0.004, hit: 0.3 },
   "hollow": { h: H(odd), a: 0.01, dm: 1, lp: 7, cl: 0, det: 0, hit: 0.3 },
   "flute": { h: H(k => [1, 0.22, 0.07, 0.03][k - 1] || 0), a: 0.06, dm: 1.3, lp: 6, cl: 0, det: 0.001, hit: 0.15 },
@@ -210,28 +210,34 @@ const FAM = {
   "lofi EP": { h: H(k => (k === 1 ? 1 : 0.5 / Math.pow(k, 1.25))), a: 0.012, dm: 1.2, lp: 5, cl: 0.25, det: 0.005, hit: 0.4 },
   "organ": { h: H(k => ({ 1: 1, 2: 0.8, 3: 0.5, 4: 0.55, 6: 0.3, 8: 0.35 })[k] || 0), a: 0.01, dm: 2.2, lp: 12, cl: 0, det: 0.002, hit: 0.7 },
   "pad": { h: H(k => 1 / k), a: 0.35, dm: 2.2, lp: 2.6, cl: 0, det: 0.008, hit: 0 },
-  "muted piano": { h: H(k => Math.exp(-(k - 1) * 0.15) / k), a: 0.003, dm: 0.6, lp: 14, cl: 0.06, det: 0.001, hit: 0.6 },
-  "pluck": { h: H(k => 1 / k), a: 0.002, dm: 1, lp: 14, cl: 0.035, det: 0, hit: 0.8 },
+  "muted piano": { h: H(k => Math.exp(-(k - 1) * 0.15) / k), a: 0.003, dm: 0.6, lp: 9, cl: 0.06, det: 0.001, hit: 0.6 },
+  "pluck": { h: H(k => 1 / k), a: 0.003, dm: 1, lp: 8, cl: 0.035, det: 0, hit: 0.8 },
   "square pluck": { h: H(odd), a: 0.002, dm: 0.8, lp: 10, cl: 0.05, det: 0, hit: 0.7 },
-  "wood": { h: H(k => ({ 1: 1, 4: 0.25, 9: 0.05 })[k] || 0), a: 0.002, dm: 0.45, lp: 16, cl: 0, det: 0, hit: 0.6 },
+  "wood": { h: H(k => ({ 1: 1, 4: 0.25, 9: 0.05 })[k] || 0), a: 0.002, dm: 0.45, lp: 9, cl: 0, det: 0, hit: 0.6 },
   "sub": { h: H(k => (k === 1 ? 1 : k === 2 ? 0.2 : 0)), a: 0.01, dm: 1.2, lp: 4, cl: 0, det: 0, hit: 0.2 },
   "pluck bass": { h: H(k => 1 / k), a: 0.003, dm: 0.9, lp: 6, cl: 0.08, det: 0, hit: 0.6 },
   "mono square": { h: H(odd), a: 0.005, dm: 1, lp: 3.5, cl: 0.12, det: 0, hit: 0.4 },
   "round bass": { h: H(k => (k % 2 ? 1 / (k * k) : 0)), a: 0.006, dm: 1.1, lp: 5, cl: 0, det: 0, hit: 0.3 },
   "reese": { h: H(k => 1 / k), a: 0.01, dm: 1, lp: 4, cl: 0, det: 0.006, hit: 0, reese: true },
+  // the warm ones, skin on skin: soft tops, slower attacks, a breath of filtered noise under the tone (br)
+  "felt": { h: H(k => Math.exp(-(k - 1) * 0.9) / k), a: 0.012, dm: 1.1, lp: 3.5, cl: 0.02, det: 0.002, hit: 0.25, br: 0.04 },
+  "breath reed": { h: H(k => 1 / Math.pow(k, 1.6)), a: 0.05, dm: 1.2, lp: 3, cl: 0, det: 0.003, hit: 0.05, br: 0.12 },
+  "skin": { h: H(k => (k === 1 ? 1 : k === 2 ? 0.12 : 0)), i: [[1.59, 0.45], [2.14, 0.25]], a: 0.002, dm: 0.4, lp: 3, cl: 0.04, det: 0, hit: 0.35, br: 0.18 },
+  "hum": { h: H(k => [1, 0.6, 0.35, 0.4, 0.15, 0.08][k - 1] || 0), a: 0.04, dm: 1.2, lp: 3.2, cl: 0, det: 0.003, hit: 0.05, br: 0.08 },
+  "warm bass": { h: H(k => 1 / (k * k)), a: 0.008, dm: 1.1, lp: 2.5, cl: 0.03, det: 0, hit: 0.15, br: 0.03 },
 };
 for (const k in FAM) FAM[k].i = FAM[k].i || [[3, 0], [5, 0]];
-const ROLE_FAMS = [
-  ["soft keys", "saw lead", "hollow", "flute", "sine blip"],
-  ["lofi EP", "organ", "pad", "muted piano"],
-  ["pluck", "square pluck", "wood", "sine blip", "muted piano"],
-  ["soft keys", "pluck", "lofi EP", "hollow", "flute", "wood"],
-  ["pluck", "lofi EP", "hollow", "flute", "wood", "soft keys"],
-  ["lofi EP", "hollow", "flute", "wood", "soft keys", "pluck"],
-  ["hollow", "flute", "wood", "soft keys", "pluck", "lofi EP"],
-  ["wood", "sine blip", "square pluck"],
-  ["sub", "reese", "pluck bass", "mono square", "round bass"],
-  ["wood", "pluck", "soft keys", "sine blip", "square pluck"],
+const ROLE_FAMS = [   // the square, blip, hollow, organ and saw sounds are retired: too cartoon-bright
+  ["soft keys", "hum", "breath reed", "flute", "felt"],
+  ["lofi EP", "felt", "pad", "muted piano"],
+  ["pluck", "skin", "wood", "felt", "muted piano"],
+  ["soft keys", "pluck", "lofi EP", "breath reed", "flute", "wood"],
+  ["pluck", "lofi EP", "breath reed", "flute", "wood", "soft keys"],
+  ["lofi EP", "breath reed", "flute", "wood", "soft keys", "pluck"],
+  ["breath reed", "flute", "wood", "soft keys", "pluck", "lofi EP"],
+  ["wood", "skin", "felt"],
+  ["sub", "reese", "pluck bass", "warm bass", "round bass"],
+  ["wood", "pluck", "soft keys", "felt", "skin"],
 ];
 // a genome from anywhere (the pool is written by everyone) is made safe before it's used
 function patchSafe(g, fam) {
@@ -338,6 +344,22 @@ class Band extends AudioWorkletProcessor {
     const S = sampleRate / 44100, mk = n => ({ b: new Float32Array(Math.round(n * S)), i: 0, f: 0 });
     this.rv = { cl: [1116, 1188, 1277, 1356].map(mk), cr: [1139, 1211, 1300, 1379].map(mk), al: [556, 441].map(mk), ar: [579, 464].map(mk), wet: 0.32, wetT: 0.32 };
     this.lim = 1; this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 };
+    // the effects chain after the mix: a phaser (six allpasses swept by an LFO, with feedback) into a granulator (grains
+    // of the last two seconds, windowed and scattered), then the gated reverb. A listener sets their knobs: it hears the
+    // band (or the room, through the mic) like a microphone in front of a speaker, finds its strongest rhythms, and
+    // each rhythm drives a knob
+    this.fxk = { phRate: 0.25, phDepth: 0.6, phFb: 0.35, phMix: 0.22, grSize: 0.09, grEvery: 0.125, grSpray: 0.4, grMix: 0.12, dFade: 3, dPitch: 0 };
+    this.fxv = { ...this.fxk };
+    this.ph = { lfo: 0, zl: new Float64Array(6), zr: new Float64Array(6), ol: 0, or: 0 };
+    { const N = Math.round(2 * sampleRate); this.gr = { bl: new Float32Array(N), br: new Float32Array(N), w: 0, g: [], last: -1 }; }
+    // the pitch delay: echoes of the lead (and a little of the arp), ping-ponging left and right. Its time is a division
+    // of the global clock, its fade speed (how long the echoes take to die away) comes from the listener, and its
+    // pitch shifts every repeat by the part's interval (none, an octave down, a fifth up, a fourth down), with a slow
+    // wobble on the clock. Half the grains are cut from these echoes, at the delay's pitch
+    { const N = Math.round(4 * sampleRate); this.pd = { bl: new Float32Array(N), br: new Float32Array(N), w: 0, phi: 0, dl: 0, dr: 0, D: 0.45, T: 3, fb: 0.4, ratio: 1, mix: 0.24 }; }
+    this.leadHist = [];
+    this.ear = { hop: Math.round(sampleRate / 100), k: 0, el: 0, eh: 0, lp: 0, lp2: 0, pl: 0, phh: 0, env: new Float32Array(600), w: 0, frames: 0, at: 0, rh: [], mic: false, said: false };
+    this.gate = 1; this.div = { reverb: 7, gate: 28, swell: 1, phaser: 4, grains: 52, wow: 6, flutter: 71, delay: 20, pitch: 3 }; this.clk = null;
     const pr = mulberry32(77); this.mel = new Damper(12, (a, b) => 1 + (6 - circ(a, b)) * 0.35 + pr() * 0.4, 1.8); this.drum = new Damper(8, (a, b) => 1 + (b === 0 ? 1.5 : 0) + pr() * 0.3, 1.5); this.dvar = 0; this.lastMel = null;
     this.dv = [];
     // the Reese, the constant: its own oscillators and filter; the bass line is queued as glide targets
@@ -362,6 +384,7 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "jump") { if (this.st) this.st.fill = true; }   // the field found something: a fill, not a new section
     else if (d.t === "heat") { if (Array.isArray(d.h) && d.h.length === 12) { const first = !this.heat; this.heat = d.h.map(v => Math.max(0, Math.min(1, +v || 0))); if (first) { const hot = this.heat.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, i]) => NOTE[i]); this.say(`the memory's heat leans the band toward ${hot.join(", ")}`); } } }
     else if (d.t === "walk") { const pc = d.pc | 0; if (pc >= 0 && pc < 12) { const first = !this.walk; this.walk = { pc, at: currentTime }; if (first) this.say(`the field's motion walks the torus: the calls follow it (now on ${NOTE[pc]})`); } }
+    else if (d.t === "mic") { this.ear.mic = !!d.on; this.say(d.on ? "the effects listen to the room now: the mic's rhythms set the phaser and the grains (the mic is only listened to, never played)" : "the effects listen to the band again"); }
     else if (d.t === "next") { if (this.st) { this.st.nextSong = true; } }
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
     else if (d.t === "div") this.sim.div = d.v;
@@ -375,10 +398,18 @@ class Band extends AudioWorkletProcessor {
   // how hard the key is pressed, 0.15 to 1: LFOs on the bar's subdivisions (two bars, a bar, a half, a beat, an eighth;
   // sampled on the grid each one alternates hard and soft at its own speed), their depths drifting over eight bars and
   // each layer offset from the others, so the accents breathe instead of repeating
+  // ----- the global clock: every LFO in the band reads one phase, the seven-bar turn of the master gear (0 to 1), and
+  // runs a whole number of cycles per turn. The reverb's breath runs 7 (once a bar), the gate 28 (once a beat), the
+  // press accents 3, 7, 14, 28 and 56; the phaser, the grains, the tape's wow and flutter and the layers' swell get
+  // counts 7 doesn't divide and no two share, so they drift through and across each other and all meet again on the
+  // first beat of every seventh bar
+  gclock(now) { const c = this.clk; if (!c) return 0; const g = (c.bar + (now - c.t) / BAR) / 7; return g - Math.floor(g); }
+  pickDiv(m, used) { m = Math.max(1, Math.round(m)); while (m % 7 === 0 || used.has(m)) m++; used.add(m); return m; }
+  tempoDivs() { const D = this.div, used = new Set([D.phaser, D.grains, D.swell, D.delay, D.pitch]); D.wow = this.pickDiv(0.55 * 7 * BAR, used); D.flutter = this.pickDiv(6.3 * 7 * BAR, used); }
   press(t, layer) {
     const st = this.st; if (!st) return 0.7;
-    const p = (t - (st.secT || 0)) / BAR, slow = p / 8; let v = 0.62;
-    for (let k = 0; k < 5; k++) v += PW[k] * (0.7 + 0.3 * Math.sin(2 * Math.PI * (slow + layer * 0.17 + k * 0.23))) * Math.cos(2 * Math.PI * p * PR[k] + layer * 0.35 * k);
+    const G = this.gclock(t); let v = 0.62;
+    for (let k = 0; k < 5; k++) v += PW[k] * (0.7 + 0.3 * Math.sin(2 * Math.PI * (G * this.div.swell + layer * 0.17 + k * 0.23))) * Math.cos(2 * Math.PI * G * PR[k] + layer * 0.35 * k);
     return Math.max(0.15, Math.min(1, v));
   }
   // the press shapes the note before its volume, all as ratios of the note's own lengths: soft comes in slower, darker,
@@ -386,15 +417,19 @@ class Band extends AudioWorkletProcessor {
   tone(t, f, o) {
     o = o || {}; const vel = o.vel != null ? o.vel : this.press(t, o.layer || 0);
     this.cap.length < 3000 && this.cap.push([o.role != null ? o.role : -1, t, f, o.d || 1, vel, o.lift || 0]);
+    if (o.role === R_LEAD && (o.g || 0) > 0.05) { this.leadHist.push([t, 12 * Math.log2(f / BASE)]); if (this.leadHist.length > 24) this.leadHist.shift(); }
     // how surprising this note is after the last one in its part, read backwards through the melody's own transition
     // table (bits); the least surprising, most probable notes sit close and nearly in tune, the surprising ones spread
     let sp = 0.3; if (o.role != null && o.role !== R_TICK) { const pc = ((Math.round(12 * Math.log2(f / 420)) % 12) + 12) % 12, pr = this.lastPc[o.role];
       if (pr != null) { const T = this.mel.T, row = pr * 12; let tot = 0; for (let k = 0; k < 12; k++) tot += T[row + k]; sp = Math.max(0, Math.min(1, (-Math.log2(Math.max(1e-6, T[row + pc] / tot)) - 2) / 3.5)); }
       this.lastPc[o.role] = pc; }   // every note goes to the page too, for the song's MIDI
+    // high notes: the filter follows the pitch less steeply above A 220 (so a high note isn't left wide open and fizzy),
+    // they're a little quieter (the ear hears them as louder) and ring a little shorter, and their click is softer
+    const hiF = f > 220 ? Math.pow(220 / f, 0.45) : 1, hiG = f > 600 ? Math.pow(600 / f, 0.35) : 1, hiD = f > 800 ? Math.pow(800 / f, 0.3) : 1, hiC = f > 500 ? 500 / f : 1;
     if (o.role != null) { const g = this.pat[o.role].g;
-      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), lp: Math.min(16000, g.lp * f * (0.45 + 0.9 * vel) * (o.lpm || 1)), lift: o.lift || 0, sp, glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit });
+      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel) * hiD, g: (o.g || 0.05) * (0.45 + 0.75 * vel) * hiG, lp: Math.min(9000, g.lp * f * hiF * (0.45 + 0.9 * vel) * (o.lpm || 1)), lift: o.lift || 0, sp, br: FAM[this.pat[o.role].fam].br || 0, glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit * hiC });
       return; }
-    this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), sp, hit: vel * vel * (o.hit != null ? o.hit : 1) });
+    this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel) * hiD, g: (o.g || 0.05) * (0.45 + 0.75 * vel) * hiG, fm: o.fm || 0, fmi: o.fmi || 1.2, lp: Math.min(9000, (o.lp || 5000) * (0.45 + 0.9 * vel) * hiF), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), sp, hit: vel * vel * (o.hit != null ? o.hit : 1) * hiC });
   }
   // the shared habits arrive: each row of the global table is scaled to this band's own row and blended in, so what every
   // band has learnt nudges which choice counts as the most predictable here
@@ -409,11 +444,11 @@ class Band extends AudioWorkletProcessor {
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
     let P7 = null, tb = null, ia = null; if (n.type === 7) { P7 = this.pat[n.role]; let m = 0; while (m < 3 && (NH >> m) * n.f > sr * 0.45) m++; tb = P7.T.mips[m]; ia = P7.T.ia; this.heard(n.role, n.f, n.t, n.t + n.a + n.d * 0.45); }
     this.v.push({ bus: n.type === 7 ? ROLE_BUS[n.role] : 4, tb, ir1: ia ? ia[0][0] : 0, ia1: ia ? ia[0][1] : 0, ir2: ia ? ia[1][0] : 0, ia2: ia ? ia[1][1] : 0, q1: 0, q2: 0, iad: Math.exp(-1 / (0.35 * (n.a + n.d) * sr)), f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
-      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr), cut: -1, damp: 1, tri: 0, ma: 1, mb: 1, pa: 0, pb: 0, ya: 0, yb: 0, al: 0, ar: 0, bl: 0, br: 0, sc: 0, so: 0 });
+      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.006 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr), cut: -1, damp: 1, br: (n.br || 0) * 0.5, bk: 1 - Math.exp(-2 * Math.PI * Math.min(n.f * 2.5, 3500) / sr), bz: 0, tri: 0, ma: 1, mb: 1, pa: 0, pb: 0, ya: 0, yb: 0, al: 0, ar: 0, bl: 0, br: 0, sc: 0, so: 0 });
     // three fundamentals: the note itself in the middle and two copies detuned either side, each at its own place in the
     // stereo field and its own depth in the reverb. A surprising note is detuned further (3 to 17 cents), spread wider
     // and sent further back; a struggling machine plays only the middle one
-    if (n.type !== 5 && this.lite < 2) { const V = this.v[this.v.length - 1], sp = n.sp != null ? n.sp : 0.3, c = 3 + 14 * sp, w = 0.18 + 0.55 * sp, cl = x => Math.max(-1, Math.min(1, x));
+    if (n.type !== 5 && this.lite < 2) { const V = this.v[this.v.length - 1], sp = n.sp != null ? n.sp : 0.3, c = (3 + 14 * sp) * (n.f > 440 ? Math.sqrt(440 / n.f) : 1), w = 0.18 + 0.55 * sp, cl = x => Math.max(-1, Math.min(1, x));
       const pa = (cl(n.pan - w) + 1) * Math.PI / 4, pb = (cl(n.pan + w) + 1) * Math.PI / 4;
       V.tri = 1; V.ma = Math.pow(2, -c / 1200); V.mb = Math.pow(2, c / 1200); V.pa = Math.random(); V.pb = Math.random();
       V.gl *= 0.6; V.gr *= 0.6; V.al = 0.5 * Math.cos(pa); V.ar = 0.5 * Math.sin(pa); V.bl = 0.5 * Math.cos(pb); V.br = 0.5 * Math.sin(pb); V.sc = 0.04 + 0.2 * sp; V.so = 0.1 + 0.45 * sp; }
@@ -437,7 +472,7 @@ class Band extends AudioWorkletProcessor {
     this.gears = cutGears(this.seed || 1); this.gearsSent = false;
     this.played = []; this.evo = null; this.evoRole = -1; this.trial = null; this.trialNext = 0; this.cfit = new Float32Array(6).fill(NaN); this.kitFit = NaN;
     this.acc = this.accNew(); this.winT = 0; this.duck = 1; this.keyF = 140; this.kickF = 50; this.gs = this.gs || {}; this.ccl = 0; this.ccr = 0;
-    this.XL = Array.from({ length: 6 }, () => new Float32Array(128)); this.XR = Array.from({ length: 6 }, () => new Float32Array(128)); this.ML = new Float32Array(128); this.MR = new Float32Array(128); this.SL = new Float32Array(128); this.SR = new Float32Array(128); this.lastPc = {}; this.DK = new Float32Array(128); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
+    this.XL = Array.from({ length: 6 }, () => new Float32Array(128)); this.XR = Array.from({ length: 6 }, () => new Float32Array(128)); this.ML = new Float32Array(128); this.MR = new Float32Array(128); this.SL = new Float32Array(128); this.SR = new Float32Array(128); this.DLs = new Float32Array(128); this.DRs = new Float32Array(128); this.lastPc = {}; this.DK = new Float32Array(128); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
   }
   accNew() { return { n: 0, ss: new Float64Array(6), pk: new Float64Array(6), lo: new Float64Array(6), hi: new Float64Array(6) }; }
   // a role moves to a family: the pool's best genome for it if there is one, else the family's own
@@ -673,7 +708,7 @@ class Band extends AudioWorkletProcessor {
     this.say(`a new song: ${NOTE[sg.pc]} ${sg.name}${sg.name.startsWith("invented") ? "" : ""}, pentatonic ${sg.P.map(x => NOTE[(sg.pc + x) % 12]).join(" ")}, ${sg.bpm} BPM, ${sg.form.length} parts (${sg.form.join(", ")})`);
   }
   playBar(t) {
-    const st = this.st;
+    const st = this.st; this.clk = { t, bar: st.bar };
     if (!st.song) { const sg = this.songAt(st.bar); st.song = sg; st.bpm = sg.bpm; st.motif = sg.motif; this.soundBar(st.bar, true); this.say(`the song: ${NOTE[sg.pc]} ${sg.name}, ${sg.bpm} BPM, ${sg.form.join(", ")}`); }
     // the song ends after its last part, or when Next is pressed: the next one starts on this bar
     if (st.nextSong || st.bar - st.song.start >= st.song.len) { const prev = st.song; st.nextSong = false; this.startSong(t, st.bar, prev.k + 1, prev); }
@@ -686,10 +721,10 @@ class Band extends AudioWorkletProcessor {
       if (st.bpm !== st.lastBpm) { this.dr.pend = { at: t, F: 50 + st.bpm / 60 }; st.lastBpm = st.bpm; }   // switches when this section actually starts
       // the drum pattern holds for the section (chosen through the damper), with a fill at its end
       st.dk = this.drum.choose(this.dvar, v => v !== 5 && (v !== 2 || st.bpm >= 120) && (v !== 6 || !!st.poly) && (v !== 7 || part === "groove" || part === "outro"), st.rnd); this.dvar = st.dk;
-      const prev = st.part; st.part = part;
+      const prev = st.part; st.part = part; st.prevPart = prev;
       if (prev && prev !== part && si > 0) this.say(`the song moves on: ${prev} to ${part}${sg.modes[si] ? `, in ${modeName(st.K, sg.modes[si])}` : ""}${lift ? ", lifted a whole tone" : ""}${st.K.pent ? " (pentatonic)" : ""}`);
     }
-    BAR = 240 / st.bpm; SX = BAR / 16;
+    BAR = 240 / st.bpm; SX = BAR / 16; this.tempoDivs();
     // the part's mix for this bar: an intro brings the lead in halfway, a build's last bar drops the kick for the drop
     // the pedal for this bar (the verse lets the mute up halfway) and the chord's size: set by the part, one more on the
     // bar before a change, fewer when the machine is struggling
@@ -699,6 +734,7 @@ class Band extends AudioWorkletProcessor {
     { if (pd !== st.pedalSaid) { if (st.pedalSaid !== undefined) this.say(pd === "sustain" ? "the sustain pedal goes down: each chord rings until the next one, then the dampers fall" : pd === "mute" ? "the mute pedal goes down: felt on the strings, short dark chords" : "both pedals up: the chords are plain and dry"); st.pedalSaid = pd; } }
     const F0 = FORM[st.part || "verse"], F = st.part === "outro" && b >= 4 ? { ...F0, dr: 0, bass: b < 6 ? 1 : 0, arp: 0.2 } : F0;
     const fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : st.part === "outro" && b === 7 ? 0 : F.lead, dropOut = st.part === "build" && b === 7, reg = LEAD_REG[st.part] ?? 24;
+    st.dropNow = false; if (st.part === "full" && b === 0 && st.prevPart === "build") this.dropMotif(st, t);
     const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home); let d, notes, how;
     if (call) {
       d = K.home + CALLS[(b >> 1) % 4]; let walked = null;
@@ -710,7 +746,8 @@ class Band extends AudioWorkletProcessor {
       st.lastCallD = d; const top = near(semi(K, d, 0), reg), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
       notes = b === 4 ? ks.map(k => top + k) : ks.map(k => semi(K, d, k) + top - semi(K, d, 0));
       how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif";
-      if (b === 0 || b === 2) { notes = this.damperLine(K, d, M, top); how = `the damper: rank ${this.mel.rank.toFixed(1)}, chaos ${this.mel.chaos.toFixed(2)} bits`; }
+      if (st.dropNow) how = "the drop: what was echoing in the delay, shifted by its pitch, is the new motif";
+      else if (b === 0 || b === 2) { notes = this.damperLine(K, d, M, top); how = `the damper: rank ${this.mel.rank.toFixed(1)}, chaos ${this.mel.chaos.toFixed(2)} bits`; }
       if (walked != null) how += `; the walk is on ${NOTE[walked]}, so the call sits on ${NOTE[tonic(K, d)]}`;
       if (K.pent) notes = notes.map(n => snapTo(n, K.P)); st.call = { d, notes, b };
     } else {
@@ -800,6 +837,39 @@ class Band extends AudioWorkletProcessor {
     if (this.cap.length) { this.port.postMessage({ t: "notes", n: st.bar, ev: this.cap }); this.cap = []; }
     if (b === 7) this.port.postMessage({ t: "learnt", mel: Array.from(this.mel.T), drum: Array.from(this.drum.T), bar: st.bar, sounds: this.soundsOut() });
   }
+  // the listener's rhythms: the onset curve's autocorrelation over the last six seconds (lags of 0.12 to 2 seconds); its
+  // three strongest peaks, at least 8% apart, are three rhythms heard at once. The strongest sets the phaser's sweep
+  // (one sweep every eight of it) and depth; the second the grains' size (a quarter of it) and the phaser's feedback;
+  // the third the grain clock (four grains to it); how clear the rhythms are sets the mixes and the scatter
+  listen() {
+    const E = this.ear, N = E.env.length, env = E.env, w = E.w; let mean = 0; for (let i = 0; i < N; i++) mean += env[i]; mean /= N;
+    const x = new Float32Array(N); for (let i = 0; i < N; i++) x[i] = env[(w + i) % N] - mean;
+    let r0 = 0; for (let i = 0; i < N; i++) r0 += x[i] * x[i]; if (r0 < 1e-9) return;
+    const ac = new Float32Array(201); for (let L = 12; L <= 200; L++) { let s = 0; for (let i = L; i < N; i++) s += x[i] * x[i - L]; ac[L] = s / r0 * N / (N - L); }
+    const peaks = []; for (let L = 13; L < 200; L++) if (ac[L] > 0.05 && ac[L] >= ac[L - 1] && ac[L] > ac[L + 1]) peaks.push([L, ac[L]]);
+    peaks.sort((a, b) => b[1] - a[1]); const rh = []; for (const [L, v] of peaks) { if (rh.every(r => Math.abs(r[0] - L) / r[0] > 0.08)) rh.push([L, v]); if (rh.length === 3) break; }
+    if (!rh.length) return; while (rh.length < 3) rh.push(rh[rh.length - 1]);
+    const P = rh.map(r => r[0] / 100), S = rh.map(r => Math.min(1, r[1])), cl = (v, a, b) => Math.max(a, Math.min(b, v)), K = this.fxk;
+    K.phRate = cl(1 / (P[0] * 8), 0.05, 1.5); K.phDepth = cl(0.4 + 0.5 * S[0], 0.3, 0.95); K.phFb = cl(0.15 + 0.5 * S[1], 0.1, 0.65); K.phMix = cl(0.12 + 0.25 * S[0], 0.1, 0.38);
+    K.dFade = cl(P[1] * 6, 1.2, 8); K.grSize = cl(P[1] / 4, 0.03, 0.25); K.grEvery = cl(P[2] / 4, 0.035, 0.3); K.grSpray = cl(1 - S[0], 0.1, 0.9); K.grMix = cl(0.06 + 0.18 * S[2], 0.05, 0.24);
+    { const D = this.div, used = new Set([D.swell]); D.phaser = this.pickDiv(7 * BAR * K.phRate, used); D.grains = this.pickDiv(7 * BAR / K.grEvery, used); D.delay = this.pickDiv(7 * BAR / (0.75 * P[0]), used); D.pitch = this.pickDiv(3, used); D.wow = this.pickDiv(0.55 * 7 * BAR, used); D.flutter = this.pickDiv(6.3 * 7 * BAR, used); }
+    E.rh = rh.map(([L, v]) => ({ ms: L * 10, s: +v.toFixed(2) }));
+    this.port.postMessage({ t: "fx", rh: E.rh, k: Object.fromEntries(Object.entries(K).map(([a, b]) => [a, +b.toFixed(3)])), src: E.mic ? "room" : "band", gate: +this.gate.toFixed(2), div: { ...this.div }, bar: BAR, delay: { time: +this.pd.D.toFixed(3), fade: +this.pd.T.toFixed(2), pitch: +this.fxv.dPitch.toFixed(2) } });
+    if (!E.said) { const D = this.div; this.say(`one clock for every LFO, a turn every 7 bars: reverb ${D.reverb}, gate ${D.gate}, phaser ${D.phaser}, grains ${D.grains}, wow ${D.wow}, flutter ${D.flutter}, swell ${D.swell} cycles a turn; they cross and part, and all meet on the first beat of every seventh bar`); }
+    if (!E.said) { E.said = true; this.say(`the effects hear ${E.rh.map(r => r.ms + " ms").join(", ")}: the phaser sweeps once every eight of the first, the grains are a quarter of the second long and come four to the third`); }
+  }
+  // the drop: the last lead notes still echoing in the delay (within its fade time), shifted by the delay's interval,
+  // squeezed into one bar and pulled onto the scale, become the song's motif from here on
+  dropMotif(st, t) {
+    const K = st.K, PD = this.pd, ev = this.leadHist.filter(h => h[0] < t && h[0] > t - Math.min(PD.T, 4 * BAR)).slice(-7); if (ev.length < 3) return;
+    const sh = Math.round(this.fxv.dPitch), d = K.home + CALLS[0], base = near(semi(K, d, 0), LEAD_REG.full ?? 24) - semi(K, d, 0), t0 = ev[0][0], sp = Math.max(1e-3, ev[ev.length - 1][0] - t0), M = []; let last = -1;
+    for (const [tt, nn] of ev) { let slot = Math.round((tt - t0) / sp * 13); if (slot <= last) slot = last + 1; if (slot > 15) break; last = slot;
+      const want = pcOf(Math.round(nn) + sh); let bk = 0, be = 1e9; for (let k = -3; k <= 7; k++) { const dd = Math.abs(pcOf(semi(K, d, k) + base) - want), e = Math.min(dd, 12 - dd) + Math.abs(k) * 0.01; if (e < be) { be = e; bk = k; } }
+      M.push({ t: slot, k: bk }); }
+    M.forEach((m, i) => { m.len = (M[i + 1] ? M[i + 1].t : 16) - m.t; });
+    st.motif = M; st.dropNow = true;
+    this.say(`the drop: what was still echoing in the delay (${M.length} notes${sh ? `, shifted ${sh > 0 ? "up" : "down"} ${Math.abs(sh)} semitones` : ""}) becomes the motif`);
+  }
   // a layer's light: the next note of its line, on the bar's next sixteenth, at most two a sixteenth
   pluck(p) {
     this.recent.push(p.c % 12); if (this.recent.length > 32) this.recent.shift();
@@ -841,15 +911,16 @@ class Band extends AudioWorkletProcessor {
     const starts = due.length === 0 ? NONE : due.map(q => ({ q, at: Math.max(0, Math.min(n - 1, Math.round((q.t - t0) * sr))) })).sort((a, b) => a.at - b.at); let si = 0;
     const dt = 1 / sr, mT = this.on ? 0.9 : 0, dr = this.dr, rv = this.rv, rz = this.rz, W = this.wow, S = this.sim, lo = this.lofi;
     const wowD = 0.0016 + 0.004 * S.stuck;   // tape wow: deeper when the field is stuck
-    if (this.ML.length < n) { this.XL = this.XL.map(() => new Float32Array(n)); this.XR = this.XR.map(() => new Float32Array(n)); this.ML = new Float32Array(n); this.MR = new Float32Array(n); this.SL = new Float32Array(n); this.SR = new Float32Array(n); this.DK = new Float32Array(n); }
-    const XL = this.XL, XR = this.XR, DK = this.DK, SL = this.SL, SR = this.SR; for (let b = 0; b < 6; b++) { XL[b].fill(0); XR[b].fill(0); } SL.fill(0); SR.fill(0);
+    const G0 = this.gclock(t0), dG = dt / (7 * BAR), DV = this.div;   // the global clock's phase at this block, and its step a sample
+    if (this.ML.length < n) { this.XL = this.XL.map(() => new Float32Array(n)); this.XR = this.XR.map(() => new Float32Array(n)); this.ML = new Float32Array(n); this.MR = new Float32Array(n); this.SL = new Float32Array(n); this.SR = new Float32Array(n); this.DLs = new Float32Array(n); this.DRs = new Float32Array(n); this.DK = new Float32Array(n); }
+    const XL = this.XL, XR = this.XR, DK = this.DK, SL = this.SL, SR = this.SR, DLs = this.DLs, DRs = this.DRs; for (let b = 0; b < 6; b++) { XL[b].fill(0); XR[b].fill(0); } SL.fill(0); SR.fill(0); DLs.fill(0); DRs.fill(0);
     const KT = this.kit, A = this.acc, kLo = 1 - Math.exp(-4 * Math.PI * 250 / sr), kHi = 1 - Math.exp(-4 * Math.PI * 2500 / sr);
     const wall0 = Date.now();
     if (this.on && LITE_EVO[this.lite]) { this.evoStep(); if (t0 >= (this.evoNext || 0)) { this.evoNext = t0 + BAR / 4; if (!this.evo) this.evoStart(t0); } if (t0 - this.winT >= 2 * BAR) { this.winT = t0; this.windowEnd(); } }
     for (let i = 0; i < n; i++) {
       while (si < starts.length && starts[si].at <= i) this.start(starts[si++].q);
       this.master += (mT - this.master) * 0.0004;
-      W.a += 0.55 * dt; W.a -= W.a | 0; W.b += 6.3 * dt; W.b -= W.b | 0; const wowF = 1 + wowD * sine(W.a) + 0.0005 * sine(W.b);
+      { const Gi = G0 + i * dG; W.a = Gi * DV.wow; W.a -= Math.floor(W.a); W.b = Gi * DV.flutter; W.b -= Math.floor(W.b); } const wowF = 1 + wowD * sine(W.a) + 0.0005 * sine(W.b);
       for (let k = this.v.length - 1; k >= 0; k--) {
         const v = this.v[k]; if (v.n > v.end || (v.n > v.an && v.env < 2e-5 && v.ck < 1e-6)) { this.v.splice(k, 1); continue; }   // gone below hearing: let it go early
         if (v.n < v.an) v.env += v.ai; else v.env *= v.dec; if (v.n === v.cut) v.dec = v.damp;
@@ -866,7 +937,9 @@ class Band extends AudioWorkletProcessor {
         else if (v.type === 6) { x = 2 * ph - 1; if (v.k > v.kmin) v.k *= v.kd; }
         else if (v.type === 4) { const p2 = 2 * ph, p3 = 3 * ph; x = (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } else x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
         v.y += (x - v.y) * v.k; let s = v.y * v.env;
-        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   XL[v.bus][i] += s * v.gl; XR[v.bus][i] += s * v.gr;   // the key's click, as hard as the press
+        // the press: a soft thud of low-passed noise (a fingertip on skin, not a tick), and under breathy sounds a breath
+        if (v.ck > 1e-6) { v.zp += (Math.random() * 2 - 1 - v.zp) * 0.12; s += v.zp * v.ck * 1.6; v.ck *= v.ckd; }
+        if (v.br) { v.bz += (Math.random() * 2 - 1 - v.bz) * v.bk; s += v.bz * v.env * v.br; }   XL[v.bus][i] += s * v.gl; XR[v.bus][i] += s * v.gr;   // the key's click, as hard as the press
         if (v.tri) { v.pa += f * v.ma * dt; v.pa -= v.pa | 0; v.pb += f * v.mb * dt; v.pb -= v.pb | 0; let xa, xb;
           if (v.type === 7) { const tb = v.tb; let q = v.pa * TL, j = q | 0; xa = tb[j] + (tb[j + 1] - tb[j]) * (q - j); q = v.pb * TL; j = q | 0; xb = tb[j] + (tb[j + 1] - tb[j]) * (q - j); }
           else { xa = wave(v.type, v.pa); xb = wave(v.type, v.pb); }
@@ -902,14 +975,30 @@ class Band extends AudioWorkletProcessor {
     { const xl5 = XL[5], xr5 = XR[5]; for (let i = 0; i < n; i++) { xl5[i] *= DK[i]; xr5[i] *= DK[i]; } }
     for (let b = 0; b < 6; b++) { const xl = XL[b], xr = XR[b]; this.runChain(this.chains[b], xl, xr, n, dt); let ss = 0, pk = A.pk[b], bl = this.bLo[b], bh = this.bHi[b], sl = 0, sh = 0;
       for (let i = 0; i < n; i++) { ML[i] += xl[i]; MR[i] += xr[i]; }
+      if (b === 0 || b === 2) { const sd = b === 0 ? 1 : 0.3; for (let i = 0; i < n; i++) { DLs[i] += xl[i] * sd; DRs[i] += xr[i] * sd; } }   // the delay's send: the lead, a little arp
       for (let i = 0; i < n; i += 2) { const yl = xl[i], yr = xr[i]; ss += yl * yl + yr * yr; const ap = yl > 0 ? yl : -yl, aq = yr > 0 ? yr : -yr; if (ap > pk) pk = ap; if (aq > pk) pk = aq;
         const m = (yl + yr) * 0.5; bl += (m - bl) * kLo; bh += (m - bh) * kHi; const hv = m - bh; sl += 2 * bl * bl; sh += 2 * hv * hv; }
       A.ss[b] += 2 * ss; A.pk[b] = pk; this.lv[b] += 2 * ss;   // every other sample is plenty to measure by
       A.lo[b] += 2 * sl; A.hi[b] += 2 * sh; this.bLo[b] = bl; this.bHi[b] = bh; }
     A.n += n; this.lvN += n;
     const mbL = this.mb.bl.length, dL = Math.min(mbL - 1, Math.round(BAR / 4 * sr)), dM = Math.min(mbL - 1, Math.round(BAR / 4 * 0.75 * sr)), dH = Math.min(mbL - 1, Math.round(BAR / 12 * sr));
+    // the knobs glide to where the listener set them; the phaser's sweep is worked out once a block (it moves slowly)
+    const FV = this.fxv, FK = this.fxk; for (const k in FK) FV[k] += (FK[k] - FV[k]) * 0.02;
+    const PH = this.ph; PH.lfo = G0 * DV.phaser; PH.lfo -= Math.floor(PH.lfo);
+    const fcP = 220 * Math.pow(2, FV.phDepth * 3.8 * (0.5 + 0.5 * sine(PH.lfo))), tP = Math.tan(Math.PI * Math.min(fcP, sr * 0.4) / sr), aP = (1 - tP) / (1 + tP);
+    // the reverb's gate: in the busy parts it opens on each beat and shuts after part of it (a gated reverb); in the
+    // calm parts an LFO breathes it once a bar, fullest on the downbeat
+    const stG = this.st, partG = stG ? stG.part : "", calmG = partG === "intro" || partG === "break" || partG === "outro" || !partG, holdG = partG === "build" ? 0.4 : partG === "full" ? 0.7 : 0.55;
+    const PD = this.pd, PDN = PD.bl.length, PIV = { intro: 0, groove: 0, verse: -12, build: 7, full: -5, break: -12, outro: 0 };
+    FK.dPitch = PIV[partG] ?? 0; PD.D = Math.min(1.8, 7 * BAR / DV.delay); PD.T = FV.dFade * (calmG ? 1.4 : 1); PD.fb = Math.min(0.85, Math.pow(10, -3 * PD.D / PD.T));
+    { const q = G0 * DV.pitch; PD.ratio = Math.pow(2, (FV.dPitch + 0.07 * sine(q - Math.floor(q))) / 12); }
+    const PDs = Math.round(PD.D * sr), PDW = Math.round(0.07 * sr), dphi = (1 - PD.ratio) / PDW;
+    const fxOn = this.lite < 3, GR = this.gr, GN = GR.bl.length, EAR = this.ear, mic = EAR.mic && inputs && inputs[0] && inputs[0][0] ? inputs[0][0] : null;
     for (let i = 0; i < n; i++) {
       let l = ML[i], r = MR[i]; const now = t0 + i * dt;
+      // the listener: two bands' onsets (lows and highs), a hundred frames a second, kept for six seconds
+      { const x = mic ? mic[i] * 4 : (l + r) * 0.5; EAR.lp += (x - EAR.lp) * 0.02; EAR.lp2 += (x - EAR.lp2) * 0.25; const hi = x - EAR.lp2; EAR.el += EAR.lp * EAR.lp; EAR.eh += hi * hi;
+        if (++EAR.k >= EAR.hop) { const a = Math.log(1e-7 + EAR.el / EAR.hop), b = Math.log(1e-7 + EAR.eh / EAR.hop); EAR.env[EAR.w] = Math.max(0, a - EAR.pl) + Math.max(0, b - EAR.phh); EAR.pl = a; EAR.phh = b; EAR.el = EAR.eh = 0; EAR.k = 0; if (++EAR.w >= EAR.env.length) EAR.w = 0; EAR.frames++; } }
       // the multiband delay: low, middle and high bands, each echoing on its own beat-locked time (a beat, a dotted
       // eighth, an eighth-note triplet); the middle echo's loudness sweeps a resonant filter over the live middle band
       { const M = this.mb, x = (l + r) * 0.5, L = M.bl.length; M.lo += (x - M.lo) * 0.028; M.mi += (x - M.mi) * 0.3;
@@ -923,6 +1012,27 @@ class Band extends AudioWorkletProcessor {
       // mains against mains-plus-the-beat: their sum swells and fades at exactly the tempo, peaking on the downbeat
       if (dr.pend && now >= dr.pend.at) { dr.secT = dr.pend.at; dr.mainsF = dr.pend.F; dr.pend = null; }
       if (dr.g > 1e-5) { const tt = now - dr.secT, p1 = 50 * tt, p2 = dr.mainsF * tt, m = (sine(p1 - Math.floor(p1)) + sine(p2 - Math.floor(p2))) * dr.g * 0.6; l += m; r += m; }
+      // the phaser: six allpasses with feedback, mixed with the dry signal
+      if (fxOn) { const zl = PH.zl, zr = PH.zr; let xl = l + PH.ol * FV.phFb, xr = r + PH.or * FV.phFb;
+        for (let k = 0; k < 6; k++) { const yl = -aP * xl + zl[k]; zl[k] = xl + aP * yl; xl = yl; const yr = -aP * xr + zr[k]; zr[k] = xr + aP * yr; xr = yr; }
+        PH.ol = xl; PH.or = xr; l += (xl - l) * FV.phMix; r += (xr - r) * FV.phMix; }
+      // the pitch delay: two read heads half a window apart sweep through it at the shifted speed, crossfaded, so every
+      // repeat comes back at the new pitch; the feedback is darkened and crossed left to right, so echoes ping-pong
+      if (fxOn) { const bl = PD.bl, br = PD.br; let ph2 = PD.phi + 0.5; if (ph2 >= 1) ph2 -= 1;
+        let p = PD.w - PDs - PDW * PD.phi; if (p < 0) p += PDN; let j = p | 0, fr = p - j, j2 = j + 1 === PDN ? 0 : j + 1; const al = bl[j] + (bl[j2] - bl[j]) * fr, ar = br[j] + (br[j2] - br[j]) * fr;
+        p = PD.w - PDs - PDW * ph2; if (p < 0) p += PDN; j = p | 0; fr = p - j; j2 = j + 1 === PDN ? 0 : j + 1; const cl2 = bl[j] + (bl[j2] - bl[j]) * fr, cr2 = br[j] + (br[j2] - br[j]) * fr;
+        const w1 = sine(PD.phi * 0.5), g1 = w1 * w1, g2 = 1 - g1, yl = al * g1 + cl2 * g2, yr = ar * g1 + cr2 * g2;
+        PD.dl += (yl - PD.dl) * 0.3; PD.dr += (yr - PD.dr) * 0.3; bl[PD.w] = DLs[i] + PD.dr * PD.fb; br[PD.w] = DRs[i] + PD.dl * PD.fb; if (++PD.w >= PDN) PD.w = 0;
+        PD.phi += dphi; PD.phi -= Math.floor(PD.phi); l += yl * PD.mix; r += yr * PD.mix; }
+      // the granulator: the last two seconds, read back as short windowed grains from scattered places, on a clock
+      if (fxOn) { GR.bl[GR.w] = l; GR.br[GR.w] = r;
+        const gIdx = Math.floor((G0 + i * dG) * DV.grains); if (gIdx !== GR.last && this.on) { GR.last = gIdx; if (GR.g.length < 10) { const fromD = Math.random() < 0.5, rate = fromD ? PD.ratio : Math.random() < 0.12 ? 0.5 : 1, len = Math.max(64, Math.round(FV.grSize * sr)), NN = fromD ? PDN : GN, wh = fromD ? PD.w : GR.w;
+          const back = Math.ceil(len * Math.max(1, rate)) + 2 + Math.round((0.05 + FV.grSpray * 1.5 * Math.random()) * sr);
+          const pan = (Math.random() * 2 - 1) * 0.7, pp = (pan + 1) * Math.PI / 4; GR.g.push({ sl: fromD ? PD.bl : GR.bl, sr: fromD ? PD.br : GR.br, pos: (wh - Math.min(NN - len * 3 - 2, back) + NN) % NN, rate, n: 0, len, gl: Math.cos(pp), gr: Math.sin(pp) }); } }
+        let gl = 0, grr = 0; for (let k = GR.g.length - 1; k >= 0; k--) { const g = GR.g[k], ph = g.n / g.len; if (ph >= 1) { GR.g.splice(k, 1); continue; }
+          const SLb = g.sl, SRb = g.sr, NN = SLb.length, w = sine(ph * 0.5), win = w * w, p = g.pos + g.n * g.rate, j = Math.floor(p), fr = p - j, a = j % NN, b = (j + 1) % NN, xs = (SLb[a] + (SLb[b] - SLb[a]) * fr + SRb[a] + (SRb[b] - SRb[a]) * fr) * 0.5 * win;
+          gl += xs * g.gl; grr += xs * g.gr; g.n++; }
+        if (++GR.w >= GN) GR.w = 0; l += gl * FV.grMix; r += grr * FV.grMix; }
       // reverb on the sum
       // each note's three fundamentals come in on their own sends, left and right, so they sit at their places in the room
       rv.wet += (rv.wetT - rv.wet) * 0.00005; const inp = (l + r) * 0.5 * 0.2, inL = inp + SL[i] * 0.3 * this.master, inR = inp + SR[i] * 0.3 * this.master; let wl = 0, wr = 0;
@@ -930,15 +1040,18 @@ class Band extends AudioWorkletProcessor {
       for (let k = 0; k < rv.cr.length; k++) { const c = rv.cr[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inR + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wr += o; }
       for (let k = 0; k < rv.al.length; k++) { const a = rv.al[k], o = a.b[a.i]; a.b[a.i] = wl + o * 0.5; if (++a.i >= a.b.length) a.i = 0; wl = o - wl; }
       for (let k = 0; k < rv.ar.length; k++) { const a = rv.ar[k], o = a.b[a.i]; a.b[a.i] = wr + o * 0.5; if (++a.i >= a.b.length) a.i = 0; wr = o - wr; }
-      l = (l + wl * rv.wet) * 1.7 * this.master; r = (r + wr * rv.wet) * 1.7 * this.master;
-      // lofi: a dark master (about 7 kHz) and vinyl crackle
-      lo.l += (l - lo.l) * 0.6; lo.r += (r - lo.r) * 0.6; l = lo.l; r = lo.r;
+      { let gt = 1; if (this.clk) { const Gi = G0 + i * dG; if (calmG) { const q = Gi * DV.reverb + 0.25; gt = 0.45 + 0.55 * (0.5 + 0.5 * sine(q - Math.floor(q))); } else { const q = Gi * DV.gate; gt = q - Math.floor(q) < holdG ? 1 : 0.1; } }
+        this.gate += (gt - this.gate) * (gt > this.gate ? 0.02 : 0.0012); wl *= this.gate; wr *= this.gate; }
+      l = (l + wl * rv.wet) * 2.2 * this.master; r = (r + wr * rv.wet) * 2.2 * this.master;
+      // lofi: a dark master (about 5 kHz) and vinyl crackle
+      lo.l += (l - lo.l) * 0.5; lo.r += (r - lo.r) * 0.5; l = lo.l; r = lo.r;
       if (this.master > 0.01) { if (Math.random() < 3 / sr) lo.ck = (Math.random() * 0.5 + 0.5) * 0.05; if (lo.ck > 1e-4) { const c = lo.ck * (Math.random() * 2 - 1); l += c * this.master; r += c * this.master * 0.8; lo.ck *= 0.93; } }
       // the limiter: fast down, slow up, then a soft knee so nothing clips
       const pk = Math.max(Math.abs(l), Math.abs(r)), want = pk > 0.8 ? 0.8 / pk : 1; this.lim = want < this.lim ? want : this.lim + (1 - this.lim) * 0.0002;
       l *= this.lim; r *= this.lim; L[i] = Math.tanh(l * 1.1) * 0.92; if (R !== L) R[i] = Math.tanh(r * 1.1) * 0.92;
       const M = this.meter; if (pk > M.pk) M.pk = pk; if (this.lim < M.minLim) M.minLim = this.lim;
     }
+    if (t0 - EAR.at >= 0.5 && EAR.frames >= 300) { EAR.at = t0; this.listen(); }
     // a meter for the page every two seconds: voices, the loudest moment before the limiter, how hard it limited
     // the governor: what share of each block's time this block took, averaged over a second (Date's milliseconds are
     // coarse, but over hundreds of blocks they average out); over 45% it steps down, under 18% for ten seconds back up

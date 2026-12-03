@@ -274,6 +274,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .sbchart div{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}
 .sbchart i{font-style:normal;color:rgba(220,225,240,.5);min-width:52px}
 .sbchart span{background:rgba(255,255,255,.06);border-radius:6px;padding:1px 5px}
+#fxc{width:100%;max-width:300px;height:auto;display:block;margin:6px auto 0}
 .sbnow{font-size:12px;color:rgba(220,225,240,.8);margin:8px 0 0}
 </style>
 
@@ -393,6 +394,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mTv" type="button">Channels</button>
       <button id="mVis" type="button">Visualiser</button>
       <button id="mTrack" type="button" aria-pressed="false">Play a track</button>
+      <button id="mListen" type="button" aria-pressed="false">Listen</button>
       <button id="mArcade" type="button">Arcade</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
@@ -465,6 +467,10 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <div class="memwrap"><canvas id="memmap" width="128" height="128"></canvas><canvas id="torusc" width="300" height="300" aria-label="The band's chord torus over the memory"></canvas></div>
       <p class="torkey" id="torKey"></p>
       <canvas id="donut" width="300" height="216" aria-label="The chord torus as a donut, with the walkers on it"></canvas>
+    </section>
+    <section class="fxsec">
+      <h2>Effects and the clock</h2>
+      <canvas id="fxc" width="600" height="680" aria-label="The phaser, granulator and pitch delay knobs, the rhythms they were set from, and the global LFO clock"></canvas>
     </section>
 
     <section>
@@ -3502,6 +3508,40 @@ const SONGBOOK = (() => {
   function close() { $("sbook").hidden = true; for (const a of $("sbList").querySelectorAll("audio")) a.pause(); }
   return { bar, notes, seen, playAll, open, close, line, state: () => ({ cur: ST.cur && { k: ST.cur.k, bars: ST.cur.bars, rec: !!ST.cur.mr }, count: ST.count, meta: ST.meta.slice() }), finishNow: () => finish(true) };
 })();
+// ----- the effects' knobs as the listener set them, the rhythms it heard, and the global clock: one ring for the
+// seven-bar turn, a dot per LFO running its whole number of cycles a turn, so you can watch them cross and meet
+const FXVIEW = (() => {
+  let D = null;
+  const KN = [["phRate", "sweep", 0.05, 1.5, v => v.toFixed(2) + " Hz"], ["phDepth", "depth", 0.3, 0.95, v => Math.round(v * 100) + "%"], ["phFb", "feedback", 0.1, 0.65, v => Math.round(v * 100) + "%"], ["phMix", "mix", 0.1, 0.38, v => Math.round(v * 100) + "%"],
+    ["grSize", "grain", 0.03, 0.25, v => Math.round(v * 1000) + " ms"], ["grEvery", "clock", 0.035, 0.3, v => Math.round(v * 1000) + " ms"], ["grSpray", "scatter", 0.1, 0.9, v => Math.round(v * 100) + "%"], ["grMix", "mix", 0.05, 0.24, v => Math.round(v * 100) + "%"]];
+  const DK = [["time", "time", 0.05, 1.8, v => Math.round(v * 1000) + " ms"], ["fade", "fade", 1, 11.2, v => v.toFixed(1) + " s"], ["pitch", "pitch", -12, 12, v => (v > 0 ? "+" : "") + v.toFixed(1) + " st"]];
+  const COL = { delay: "#ffe08f", pitch: "#ff9f9f", reverb: "#7fd1ff", gate: "#5b7a99", swell: "#ffd27f", phaser: "#ff8fd8", grains: "#9dff9d", wow: "#ffb07f", flutter: "#c7a0ff" };
+  function draw() {
+    const c = $("fxc"); if (!c || !c.offsetParent) return; const x = c.getContext("2d"), W = c.width; x.clearRect(0, 0, W, c.height);
+    x.fillStyle = "rgba(230,234,245,.85)"; x.font = "500 20px ui-monospace,monospace"; x.textAlign = "left";
+    if (!D) { x.fillText("Turn the sound on: the effects", 12, 40); x.fillText("listen and set their knobs.", 12, 68); return; }
+    x.fillText(`listening to the ${D.src}: ${D.rh.map(r => r.ms + " ms").join(" · ")}`, 12, 28);
+    x.font = "500 16px ui-monospace,monospace"; x.fillStyle = "rgba(220,225,240,.6)"; x.fillText("phaser", 12, 56); x.fillText("granulator", 12, 174); x.fillText("pitch delay", 12, 290);
+    KN.forEach(([k, nm, a, b, f], i) => { const cx = 75 + (i % 4) * 150, cy = (i < 4 ? 102 : 220), v = Math.max(0, Math.min(1, (D.k[k] - a) / (b - a))), r = 30, s0 = Math.PI * 0.75, s1 = s0 + Math.PI * 1.5 * v;
+      x.lineWidth = 6; x.strokeStyle = "rgba(255,255,255,.12)"; x.beginPath(); x.arc(cx, cy, r, s0, s0 + Math.PI * 1.5); x.stroke();
+      x.strokeStyle = i < 4 ? COL.phaser : COL.grains; x.beginPath(); x.arc(cx, cy, r, s0, s1); x.stroke();
+      x.fillStyle = "rgba(230,234,245,.85)"; x.textAlign = "center"; x.font = "500 15px ui-monospace,monospace"; x.fillText(f(D.k[k]), cx, cy + 5); x.fillStyle = "rgba(220,225,240,.55)"; x.fillText(nm, cx, cy + r + 16); });
+    if (D.delay) DK.forEach(([k, nm, a, b, f], i) => { const cx = 75 + i * 150, cy = 336, v0 = D.delay[k], v = Math.max(0, Math.min(1, (v0 - a) / (b - a))), r = 30, s0 = Math.PI * 0.75;
+      x.lineWidth = 6; x.strokeStyle = "rgba(255,255,255,.12)"; x.beginPath(); x.arc(cx, cy, r, s0, s0 + Math.PI * 1.5); x.stroke(); x.strokeStyle = COL.delay; x.beginPath(); x.arc(cx, cy, r, s0, s0 + Math.PI * 1.5 * v); x.stroke();
+      x.fillStyle = "rgba(230,234,245,.85)"; x.textAlign = "center"; x.font = "500 15px ui-monospace,monospace"; x.fillText(f(v0), cx, cy + 5); x.fillStyle = "rgba(220,225,240,.55)"; x.fillText(nm, cx, cy + r + 16); });
+    // the clock
+    const ck = SFX.clock(), G = ck ? (((ck.bar + ck.p) / 7) % 1 + 1) % 1 : 0, cx = 150, cy = 530, R0 = 110, names = Object.keys(D.div);
+    x.textAlign = "left"; x.lineWidth = 1.5;
+    names.forEach((nm, j) => { const r = R0 - j * 10; x.strokeStyle = "rgba(255,255,255,.08)"; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
+      const ph = (G * D.div[nm]) % 1, an = -Math.PI / 2 + ph * Math.PI * 2; x.fillStyle = COL[nm] || "#fff"; x.beginPath(); x.arc(cx + Math.cos(an) * r, cy + Math.sin(an) * r, 5, 0, Math.PI * 2); x.fill();
+      x.font = "500 15px ui-monospace,monospace"; x.fillText(`${nm} ${D.div[nm]}`, 300, 420 + j * 22); });
+    for (let b = 0; b < 7; b++) { const an = -Math.PI / 2 + b / 7 * Math.PI * 2; x.strokeStyle = "rgba(255,255,255,.3)"; x.beginPath(); x.moveTo(cx + Math.cos(an) * (R0 + 4), cy + Math.sin(an) * (R0 + 4)); x.lineTo(cx + Math.cos(an) * (R0 + 12), cy + Math.sin(an) * (R0 + 12)); x.stroke(); }
+    const an = -Math.PI / 2 + G * Math.PI * 2; x.strokeStyle = "rgba(255,255,255,.7)"; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(an) * (R0 + 10), cy + Math.sin(an) * (R0 + 10)); x.stroke();
+    x.fillStyle = "rgba(220,225,240,.55)"; x.font = "500 14px ui-monospace,monospace"; x.fillText("cycles per 7 bars;", 300, 420 + names.length * 22 + 6); x.fillText("all meet at the top", 300, 420 + names.length * 22 + 26);
+  }
+  setInterval(draw, 100);
+  return { set: d => { D = d; }, state: () => D };
+})();
 const SONGMEM = (() => {
   const c = document.createElement("canvas"); c.width = 16; c.height = 7; const x = c.getContext("2d", { willReadFrequently: true });
   x.fillStyle = "#000"; x.fillRect(0, 0, 16, 7);
@@ -6315,8 +6355,8 @@ const SFX = (() => {
     if (dest && "srcObject" in HTMLMediaElement.prototype) { el = new Audio(); el.srcObject = dest.stream; el.setAttribute("playsinline", ""); viaEl = true; }
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
-      node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "notes") SONGBOOK.notes(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 1, outputChannelCount: [2] });
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "notes") SONGBOOK.notes(d); else if (d.t === "fx") FXVIEW.set(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
@@ -6386,6 +6426,15 @@ const SFX = (() => {
     if (!on || !ac || !bars.length) return null; const now = ac.currentTime, B = bars.filter(x => x.t0 <= now).pop(); if (!B) return null;
     const L = B.BAR || BAR; return { now, t0: B.t0, BAR: L, bpm: B.bpm, p: Math.min(1, (now - B.t0) / L), call: B.call, pc: B.pc, bar: B.n, beats: B.n * 4 + (now - B.t0) / (L / 4), chord: B.chord, key: B.key };
   }
+  // the room, through the mic: only listened to by the effects' rhythm finder, never played (so no feedback)
+  let micS = null, micN = null;
+  async function listen(v) {
+    if (!v) { if (micN) try { micN.disconnect(); } catch (e) {} if (micS) micS.getTracks().forEach(t => t.stop()); micS = micN = null; send({ t: "mic", on: false }); return false; }
+    if (!ac || !node) return false;
+    try { micS = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } }); micN = ac.createMediaStreamSource(micS); micN.connect(node); send({ t: "mic", on: true }); return true; }
+    catch (e) { micS = micN = null; return false; }
+  }
+  const listening = () => !!micS;
   const jump = () => send({ t: "jump" });
   const next = () => send({ t: "next" });
   const heat = h => send({ t: "heat", h });
@@ -6393,7 +6442,7 @@ const SFX = (() => {
   const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };
   const level = (i, v) => { v = Math.round(v * 20) / 20; if (levels[i] !== v) { levels[i] = v; send({ t: "level", i, v }); } };
   const room = a => send({ t: "room", a });
-  return { enable, segs, stats, ctx, route, clock, jump, next, heat, walk, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
+  return { enable, segs, stats, ctx, route, clock, jump, next, heat, walk, listen, listening, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
 })();
 window.setSound = v => setSound(v);
 function setSound(v) {
@@ -6499,6 +6548,9 @@ function dockSync() {
 }
 $("mTrack").addEventListener("click", () => { sheet(false); if (VIS.el) { songStop(); dockSync(); return; } SFX.ctx(); const f = $("songFile"); f.value = ""; f.click(); });
 $("dSong").addEventListener("click", () => SONGBOOK.open());
+$("mListen").addEventListener("click", async () => { sheet(false); const want = !SFX.listening(); if (want && !SFX.on()) { setSound(true); dockSync(); await new Promise(r => setTimeout(r, 600)); }
+  const ok = await SFX.listen(want); $("mListen").setAttribute("aria-pressed", String(SFX.listening()));
+  if (view) log(view.id, want ? (ok ? "listening to the room: the mic's rhythms set the effects' knobs (the mic is never played)" : "the mic isn't available, so the effects keep listening to the band") : "the effects listen to the band again"); });
 $("sbX").addEventListener("click", () => SONGBOOK.close());
 $("sbAll").addEventListener("click", () => SONGBOOK.playAll());
 $("sbook").addEventListener("click", e => { if (e.target.id === "sbook") SONGBOOK.close(); });
@@ -7274,7 +7326,7 @@ function exposeTest() {
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length, evo: SFX.evo() }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); window.__illRule = k => { if (ILL.rules) { ILL.rules.R.fill(k); ILL.rules.dirty = true; } }; window.__illMeet = (k, v) => { if (ILL.rules) ILL.rules.local[k] += v; }; window.__wheel = () => ({ rule: CA.rule, act: +CA.act.toFixed(3), shifts: CA.shifts, seen: CA.seen, told: ILL.rules ? [...ILL.rules.told].filter(k => k < 36).map(k => `${HUE_NAME[(k / 6) | 0]} ${RULE_NAME[ILL.rules.R[k]]} ${HUE_NAME[k % 6]}`) : [], ex: ILL.rules ? Array.from(ILL.rules.nEx).reduce((a, x) => a + x, 0) : 0, met: ILL.rules ? +Array.from(ILL.rules.local).reduce((a, x) => a + x, 0).toFixed(1) : 0, learnt: BLOB.list.filter(b => b.learn).length }); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, coll: async i => { await collectionOpen(i); return { on: CO.on, name: COLL[CO.i].name, style: SK.style, gun: SK.model && SK.model.file }; }, collShow: i => { collShow(i); return COLL[CO.i].name; }, collMeme: async () => { await collMeme(); return $("viewImg").src.slice(0, 30); }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
-    torus: () => TORUS.state(), songbook: () => SONGBOOK.state(), songFinish: () => SONGBOOK.finishNow(),
+    torus: () => TORUS.state(), fx: () => FXVIEW.state(), songbook: () => SONGBOOK.state(), songFinish: () => SONGBOOK.finishNow(),
     glyph: (o) => { if (o) { if (o.noSim) { BLOB.max = 0; BLOB.list.length = 0; } } return { text: GLYPH.text, n: GLYPH.list.length, r: GLYPH.list.slice(0, 4).map(b => +b.r.toFixed(3)), pts: GLYPH.list.map(b => [+b.x.toFixed(3), +b.y.toFixed(3), +b.r.toFixed(3), b.go ? 1 : 0]), sim: BLOB.list.map(b => [+b.r.toFixed(3), b.d]) }; },
   };
 }
