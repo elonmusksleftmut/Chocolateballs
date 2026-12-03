@@ -39,6 +39,10 @@ Results from the engine, averaged over 3 starts each (steps to cover 99%, fewer 
 - **Evenness:** the memory rule is the most even on every table. The spread of visits (CV) is 0.20, against 0.26 to 0.75 for the others.
 - **The honest limit:** a robot with a map that sweeps in rows covers a known room in about one pass. These balls cross each cell 10 to 18 times. So the rule is only useful where nothing is planning: cheap robots, drones or searchers that each remember only where they have been.
 
+## flow: the board as a supply chain
+
+`flow/` is a Python engine that reads the board as a supply chain. Areas are places that hold stuff, doors are customers, and a wall hit is stuff crossing a boundary: delivered, refused or waiting. It warns before a supply shortfall reaches sales, and gives the deadline by which supply must recover. See `flow/README.md`.
+
 ## Controls
 
 The field fills the screen, nothing scrolls, and there are four buttons. The sim starts at 32× (it was 8×).
