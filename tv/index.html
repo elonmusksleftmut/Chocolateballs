@@ -175,6 +175,15 @@ body[data-ghost="1"] .ghost{display:block;position:fixed;left:-10vw;top:12vh;wid
 @media (prefers-reduced-motion:no-preference){body[data-ghost="1"] .ghost{animation:drift 16s linear infinite}.inside i{animation:press 3s ease-in-out infinite}
 @keyframes drift{0%{transform:translate(0,0) rotate(-8deg)}50%{transform:translate(60vw,10vh) rotate(10deg)}100%{transform:translate(120vw,-4vh) rotate(-6deg)}}
 @keyframes press{50%{transform:scale(1.06)}}}
+/* the market ticker in the breaks */
+.ticker{position:absolute;left:4%;right:4%;bottom:3%;z-index:3;overflow:hidden;white-space:nowrap;background:#ffd23f;color:#000;font:800 clamp(8px,1.8vw,12px)/1.6 var(--mono);border-top:2px solid #000;border-bottom:2px solid #000;pointer-events:none}
+.ticker span{display:inline-block;padding-left:100%}
+@media (prefers-reduced-motion:no-preference){.ticker span{animation:crawl 18s linear infinite}@keyframes crawl{to{transform:translateX(-100%)}}}
+/* the poster on the wall: the collection */
+.poster{position:fixed;left:max(10px,2vw);top:max(10px,1.5vh);z-index:3;width:min(34vw,180px);padding:8px 8px 7px;display:grid;gap:2px;text-decoration:none;text-align:center;color:#fff;background:radial-gradient(120% 80% at 50% 110%,#ff6a1a,#7a1020 55%,#1a0610);border:4px solid #c9a24a;box-shadow:0 0 0 2px #2a1a0c,0 8px 20px rgba(0,0,0,.35);transform:rotate(-2deg)}
+.poster b{font:900 clamp(8px,1.9vw,11px)/1.1 var(--body);letter-spacing:.06em}.poster span{font:700 clamp(8px,1.7vw,10px)/1.2 var(--mono);color:#ffe2b0}
+.poster i{font:900 clamp(14px,4vw,22px)/1 var(--body);font-style:normal;color:#ffd23f;text-shadow:0 2px 0 #000}.poster small{font:600 clamp(7px,1.4vw,9px)/1.2 var(--mono);opacity:.85}
+.poster:focus-visible{outline:3px solid #7bdcff;outline-offset:3px}
 .tube .station{position:absolute;inset:auto;right:5%;bottom:13%;width:17%;height:auto;opacity:.7;pointer-events:none;z-index:2}
 .rating{position:absolute;left:7%;top:calc(6% + clamp(30px,7vw,52px));z-index:2;pointer-events:none;background:#000;border:2px solid #fff;color:#fff;font:800 clamp(9px,1.9vw,13px)/1.15 var(--mono);padding:4px 6px;text-align:center}
 .rating small{display:block;font:600 clamp(7px,1.4vw,10px)/1.2 var(--mono);opacity:.85}
@@ -192,6 +201,7 @@ body[data-ghost="1"] .ghost{display:block;position:fixed;left:-10vw;top:12vh;wid
 
 <div class="walls" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="floor" aria-hidden="true"></div>
+<a class="poster" href="/?collection" aria-label="The Intergalactic Collection: AK-47 skins, as seen on Free Cable"><b>THE INTERGALACTIC COLLECTION</b><span>AK-47 · NINTH MOON FIRE</span><i>$51,515</i><small>as seen on Free Cable</small></a>
 <div class="ghost" aria-hidden="true"><i></i></div>
 <div class="watchers" aria-hidden="true"><b><i></i></b><b><i></i></b><b></b><b><i></i></b><b></b></div>
 <div class="room">
@@ -216,6 +226,7 @@ body[data-ghost="1"] .ghost{display:block;position:fixed;left:-10vw;top:12vh;wid
           <div class="score" id="score" hidden></div>
           <div class="rating" id="rating" hidden></div>
           <div class="strap" id="strap" hidden></div>
+          <div class="ticker" id="ticker" hidden><span>GALACTIC MARKET WATCH ▲ AK-47 NINTH MOON FIRE 51,515 ▲ COMET ICE 51,515 ▲ QUASAR CRYSTAL 51,515 ▲ HOLO STATIC 61,616 ▲ HOLO INTERFERENCE 61,616 ▲ ORBIT COLA 3 ▲ HYPE PRICES FROM INTERGALACTIC CABLE · SEE THE COLLECTION AT HEXFIELD.ORG ▲</span></div>
           <div class="telop" id="telop" hidden></div>
           <div class="wipe" id="wipe" hidden><b>PANEL</b><span></span></div>
           <canvas class="cubecv" id="cubecv" width="300" height="300" hidden aria-hidden="true"></canvas>
@@ -1217,9 +1228,23 @@ function drGlib(which, W, seed) {
   return { title: "The Precrastinator: Ready to Solve Life", lines: L };
 }
 function startSpecial() {
+  $("ticker").hidden = true;
   closeQuiz(); closeEgg(); wobble("off", true); const W = world(), n = TAPE.daytime.n = (TAPE.daytime.n || 0) + 1, E = drGlib(n % 2 ? "pnp" : "reverse", W, strHash("glib:" + n));
   SUB.bible = W; SUB.ep = { show: "Dr. Glib", fmt: "talk", ep: n, title: E.title, lines: E.lines, special: true }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
   $("title").textContent = `Dr. Glib · ${E.title}`; try { drawLogo($("bug"), "Dr. Glib", strHash("Dr. Glib"), ""); } catch (e) {} showRating(); TAPE.save();
+}
+// ----- the Intergalactic Collection: Free Cable's own adverts for the AK finishes in the skin lab (hexfield.org/?collection).
+// The prices are the channel's hype, and the adverts say so
+const SKINS = [["Ninth Moon Fire", "$51,515", "It's on fire. Actually on fire."], ["Comet Ice", "$51,515", "Colder than your ex's last message."], ["Quasar Crystal", "$51,515", "Every facet, a different galaxy."], ["Holo Static", "$61,616", "Animated moire. It beats in the skin itself."], ["Holo Interference", "$61,616", "The skin your monitor can't explain."]];
+function skinAdvert(seed) {
+  for (const w of ["AK", "47", "Ninth", "Moon", "Fire", "Comet", "Ice", "Quasar", "Crystal", "Holo", "Static", "Interference", "Intergalactic", "Collection", "Valve", "Workshop", "Bay"]) TV.names.add(w);
+  const r = mul(seed), [name, price, tag] = SKINS[(r() * SKINS.length) | 0], L = [];
+  L.push({ who: "", text: "[jingle]", cue: true, logo: "Intergalactic Collection" });
+  L.push({ who: "Announcer", text: `From the channel that brought you Ninth Moon Bay: the Intergalactic Collection. AK-47, ${name}.` });
+  L.push({ who: "Announcer", text: `${tag} Hype price: ${price}.` });
+  L.push({ who: W_.alien[(r() * W_.alien.length) | 0], text: ["I bought Holo Static. Now my gun is a different colour every time I blink.", "I inspected Quasar Crystal for forty-five minutes. Then I inspected it again.", "My Ninth Moon Fire set off the smoke alarm. Worth it."][(r() * 3) | 0] });
+  L.push({ who: "Announcer", text: "See it in the collection at hexfield.org. Hype price only: real skins go through Valve's Workshop." });
+  return { title: `AK-47 | ${name}`, lines: L, ad: true, skins: true };
 }
 // the break: a commercial for something that doesn't exist, with its own logo
 function advert(seed) {
@@ -1389,6 +1414,7 @@ function scoreSync() { const P = TAPE.player, el = $("score"); el.hidden = !P.pl
 function onTune() { if (!SUB.playing && !SUB.ep) startEpisode(); }
 function bugSync() { const W = world(); drawLogo($("bug"), W.name, W.font, ""); }
 function startEpisode() {
+  $("ticker").hidden = true;
   wobble("off", true); cubeOff(); closeQuiz(); if (SUB.band) { SUB.band.gain.value = 0; SUB.band = null; }
   closeEgg(); const W = world(); SUB.bible = W; const arc = readArcade(); const E = runEpisode(W, arc); for (const a of arc) TAPE.aired.push(a.id); while (TAPE.aired.length > 60) TAPE.aired.shift(); TAPE.shows.show = W; TAPE.progress.show = W.ep; TAPE.save();
   SUB.ep = { show: W.name, fmt: "gameshow", ep: W.ep, title: E.title, lines: E.lines }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
@@ -1409,9 +1435,9 @@ function epDone() {
     if (SUB.playing) return;
     // the break: an advert for something that doesn't exist, or every other break a public service announcement,
     // unless Galactic Premium has been paid for
-    const P = TAPE.psa, k = (TAPE.daytime.breaks = (TAPE.daytime.breaks || 0) + 1) % 3, A = k === 0 ? qmorse(strHash(W.ep + ":qm:" + Date.now())) : k === 1 || P.premium > 0 ? advert(strHash(W.ep + ":" + Date.now())) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
+    const P = TAPE.psa, k = (TAPE.daytime.breaks = (TAPE.daytime.breaks || 0) + 1) % 3, A = k === 0 ? qmorse(strHash(W.ep + ":qm:" + Date.now())) : k === 1 || P.premium > 0 ? (Math.random() < 0.5 ? skinAdvert(strHash(W.ep + ":sk:" + Date.now())) : advert(strHash(W.ep + ":" + Date.now()))) : psa(strHash(W.ep + ":psa:" + Date.now()), P.unpaid);
     if (P.premium > 0) P.premium--;
-    SUB.ep = { show: A.psa ? "Public Service" : "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400;
+    SUB.ep = { show: A.psa ? "Public Service" : "Commercial break", fmt: "ad", ep: W.ep, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = performance.now() + 400; $("ticker").hidden = false;
     $("title").textContent = `${A.psa ? "Public Service" : "Commercial break"} · ${A.title}`;
   }, 2500);
 }
@@ -1427,6 +1453,7 @@ function reg(c) { TV.people.set(c.name, c); for (const w of c.name.split(/[\s-]/
 const EMO = { angry: [1.15, 0.12], sad: [0.82, -0.15], shocked: [1.05, 0.35], tender: [0.88, 0.05], cold: [0.9, -0.12], determined: [1.02, 0], hype: [1.2, 0.25] };
 function nextProgram() { const k = PROGRAMS[(TAPE.daytime.slot = (TAPE.daytime.slot || 0) + 1) % PROGRAMS.length]; if (k === "gameshow") startEpisode(); else startProgram(k); }
 function startProgram(k) {
+  $("ticker").hidden = true;
   wobble("off", true); closeQuiz(); closeEgg(); cubeOff(); const W = world(); SUB.bible = W;
   const E = k === "soap" ? soapEpisode() : k === "stage" ? stageShow() : cubeComp();
   SUB.ep = { show: E.show, fmt: k, ep: E.ep, title: E.title, lines: E.lines, program: k }; SUB.i = 0; SUB.frames = []; SUB.next = performance.now() + 1200;
@@ -1722,7 +1749,7 @@ requestAnimationFrame(step);
   setTimeout(study, 8000);
   try { const l = await (await fetch("/tv/list")).json(); if (Array.isArray(l) && l.length) { S.list = l; feedFilm(); } } catch (e) {}
 })();
-window.__tv = { prog: k => { startProgram(k); return SUB.ep.lines.length; }, ghost: () => { startGhost(); return SUB.ep.lines.length; }, soap: () => { const B = soapWorld(); return { ep: B.ep, cast: B.cast.map(c => `${c.name}:${c.status}:${c.goal}`), cliff: B.cliff, log: B.log.slice(-3) }; }, study: () => ({ busy: STUDY.busy, film: STUDY.film && STUDY.film.title, P: STUDY.prof && { films: STUDY.prof.films, shots: STUDY.prof.shots, med: SK.map(k => [k, P_med(k)]), trans: STUDY.prof.trans, light: STUDY.prof.light, motion: STUDY.prof.motion, clap: STUDY.prof.clap.n, overlay: [STUDY.prof.overlay.hits, STUDY.prof.overlay.frames, median(STUDY.prof.overlay.ys)], board: [median(STUDY.prof.board.rows), median(STUDY.prof.board.cols), STUDY.prof.board.rows.length] }, line: formulaLine() }), studyNow: () => study(), shotNow: () => ({ shot: S.shot, hold: S.hold, mo: S.mo }), qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
+window.__tv = { skinAd: () => { const A = skinAdvert(7); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; $("ticker").hidden = false; return A.title; }, prog: k => { startProgram(k); return SUB.ep.lines.length; }, ghost: () => { startGhost(); return SUB.ep.lines.length; }, soap: () => { const B = soapWorld(); return { ep: B.ep, cast: B.cast.map(c => `${c.name}:${c.status}:${c.goal}`), cliff: B.cliff, log: B.log.slice(-3) }; }, study: () => ({ busy: STUDY.busy, film: STUDY.film && STUDY.film.title, P: STUDY.prof && { films: STUDY.prof.films, shots: STUDY.prof.shots, med: SK.map(k => [k, P_med(k)]), trans: STUDY.prof.trans, light: STUDY.prof.light, motion: STUDY.prof.motion, clap: STUDY.prof.clap.n, overlay: [STUDY.prof.overlay.hits, STUDY.prof.overlay.frames, median(STUDY.prof.overlay.ys)], board: [median(STUDY.prof.board.rows), median(STUDY.prof.board.cols), STUDY.prof.board.rows.length] }, line: formulaLine() }), studyNow: () => study(), shotNow: () => ({ shot: S.shot, hold: S.hold, mo: S.mo }), qm: dies => { let sd = 1; while ((mul(sd)() < 0.4) !== !!dies) sd++; const A = qmorse(sd); SUB.ep = { show: "Commercial break", fmt: "ad", ep: 0, title: A.title, lines: A.lines, ad: true }; SUB.i = 0; SUB.next = 0; return A.lines.some(l => l.wobble === "die"); }, glib: () => { startSpecial(); return SUB.ep.title; }, wob: () => ({ a: +WOB.a.toFixed(2), want: WOB.want, dead: !!WOB.dead }), zoo: () => { startZoo(); return SUB.ep.lines.length; }, room: () => ({ room: document.body.dataset.room, set: document.body.dataset.set }), psa: () => ({ ...TAPE.psa }), brk: () => { const W = SUB.bible; W.ep = W.ep | 1; SUB.ep.lines = SUB.ep.lines.slice(0, SUB.i); }, give: n => { TAPE.player.score += n; TAPE.player.played++; scoreSync(); }, egg: () => EGGTV.E && { t: EGGTV.t, eaten: EGGTV.E.eaten, eggs: EGGTV.E.eggs }, arcade: () => readArcade(), aired: () => TAPE.aired.slice(), cue: t => { cueSound(t, SUB.bible); return !!fx; }, world: () => JSON.parse(JSON.stringify(world())), shot: () => ({ cam: CAMS[S.ch], shot: S.shot, models: KINDS.map(k => [k, modelOf(k).frames]), fed: S.fed, arch: S.arch.length }),
   run: k => { const W = world(), out = []; for (let i = 0; i < k; i++) out.push(runEpisode(W)); return { name: W.name, eps: out }; }, alien: t => alienLine(t, world()), logo: t => { titleCard(t); return true; },
   quiz: () => SUB.quiz && { q: SUB.quiz.q, done: SUB.quiz.done }, answer: o => SUB.quiz && SUB.quiz.answer(o), player: () => ({ ...TAPE.player }), skip: () => { SUB.next = 0; SUB.speaking = false; }, tape: () => ({ history: TAPE.history.length, progress: TAPE.progress, playing: !!SUB.playing, line: $("subs").textContent, title: $("title").textContent }), eject, turn, show: () => SUB.ep && { show: SUB.ep.show, fmt: SUB.ep.fmt, title: SUB.ep.title, lines: SUB.ep.lines.length, i: SUB.i }, state: () => { const M = S.models.get(S.shot); return { films: S.list.length, ch: S.ch, shot: S.shot, frames: M ? M.frames : 0, eps: M ? staticAmount(M) : 1, ctx: M ? M.maps.map(m => m.size) : [] }; }, hand: () => ({ on: S.hand, H: S.H, T: !!S.T }) };
 })();

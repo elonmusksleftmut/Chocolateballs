@@ -440,6 +440,18 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
 - **Every layer from the start:** when Illusion or Pulse comes on in the flat view, each layer is redrawn from its own saved geometry onto its own canvas, so the back bodies are in the picture at once rather than only what they draw from then on.
 - **Stripe spacing:** Munker-White needs a line to cross three to five stripe pairs. So the stripes (in Illusion and Pulse) are spaced from the strokes themselves: each layer measures how tall its strokes are as it draws, a stroke is taken as a pen's run between turns (the run the hand learnt, or five segments), and the rows are set so a typical stroke crosses about four stripe pairs (16 to 160 rows across the view). Particles and outlines are hidden while it's on, and recordings capture what's on screen.
 
+## The Intergalactic Collection (hexfield.org/?collection)
+
+Five AK-47 finishes, made in the skin lab on Valve's own AK, each ready to send to the Workshop as a pack.
+- **Elemental** (hype price $51,515): Ninth Moon Fire, Comet Ice, Quasar Crystal.
+- **Illusion, animated** (hype price $61,616): Holo Static and Holo Interference. Their holographic stripes fall on a deliberately non-whole number of texels on the gun's map (2.5 and 1.75), so they beat into moire in the skin itself, and the preview animates.
+
+The link opens the skin lab in collection mode, with the live 3D gun and four buttons: ◀, ▶, Meme and Workshop pack. Meme makes a 1080 × 1080 picture from the skin's own render: a caption above and below, a price sticker, and "as seen on Free Cable". Each skin has three captions in turn, and the meme opens with a download.
+
+**Selling them:** CS2 skins can't be sold directly. They reach players only through Valve: you submit the pack to the Counter-Strike Workshop, and Valve chooses which go into the game, prices them and pays the creator a share. The Steam Community Market only trades items Valve has released, up to about $2,000 a listing. So the prices here are Intergalactic Cable's hype, and the collection and the adverts say so. The design files themselves could be sold on a storefront that takes digital goods, where the seller sets the price.
+
+**The hype lives on Free Cable:** adverts for the collection in the breaks; a Galactic Market Watch ticker along the bottom of the screen during breaks; and a framed poster on the wall of the TV room that opens the collection.
+
 ## Free Cable (hexfield.org/tv)
 
 A cartoon television in a white room, with a tape deck on top. It dreams a live alien game show out of static, runs its contestants' journeys as it goes, and records it all to a tape you keep. It's in More, under Channels.
