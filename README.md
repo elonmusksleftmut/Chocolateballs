@@ -322,14 +322,35 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 
 "Sound" (key `A`) plays the field as a band. There are no bells.
 
-- **The instruments:**
-  - **lofi keys:** two detuned saws, for the chords;
-  - **soft keys:** for the tune;
-  - **arpeggio plucks:** a saw through a filter that closes fast;
-  - **the Reese:** the constant (see below);
-  - **lofi drums,** vinyl crackle and a dark master, at about 7 kHz;
-  - **tape wow and flutter:** every pitched voice wobbles on it (0.55 Hz and 6.3 Hz), and the wow deepens when the field is stuck.
-- **The Reese:** two saws whose detune breathes over two bars, so their beating slows and quickens, plus a sub an octave down. They go through a resonant low-pass that sweeps once every one or two bars, then get saturated. The kick ducks it, which makes it pump. It plays the bass line, gliding from note to note: a slow slide into each bar, quick slides inside it.
+- **The instruments are roles:** lead (the tune), keys (the chords), arp, four layers (the field's lights), a tick (the polytempo) and bass. Each role cycles through a few broad **families** of sound, moving every 16 to 22 bars (each role on its own clock), the family it has played least recently first:
+  - **tune and layers:** soft keys, saw lead, hollow (odd harmonics), flute, sine blip;
+  - **keys:** lofi EP, organ, pad, muted piano;
+  - **plucks (arp, tick, layers):** pluck, square pluck, wood;
+  - **bass:** sub, pluck bass, mono square, round bass, and the **Reese**. The Reese is only one of the bass's families now, not a constant.
+- **A sound is a genome:** the levels of 16 harmonics, two inharmonic partials, attack, length, the filter's cutoff (as a multiple of the note), how fast it closes, detune and how hard the key's click is. It plays as a wavetable: four tables with 16, 8, 4 and 2 harmonics, so high notes don't alias. How hard the key is pressed still shapes every note.
+- **Evolving away from dissonance:** two notes each made of many partials clash where partials from the two lie close enough to beat (the Plomp–Levelt curve, summed over every pair of partials, as Sethares does). Every quarter bar one role gets a round:
+  1. It takes the notes it actually sounded in the last 12 seconds and every note from any other role that overlapped them.
+  2. Sixteen variants of its sound are made.
+  3. Each is scored:
+     - how rough it is against those overlapping notes, measured against the family's own sound;
+     - staying near the family's brightness and spread;
+     - not straying far from the family;
+     - standing apart from the other roles' sounds.
+  4. The best wins if it beats what's playing by a margin. The step grows while it wins and shrinks while it doesn't.
+  
+  Being smoother only pays until a sound is about a third smoother than its family; past that, character wins. That keeps evolution from turning everything into sines.
+- **No bells:** each harmonic stays between 30% and 180% of its family's level, inharmonic partials can't grow where the family has none, and the fundamental is always the loudest partial, so the pitch is the note.
+- **Effects chains that adapt live:** each of six buses (lead, keys, arp, layers, drums, bass) runs its own chain of up to three effects: drive, crush, chorus, filter, echo, phaser, tremolo, and a comb tuned to the key.
+  - Every two bars one bus tries a change: a new effect, a retuned one, one taken out, or a new level.
+  - The next two bars are listened to, scoring:
+    - the bus's share of the mix;
+    - how much its low, middle and high bands mask the other buses;
+    - its crest (squashed is bad);
+    - how much motion and lofi it carries against targets the field sets (complex fields want more motion, stuck ones more lofi).
+  - It keeps the change if the score holds, and fades back if not.
+- **Drum kits:** dusty, punchy, boom and brushes, changing every 32 bars and tuned live the same way. The kick lands on the key's root.
+- **The Reese (when the bass plays it):** two saws whose detune breathes over two bars, so their beating slows and quickens, plus a sub an octave down. They go through a resonant low-pass that sweeps once every one or two bars, then get saturated. It plays the bass line, gliding from note to note. The kick ducks the whole bass bus, whatever the bass is.
+- **Also:** lofi drums, vinyl crackle and a dark master at about 7 kHz; tape wow and flutter on every pitched voice (0.55 Hz and 6.3 Hz), with the wow deeper when the field is stuck.
 - **The arpeggio:** the chord's tones, adding its seventh when the field is complex, over one to three octaves. It plays sixteenths, or triplets over a polytempo, in one of five patterns: up, down, up and down, outside in, or a walk.
 - **What the field steers:** once a second the page sends the band a summary of the sim:
   - **complexity:** from how many structures are alive, how different the layers are, and how fast it's finding new things;
@@ -340,9 +361,10 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - the dampers' chaos targets (1.3 to 2.4 bits for the melody);
   - the arpeggio's density, range, seventh and pattern;
   - how far the Reese's filter sweeps and how wide it detunes;
+  - how bright the sounds aim to be, and the chains' motion and lofi targets;
   - whether the bass line walks or sits on the root (stuck fields sit);
   - the tape wow.
-- **What it learns is global:** every 8 bars the band's two dampers hand their habits (how often each choice followed each other) to one shared pool, `nl_band_brain`. The same pool serves every field and everyone. Each hand-in is blended in at 3%. The pool comes back and is blended into this band at 30%, so what every band has learnt nudges what counts as the most predictable choice here. The journey's bar count is shared as well: a new field carries on from the furthest bar any band has reached.
+- **What it learns is global:** every 8 bars the band's two dampers hand their habits (how often each choice followed each other) to one shared pool, `nl_band_brain`. The same pool serves every field and everyone. Each hand-in is blended in at 3%. The pool comes back and is blended into this band at 30%, so what every band has learnt nudges what counts as the most predictable choice here. The journey's bar count is shared as well: a new field carries on from the furthest bar any band has reached. So are the **sounds**: every 8 bars the band hands in each family's, chain's and kit's best evolved version with its score. A version replaces the pool's only if it scores higher, less 0.05 for each day the pool's has gone unbeaten. A band moving to a family starts from the pool's best, and a family it comes back to carries on from where it left off.
 
 - **The torus:** the twelve notes sit on a 3 × 4 grid that wraps at its edges. One way is up a major third, the other up a minor third, so one diagonal is a fifth and the other a semitone. Each section's home note is the anchor.
 - **Key:** each field has its own end note. A section is eight bars. The key goes round a circle:

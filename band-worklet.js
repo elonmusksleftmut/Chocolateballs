@@ -2,10 +2,10 @@
 // line) and the synthesis both run here, so the page being busy (a fast sim, many particles) or hidden (screen off,
 // another tab, where timers slow to a crawl) can't make it stumble. The page only sends what the field does: plucks
 // when a layer draws, discoveries, bans and rule changes, and which voices the picture has covered.
-// The sound: lofi keys for the chords (two detuned saws, wobbling on a tape's wow and flutter), soft keys for the tune,
-// arpeggio plucks (a saw through a filter that closes fast), a Reese for the constant (two saws whose detune breathes,
-// through a resonant low-pass that sweeps, saturated, ducked by the kick, gliding along the bass line), lofi drums,
-// vinyl crackle and a dark master. What the field is doing steers it: how complex it is, how alive, how stuck.
+// The sound: every instrument cycles through families of sounds that evolve live (see the sound section below), each
+// bus through its own evolving effects chain; tape wow and flutter, vinyl crackle and a dark master over it all. The
+// Reese is one of the bass's families: it plays the bass line gliding, its detune breathing and its filter sweeping.
+// What the field is doing steers it: how complex it is, how alive, how stuck.
 // What the band learns (its two dampers' habits) is shared by every field and everyone, through the page.
 // Voices come from a fixed pool (the oldest give way when it's full); a light algorithmic reverb replaces the
 // convolution one; a soft limiter last, so a pile of notes can't clip.
@@ -17,8 +17,8 @@
 const BASE = 105, TEMPI = [150, 120, 100, 84], POLY = { 150: [100, 120], 120: [150, 105], 100: [150], 84: [105] };
 let BAR = 2.0, SX = BAR / 16;
 const PR = [0.5, 1, 2, 4, 8], PW = [0.08, 0.1, 0.12, 0.14, 0.1];   // the press LFOs: cycles a bar, and depth
-// no bells: the layers' voices are soft keys (a sine with its 2nd and 3rd harmonics), a filter pluck, lofi keys and a reedy square
-const TIMBRE = [{ type: 4, d: 1.1, lp: 2400, g: 0.07 }, { type: 6, d: 0.9, lp: 3600, g: 0.07, close: 0.06 }, { type: 5, d: 0.9, lp: 1500, g: 0.06, det: 0.005 }, { type: 2, lp: 1100, d: 0.9, g: 0.03 }];
+// the layers' levels and lengths (their sounds are the layer roles' families)
+const TIMBRE = [{ d: 1.1, g: 0.07 }, { d: 0.9, g: 0.07 }, { d: 0.9, g: 0.06 }, { d: 0.9, g: 0.05 }];
 const CHORD = [[0], [0, 4], [0, 2], [0, 2, 4], [0, 1, 4], [0, 2, 4, 6], [0, 3, 5], [-3, 0], [-3, -1]];
 const SETS = { major: [0, 2, 4, 5, 7, 9, 11], harm: [0, 2, 3, 5, 7, 8, 11], mel: [0, 2, 3, 5, 7, 9, 11] };
 const KEYN = { major: "major", harm: "harmonic minor", mel: "melodic minor" };
@@ -84,6 +84,159 @@ const ARP = [(k, n) => k, (k, n) => n - 1 - k, (k, n) => { const m = Math.max(1,
 // a sine table, read with linear interpolation: far cheaper than Math.sin per voice per sample
 const SN = 4096, SIN = new Float32Array(SN + 1); for (let i = 0; i <= SN; i++) SIN[i] = Math.sin(2 * Math.PI * i / SN);
 const sine = ph => { const x = ph * SN, i = x | 0; return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - i); };
+// ===================== the sound: every instrument a genome, in families, evolving live =====================
+// Each instrument (a role) plays one family at a time (soft keys, organ, pad, pluck, sub bass, Reese and so on) and moves
+// on to another every 16 to 22 bars, the least recently heard first, so nothing (the Reese included) is there all the
+// time. Inside a family the sound evolves: a genome of 16 harmonic amplitudes, two free (inharmonic) partials, an
+// envelope, a filter (with how fast it closes), detune and a click. Every half bar one instrument tries eight variants,
+// scored against the notes that actually sounded with it over the last few seconds:
+//   roughness: how much two whole tones, each with many partials, beat against each other (Sethares' sum of
+//     Plomp-Levelt curves over every pair of partials, weighted by the quieter of each pair): lower is better;
+//   staying in its family's character: its brightness (the amplitude-weighted harmonic number) and how its energy
+//     spreads over its partials, near the family's own, brighter when the field is complex;
+//   standing apart: unlike the other instruments' spectra, so each is heard as its own stream.
+// The best replaces the current sound only if it beats it, and it's applied to new notes only, so nothing jumps.
+// The scoring is spread over the audio blocks, one variant a block, so it never holds up the sound.
+// Effects chains evolve by listening: each bus (lead, keys, arp, layers, drums, bass) has up to three effects. Every two
+// bars one bus tries a change (a nudged setting, an effect added, removed, or its level) for two bars, and keeps it if
+// the measured result scores better: its share of the loudness near its target, little overlap with the other buses in
+// low, middle and high (masking), not squashed, and as much motion (chorus, phaser, sweeps, echoes) and lofi (crush,
+// drive) as the field asks for. Otherwise it goes back. The drums' kit (how the kick, snare and hats are made) evolves
+// the same way, in its own families. The best sounds, chains and kits go to the shared pool, so every band learns them.
+const NH = 16, TL = 2048;
+const ROLES = ["lead", "keys", "arp", "layer0", "layer1", "layer2", "layer3", "tick", "bass"];
+const R_LEAD = 0, R_KEYS = 1, R_ARP = 2, R_TICK = 7, R_BASS = 8;
+const ROLE_BUS = [0, 1, 2, 3, 3, 3, 3, 3, 5];
+const roleName = r => ROLES[r].replace(/layer(\d)/, (m, d) => "layer " + (+d + 1));
+const BUSES = ["lead", "keys", "arp", "layers", "drums", "bass"];
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const H = f => Array.from({ length: NH }, (_, i) => +f(i + 1).toFixed(4));
+const odd = k => (k % 2 ? 1 / k : 0);
+// the families: a starting genome each (h harmonics, i free partials [ratio, amp], a attack, dm decay multiplier, lp filter
+// as a multiple of the note's frequency, cl how fast the filter closes, det detune, hit click)
+const FAM = {
+  "soft keys": { h: H(k => Math.exp(-(k - 1) * 1.1)), a: 0.006, dm: 1, lp: 8, cl: 0, det: 0, hit: 0.5 },
+  "saw lead": { h: H(k => 1 / k), a: 0.008, dm: 1.1, lp: 5, cl: 0, det: 0.004, hit: 0.3 },
+  "hollow": { h: H(odd), a: 0.01, dm: 1, lp: 7, cl: 0, det: 0, hit: 0.3 },
+  "flute": { h: H(k => [1, 0.22, 0.07, 0.03][k - 1] || 0), a: 0.06, dm: 1.3, lp: 6, cl: 0, det: 0.001, hit: 0.15 },
+  "sine blip": { h: H(k => (k === 1 ? 1 : k === 2 ? 0.15 : 0)), a: 0.003, dm: 0.6, lp: 8, cl: 0, det: 0, hit: 0.4 },
+  "lofi EP": { h: H(k => (k === 1 ? 1 : 0.5 / Math.pow(k, 1.25))), a: 0.012, dm: 1.2, lp: 5, cl: 0.25, det: 0.005, hit: 0.4 },
+  "organ": { h: H(k => ({ 1: 1, 2: 0.8, 3: 0.5, 4: 0.55, 6: 0.3, 8: 0.35 })[k] || 0), a: 0.01, dm: 2.2, lp: 12, cl: 0, det: 0.002, hit: 0.7 },
+  "pad": { h: H(k => 1 / k), a: 0.35, dm: 2.2, lp: 2.6, cl: 0, det: 0.008, hit: 0 },
+  "muted piano": { h: H(k => Math.exp(-(k - 1) * 0.15) / k), a: 0.003, dm: 0.6, lp: 14, cl: 0.06, det: 0.001, hit: 0.6 },
+  "pluck": { h: H(k => 1 / k), a: 0.002, dm: 1, lp: 14, cl: 0.035, det: 0, hit: 0.8 },
+  "square pluck": { h: H(odd), a: 0.002, dm: 0.8, lp: 10, cl: 0.05, det: 0, hit: 0.7 },
+  "wood": { h: H(k => ({ 1: 1, 4: 0.25, 9: 0.05 })[k] || 0), a: 0.002, dm: 0.45, lp: 16, cl: 0, det: 0, hit: 0.6 },
+  "sub": { h: H(k => (k === 1 ? 1 : k === 2 ? 0.2 : 0)), a: 0.01, dm: 1.2, lp: 4, cl: 0, det: 0, hit: 0.2 },
+  "pluck bass": { h: H(k => 1 / k), a: 0.003, dm: 0.9, lp: 6, cl: 0.08, det: 0, hit: 0.6 },
+  "mono square": { h: H(odd), a: 0.005, dm: 1, lp: 3.5, cl: 0.12, det: 0, hit: 0.4 },
+  "round bass": { h: H(k => (k % 2 ? 1 / (k * k) : 0)), a: 0.006, dm: 1.1, lp: 5, cl: 0, det: 0, hit: 0.3 },
+  "reese": { h: H(k => 1 / k), a: 0.01, dm: 1, lp: 4, cl: 0, det: 0.006, hit: 0, reese: true },
+};
+for (const k in FAM) FAM[k].i = FAM[k].i || [[3, 0], [5, 0]];
+const ROLE_FAMS = [
+  ["soft keys", "saw lead", "hollow", "flute", "sine blip"],
+  ["lofi EP", "organ", "pad", "muted piano"],
+  ["pluck", "square pluck", "wood", "sine blip", "muted piano"],
+  ["soft keys", "pluck", "lofi EP", "hollow", "flute", "wood"],
+  ["pluck", "lofi EP", "hollow", "flute", "wood", "soft keys"],
+  ["lofi EP", "hollow", "flute", "wood", "soft keys", "pluck"],
+  ["hollow", "flute", "wood", "soft keys", "pluck", "lofi EP"],
+  ["wood", "sine blip", "square pluck"],
+  ["sub", "reese", "pluck bass", "mono square", "round bass"],
+];
+// a genome from anywhere (the pool is written by everyone) is made safe before it's used
+function patchSafe(g, fam) {
+  const F = FAM[fam] || FAM["soft keys"], n = (x, a, b, d) => (typeof x === "number" && isFinite(x) ? clamp(x, a, b) : d);
+  const h = Array.from({ length: NH }, (_, i) => n(g && g.h && g.h[i], 0, 1, F.h[i])); h[0] = Math.max(h[0], 0.3, 0.6 * Math.max(...h.slice(1)));   // the fundamental stays near the loudest, so the pitch stays the note
+  const i = [0, 1].map(j => [n(g && g.i && g.i[j] && g.i[j][0], 0.5, 9, F.i[j][0]), n(g && g.i && g.i[j] && g.i[j][1], 0, 0.35, 0)]);
+  return { h, i, a: n(g && g.a, 0.001, 0.6, F.a), dm: n(g && g.dm, 0.25, 3, F.dm), lp: n(g && g.lp, 1.2, 24, F.lp), cl: n(g && g.cl, 0, 0.4, F.cl), det: n(g && g.det, 0, 0.012, F.det), hit: n(g && g.hit, 0, 1, F.hit) };
+}
+// the genome as wavetables: four of them, with 16, 8, 4 and 2 harmonics, so high notes don't alias
+function tables(g) {
+  const mips = [], SNm = SN - 1;
+  for (let m = 0; m < 4; m++) { const nh = NH >> m, tb = new Float32Array(TL + 1); let mx = 1e-9;
+    for (let i = 0; i < TL; i++) { let s = 0; for (let k = 1; k <= nh; k++) { const a = g.h[k - 1]; if (a > 0.003) s += a * SIN[(2 * k * i) & SNm]; } tb[i] = s; if (Math.abs(s) > mx) mx = Math.abs(s); }
+    for (let i = 0; i < TL; i++) tb[i] /= mx; tb[TL] = tb[0]; mips.push(tb); }
+  let sum = 0; for (const a of g.h) sum += a; return { mips, ia: g.i.map(([r, a]) => [r, a / Math.max(0.3, sum) * 1.6]) };
+}
+// a genome's spectrum at a pitch: its partials after the filter, amplitudes summing to 1
+function spectrum(g, f, out) {
+  const fc = clamp(g.lp * f, 150, 14000), ny = sampleRate * 0.45; let n = 0, tot = 0;
+  for (let k = 1; k <= NH; k++) { const fr = k * f; if (fr > ny) break; const a = g.h[k - 1] / Math.sqrt(1 + (fr / fc) * (fr / fc)); if (a < 0.008) continue; out.f[n] = fr; out.a[n] = a; tot += a; n++; }
+  for (const [r, a0] of g.i) { if (a0 < 0.008) continue; const fr = r * f; if (fr > ny) continue; const a = a0 / Math.sqrt(1 + (fr / fc) * (fr / fc)); out.f[n] = fr; out.a[n] = a; tot += a; n++; }
+  for (let i = 0; i < n; i++) out.a[i] /= tot || 1; out.n = n; return out;
+}
+const specBuf = () => ({ f: new Float64Array(NH + 2), a: new Float64Array(NH + 2), n: 0 });
+// roughness between two whole tones (Sethares, after Plomp and Levelt)
+function roughness(A, B) {
+  let d = 0;
+  for (let i = 0; i < A.n; i++) { const fi = A.f[i], ai = A.a[i];
+    for (let j = 0; j < B.n; j++) { const fj = B.f[j], fm = fi < fj ? fi : fj, x = 0.24 / (0.0207 * fm + 18.96) * Math.abs(fi - fj); if (x > 1.8) continue;
+      d += (ai < B.a[j] ? ai : B.a[j]) * (Math.exp(-3.51 * x) - Math.exp(-5.75 * x)); } }
+  return d;
+}
+// brightness (amplitude-weighted harmonic number) and spread (normalised entropy) of a spectrum at pitch f
+function shape(S, f) { let c = 0, e = 0; for (let i = 0; i < S.n; i++) { c += S.f[i] / f * S.a[i]; e -= S.a[i] * Math.log(S.a[i] + 1e-9); } return [c, S.n > 1 ? e / Math.log(S.n) : 0]; }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()); }
+function mutatePatch(g, r, step) {
+  const m = { h: g.h.slice(), i: g.i.map(x => x.slice()), a: g.a, dm: g.dm, lp: g.lp, cl: g.cl, det: g.det, hit: g.hit };
+  for (let k = 0; k < NH; k++) { if (r() < 0.3) m.h[k] = clamp((m.h[k] + 0.01) * Math.exp(gauss(r) * 0.45 * step) - 0.01, 0, 1); if (r() < 0.03 * step) m.h[k] = m.h[k] > 0.02 ? 0 : 0.05 + 0.25 * r(); }
+  m.h[0] = Math.max(0.3, m.h[0], 0.6 * Math.max(...m.h.slice(1)));
+  for (const p of m.i) { if (r() < 0.25) p[0] = clamp(p[0] + gauss(r) * 0.35 * step, 0.5, 9); if (r() < 0.2) p[1] = clamp(p[1] + gauss(r) * 0.06 * step, 0, 0.35); }
+  if (r() < 0.3) m.a = clamp(m.a * Math.exp(gauss(r) * 0.3 * step), 0.001, 0.6); if (r() < 0.3) m.dm = clamp(m.dm * Math.exp(gauss(r) * 0.2 * step), 0.25, 3);
+  if (r() < 0.4) m.lp = clamp(m.lp * Math.exp(gauss(r) * 0.25 * step), 1.2, 24); if (r() < 0.25) m.cl = clamp(m.cl + gauss(r) * 0.02 * step, 0, 0.4);
+  if (r() < 0.2) m.det = clamp(m.det + gauss(r) * 0.0015 * step, 0, 0.012); if (r() < 0.2) m.hit = clamp(m.hit + gauss(r) * 0.12 * step, 0, 1);
+  return m;
+}
+// no bells: a variant can't put more into a harmonic than its family's spectral slope allows there (a little over,
+// and the gaps between can fill), and it can't grow inharmonic partials its family doesn't have
+function envClamp(m, B) {
+  for (let k = 1; k < NH; k++) { const e = Math.max(B.h[k] * 1.8, 0.5 * (B.h[k - 1] + (B.h[k + 1] || 0))) + 0.02 / k; m.h[k] = clamp(m.h[k], B.h[k] * 0.3, e); }   // within a family: each harmonic between 30% and 180% of the family's
+  m.h[0] = Math.max(0.3, m.h[0], Math.max(...m.h.slice(1)));   // the fundamental the loudest: the pitch is the note
+  m.i.forEach((p, j) => { p[1] = Math.min(p[1], B.i[j][1] * 1.5 + 0.03); });
+  return m;
+}
+// ----- the drum kits, in families; the kick always lands on the key's root
+const KITS = {
+  "dusty": { kf0: 115, kpd: 0.035, kad: 0.24, kcl: 0.06, sf: 185, snz: 0.35, sd: 0.12, sb: 0.05, hd: 0.028, hbr: 0.55 },
+  "punchy": { kf0: 160, kpd: 0.025, kad: 0.17, kcl: 0.1, sf: 205, snz: 0.7, sd: 0.1, sb: 0.06, hd: 0.02, hbr: 0.9 },
+  "boom": { kf0: 90, kpd: 0.06, kad: 0.55, kcl: 0.03, sf: 170, snz: 0.3, sd: 0.15, sb: 0.04, hd: 0.035, hbr: 0.4 },
+  "brushes": { kf0: 100, kpd: 0.04, kad: 0.14, kcl: 0.02, sf: 225, snz: 0.15, sd: 0.22, sb: 0.02, hd: 0.06, hbr: 0.3 },
+};
+const KIT_RANGE = { kf0: [70, 220], kpd: [0.012, 0.09], kad: [0.08, 0.7], kcl: [0, 0.15], sf: [140, 260], snz: [0.08, 0.9], sd: [0.06, 0.3], sb: [0, 0.09], hd: [0.012, 0.09], hbr: [0.2, 0.95] };
+function kitSafe(g, fam) { const F = KITS[fam] || KITS.dusty, o = {}; for (const k in KIT_RANGE) { const x = g && g[k]; o[k] = typeof x === "number" && isFinite(x) ? clamp(x, ...KIT_RANGE[k]) : F[k]; } return o; }
+// ----- effects: drive, crush, chorus, filter (with a two-bar sweep), echo (beat-locked, ping-pong), phaser, tremolo
+// (beat-locked) and a comb tuned to the key's root, so its resonances sit on the harmony. Four settings each, 0 to 1
+const FX = ["drive", "crush", "chorus", "filter", "echo", "phaser", "tremolo", "comb"];
+const FX_DISC = [[], [0, 1], [], [0], [0], [], [0], [0]];
+const BUS_FX = [[2, 3, 4, 5, 6, 0], [2, 3, 5, 6, 1, 0, 7], [4, 2, 3, 7, 1, 6], [5, 2, 4, 3, 7, 6], [1, 0, 3, 4], [0, 3, 1, 2]];
+const FX_DELAYS = [0.5, 0.75, 1, 1.5, 2, 3], TREM_BEATS = [0.25, 0.5, 1, 2], COMB_MUL = [1, 2, 3, 4, 6, 8];
+function fxState(t) {
+  const n = Math.ceil(sampleRate * 2.2);
+  switch (t) { case 1: return { c: 0, l: 0, r: 0 }; case 2: return { bl: new Float32Array(2048), br: new Float32Array(2048), i: 0, ph: 0 };
+    case 3: return { l1: 0, b1: 0, l2: 0, b2: 0, ph: 0 }; case 4: return { bl: new Float32Array(n), br: new Float32Array(n), i: 0, fl: 0, fr: 0 };
+    case 5: return { sl: new Float32Array(4), sr: new Float32Array(4), ph: 0, c: 0, a: 0, ol: 0, or: 0 }; case 6: return { ph: 0 }; case 7: return { bl: new Float32Array(2048), br: new Float32Array(2048), i: 0 }; default: return {}; }
+}
+function fxSlot(t, u, w) { const s = { t, u: u.slice(), us: u.slice(), w: w == null ? 0 : w, wT: 1, st: fxState(t), disc: FX_DISC[t] }; return s; }
+function chainSafe(g, bus) {
+  const ok = BUS_FX[bus], slots = []; if (g && Array.isArray(g.slots)) for (const s of g.slots.slice(0, 3)) { const t = s && s.t | 0; if (!ok.includes(t)) continue; const u = [0, 1, 2, 3].map(k => { const x = s.u && s.u[k]; return typeof x === "number" && isFinite(x) ? clamp(x, 0, 1) : 0.5; }); slots.push({ t, u }); }
+  const gain = g && typeof g.gain === "number" && isFinite(g.gain) ? clamp(g.gain, 0.3, 2.5) : 1; return { slots, gain };
+}
+const CHAIN0 = [
+  { slots: [{ t: 2, u: [0.3, 0.45, 0.35, 0] }], gain: 1 },
+  { slots: [{ t: 2, u: [0.25, 0.6, 0.5, 0] }, { t: 3, u: [0, 0.62, 0.15, 0.25] }], gain: 1 },
+  { slots: [{ t: 4, u: [0.2, 0.35, 0.5, 0.45] }], gain: 1 },
+  { slots: [{ t: 5, u: [0.3, 0.5, 0.3, 0.5] }], gain: 1 },
+  { slots: [{ t: 1, u: [0.6, 0.2, 0, 0] }, { t: 0, u: [0.15, 0, 0, 0] }], gain: 1 },
+  { slots: [{ t: 0, u: [0.2, 0, 0, 0] }], gain: 1 },
+];
+const BUS_SHARE = [0.2, 0.19, 0.15, 0.14, 0.18, 0.14];
+// how much the chain moves (modulation) and how lofi it is, from its settings
+function chainScores(C) { let mo = 0, lf = 0; for (const s of C.slots) { if (s.wT === 0) continue; const u = s.u;
+  if (s.t === 2) mo += 0.6 * u[2] + 0.2 * u[1]; else if (s.t === 3) mo += 0.6 * u[3]; else if (s.t === 4) mo += 0.8 * u[3]; else if (s.t === 5) mo += 0.6 * u[3] * (0.5 + u[1]); else if (s.t === 6) mo += 0.7 * u[1];
+  else if (s.t === 0) lf += 0.8 * u[0]; else if (s.t === 1) lf += 0.4 + 0.5 * (1 - u[0]); }
+  return [mo, lf]; }
 
 class Band extends AudioWorkletProcessor {
   constructor() {
@@ -98,7 +251,7 @@ class Band extends AudioWorkletProcessor {
     const pr = mulberry32(77); this.mel = new Damper(12, (a, b) => 1 + (6 - circ(a, b)) * 0.35 + pr() * 0.4, 1.8); this.drum = new Damper(8, (a, b) => 1 + (b === 0 ? 1.5 : 0) + pr() * 0.3, 1.5); this.dvar = 0; this.lastMel = null;
     this.dv = [];
     // the Reese, the constant: its own oscillators and filter; the bass line is queued as glide targets
-    this.rz = { f: fq(-12), ft: fq(-12), p1: 0, p2: 0, p3: 0, lph: 0, fph: 0, low: 0, band: 0, duck: 1, g: 0, base: 520, rq: [] };
+    this.rz = { f: fq(-12), ft: fq(-12), p1: 0, p2: 0, p3: 0, lph: 0, fph: 0, low: 0, band: 0, duck: 1, g: 0, gT: 0, base: 520, rq: [] };
     // what the field is doing, from the page: complexity, live structures, how different the layers are, how stuck, the
     // kind of structure most found
     this.sim = { cx: 0.5, live: 12, div: 0.6, stuck: 0, kind: 0, seen: false };
@@ -106,6 +259,7 @@ class Band extends AudioWorkletProcessor {
     // the multiband delay: three bands, each echoing on its own beat-locked delay; the middle one's echo drives a resonant
     // filter over the live middle band, so the sound shapes its own formant
     const D = () => new Float32Array(Math.ceil(sampleRate * 2.2)); this.mb = { lo: 0, mi: 0, bl: D(), bm: D(), bh: D(), w: 0, env: 0, sl: 0, sb: 0 };
+    this.initSound();
     this.port.onmessage = e => this.msg(e.data);
   }
   msg(d) {
@@ -119,7 +273,7 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
     else if (d.t === "div") this.sim.div = d.v;
     else if (d.t === "sim") { Object.assign(this.sim, d.s, { seen: true }); this.mel.target = 1.3 + 1.1 * this.sim.cx; this.drum.target = 1.1 + 0.9 * this.sim.cx; }
-    else if (d.t === "brain") this.brain(d);
+    else if (d.t === "brain") { this.brain(d); this.soundsIn(d.sounds); }
     else if (d.t === "pluck") this.pluck(d);
     else if (d.t === "stat") this.stat(d);
   }
@@ -137,6 +291,9 @@ class Band extends AudioWorkletProcessor {
   // shorter and quieter; hard comes in at once with a click, brighter, and rings on
   tone(t, f, o) {
     o = o || {}; const vel = o.vel != null ? o.vel : this.press(t, o.layer || 0);
+    if (o.role != null) { const g = this.pat[o.role].g;
+      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), lp: Math.min(16000, g.lp * f * (0.45 + 0.9 * vel)), glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit });
+      return; }
     this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * (o.hit != null ? o.hit : 1) });
   }
   // the shared habits arrive: each row of the global table is scaled to this band's own row and blended in, so what every
@@ -145,13 +302,171 @@ class Band extends AudioWorkletProcessor {
     for (let a = 0; a < n; a++) { let st = 0, sg = 0; for (let b = 0; b < n; b++) { st += D.T[a * n + b]; sg += G[a * n + b]; } if (sg <= 0) continue; for (let b = 0; b < n; b++) D.T[a * n + b] = 0.7 * D.T[a * n + b] + 0.3 * G[a * n + b] * st / sg; } } }
   drumAt(t, kind, vel) { const p = this.press(t, 4 + "kshog".indexOf(kind)); this.q.push({ t, drum: kind, vel: vel * (0.55 + 0.6 * p), dr: 0.6 + 0.8 * p }); }
   start(n) {
-    if (n.drum) { if (n.drum === "k") this.rz.duck = 0.22 + 0.2 * (1 - n.vel); this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
+    if (n.drum) { if (n.drum === "k") this.duck = 0.25 + 0.2 * (1 - n.vel); this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
     if (this.v.length >= MAXV) { let k = 0, lo = Infinity; for (let i = 0; i < this.v.length; i++) { const w = this.v[i], q = w.n < w.an ? Infinity : w.env; if (q < lo) { lo = q; k = i; } } this.v.splice(k, 1); }   // the quietest that has finished its attack gives way, so no loud note is cut off
     const p = (n.pan + 1) * Math.PI / 4;
     // envelopes, the FM depth and the glide all run as per-sample multipliers, so nothing costly happens per sample
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
-    this.v.push({ f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
+    let P7 = null, tb = null, ia = null; if (n.type === 7) { P7 = this.pat[n.role]; let m = 0; while (m < 3 && (NH >> m) * n.f > sr * 0.45) m++; tb = P7.T.mips[m]; ia = P7.T.ia; this.heard(n.role, n.f, n.t, n.t + n.a + n.d * 0.45); }
+    this.v.push({ bus: n.type === 7 ? ROLE_BUS[n.role] : 4, tb, ir1: ia ? ia[0][0] : 0, ia1: ia ? ia[0][1] : 0, ir2: ia ? ia[1][0] : 0, ia2: ia ? ia[1][1] : 0, q1: 0, q2: 0, iad: Math.exp(-1 / (0.35 * (n.a + n.d) * sr)), f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
       gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr) });
+  }
+  // ----- the sound's evolution (see the top of the sound section)
+  initSound() {
+    this.er = mulberry32((Math.random() * 4294967296) >>> 0);
+    this.pat = ROLES.map((_, r) => null); this.famUse = ROLES.map(() => ({})); this.mine = {};
+    ROLES.forEach((_, r) => this.setFam(r, ROLE_FAMS[r][(this.seed + r * 3) % ROLE_FAMS[r].length], 0, true));
+    this.chains = CHAIN0.map((g, b) => ({ slots: g.slots.map(s => fxSlot(s.t, s.u, 1)), gain: g.gain, gs: g.gain }));
+    this.kitFam = Object.keys(KITS)[this.seed % 4]; this.kit = kitSafe(null, this.kitFam); this.kitSince = 0;
+    this.played = []; this.evo = null; this.evoRole = -1; this.trial = null; this.trialNext = 0; this.cfit = new Float32Array(6).fill(NaN); this.kitFit = NaN;
+    this.acc = this.accNew(); this.winT = 0; this.duck = 1; this.keyF = 140; this.kickF = 50; this.gs = this.gs || {}; this.ccl = 0; this.ccr = 0;
+    this.BL = new Float64Array(6); this.BR = new Float64Array(6); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
+  }
+  accNew() { return { n: 0, ss: new Float64Array(6), pk: new Float64Array(6), lo: new Float64Array(6), hi: new Float64Array(6) }; }
+  // a role moves to a family: the pool's best genome for it if there is one, else the family's own
+  setFam(r, fam, bar, quiet) {
+    const key = `${ROLES[r]}:${fam}`, mine = this.mine[key], pool = this.gs && this.gs[key], old = this.pat[r];
+    if (mine) { this.pat[r] = mine; mine.since = bar; }   // a family it comes back to carries on from where it left off
+    else { const g = patchSafe(pool && pool.g, fam); this.pat[r] = { fam, g, T: tables(g), fit: pool && typeof pool.f === "number" ? pool.f : -Infinity, since: bar, base: patchSafe(null, fam), step: 1 }; }
+    this.famUse[r][fam] = bar;
+    if (r === R_BASS) this.rz.gT = FAM[fam].reese ? 1 : 0;
+    if (!quiet && old) this.say(`the ${roleName(r)} moves from ${old.fam} to ${fam}${pool ? " (the pool's best one)" : ""}`);
+  }
+  say(msg) { this.port.postMessage({ t: "evo", msg }); }
+  // every bar: families change in turn (each role on its own clock), the kit every 32 bars
+  soundBar(bar) {
+    if (this.sb0 == null) { this.sb0 = bar; this.pat.forEach((P, r) => { P.since = bar + 6 - ((r * 7) % 13); }); this.kitSince = bar; }   // each role on its own clock from the start
+    for (let r = 0; r < ROLES.length; r++) { const P = this.pat[r]; if (bar - P.since < 16 + ((r * 5) % 7)) continue;
+      const fams = ROLE_FAMS[r].filter(f => f !== P.fam), use = this.famUse[r]; fams.sort((a, b) => ((use[a] ?? -1e9) - (use[b] ?? -1e9)) || (this.er() - 0.5)); this.setFam(r, fams[0], bar); }
+    if (bar - this.kitSince >= 32) { const ks = Object.keys(KITS).filter(k => k !== this.kitFam), k = ks[(this.er() * ks.length) | 0], pool = this.gs && this.gs[`kit:${k}`]; this.kitFam = k; this.kit = kitSafe(pool && pool.g, k); this.kitSince = bar; this.kitFit = pool && typeof pool.f === "number" ? pool.f : NaN; this.say(`the drums change kit to ${k}`); }
+  }
+  // what's sounding, for the roughness: each note's role, pitch and when it can be heard
+  heard(role, f, t0, t1) { this.played.push({ role, f, t0, t1 }); if (this.played.length > 320) this.played.splice(0, 80); }
+  // a genome stands in for the Reese (a saw through its filter) when the bass is the Reese
+  genomeOf(r) { const P = this.pat[r]; if (r === R_BASS && FAM[P.fam].reese) return { h: FAM.reese.h, i: FAM.reese.i, lp: clamp(this.rz.base / Math.max(30, this.rz.f), 1.2, 24) }; return P.g; }
+  // half a bar: one role gets a round: the pairs of notes it sounded with, and eight variants to score
+  evoStart(now) {
+    const r = this.evoRole = (this.evoRole + 1) % ROLES.length, P = this.pat[r]; if (FAM[P.fam].reese) return;
+    const xs = this.played.filter(e => e.role === r && e.t1 > now - 12); if (xs.length < 2) return;
+    const pairs = [];
+    for (const x of xs) for (const y of this.played) if (y !== x && y.t0 < x.t1 && y.t1 > x.t0) pairs.push([x.f, y.role, y.f]);
+    for (let i = pairs.length - 1; i > 0; i--) { const j = (this.er() * (i + 1)) | 0; [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
+    const use = pairs.slice(0, 40).map(([fx, ry, fy]) => ({ fx, o: spectrum(this.genomeOf(ry), fy, specBuf()) })); if (use.length < 3) return;
+    const fref = xs.map(e => e.f).sort((a, b) => a - b)[xs.length >> 1], [ct, et] = shape(spectrum(P.base, fref, specBuf()), fref);
+    // the others' spectra at this pitch, to stand apart from
+    const sep = []; for (let q = 0; q < ROLES.length; q++) if (q !== r) sep.push(this.vec(this.genomeOf(q), fref));
+    // sixteen variants: most near, a few far, the step growing while it wins and shrinking while it doesn't
+    const st = P.step || 1, cands = [P.g]; for (let k = 0; k < 16; k++) cands.push(envClamp(mutatePatch(P.g, this.er, st * (k < 11 ? 1 : k < 15 ? 2 : 3.5)), P.base));
+    const E = this.evo = { r, use, fref, ct: ct * (0.85 + 0.3 * this.sim.cx), et, sep, cands, fits: [], i: 0, rough: [], d0: 1 };
+    let d0 = 0; const S = this.sbuf || (this.sbuf = specBuf()); for (const p of use) d0 += roughness(spectrum(P.base, p.fx, S), p.o);
+    E.d0 = Math.max(1e-4, d0 / use.length);   // measured against the family's own sound, so it settles rather than ratchets
+  }
+  vec(g, f) { const S = spectrum(g, f, specBuf()), v = new Float64Array(NH + 2); let m = 0; for (let i = 0; i < S.n; i++) { const k = Math.min(NH + 1, Math.round(S.f[i] / f) - 1); if (k >= 0) v[k] += S.a[i]; } for (const x of v) m += x * x; m = Math.sqrt(m) || 1; for (let i = 0; i < v.length; i++) v[i] /= m; return v; }
+  fitPatch(g, E) {
+    const S = this.sbuf || (this.sbuf = specBuf()); let d = 0; for (const p of E.use) d += roughness(spectrum(g, p.fx, S), p.o); d /= E.use.length;
+    const [c, e] = shape(spectrum(g, E.fref, S), E.fref), v = this.vec(g, E.fref); let sim = 0; for (const o of E.sep) { let dot = 0; for (let i = 0; i < v.length; i++) dot += v[i] * o[i]; sim += dot; } sim /= Math.max(1, E.sep.length);
+    let far = 0; const B = this.pat[E.r].base; for (let k = 0; k < NH; k++) far += (Math.sqrt(g.h[k]) - Math.sqrt(B.h[k])) ** 2;
+    const q = d / E.d0, rq = q > 0.65 ? q : 0.65 + 0.15 * (q - 0.65);   // smoother pays until it's about a third smoother than its family; past that, character wins
+    return { f: -3 * rq - 5 * ((c - E.ct) / E.ct) ** 2 - 3 * (e - E.et) ** 2 - 1.0 * far - 0.5 * sim, d };
+  }
+  // one variant a block; when all eight are in, the best wins if it beats what's playing
+  evoStep() {
+    const E = this.evo; if (!E) return;
+    if (E.i < E.cands.length) { for (let k = 0; k < 4 && E.i < E.cands.length; k++) { const x = this.fitPatch(E.cands[E.i], E); E.fits.push(x.f); E.rough.push(x.d); E.i++; } return; }
+    this.evo = null; let b = 0; for (let k = 1; k < E.fits.length; k++) if (E.fits[k] > E.fits[b]) b = k;
+    const P = this.pat[E.r]; if (P.g !== E.cands[0]) return;   // the family changed meanwhile
+    P.fit = E.fits[0];
+    if (b > 0 && E.fits[b] > E.fits[0] + 0.03) { P.g = E.cands[b]; P.T = tables(P.g); P.fit = E.fits[b]; P.gain = (P.gain || 0) + 1; P.step = Math.min(1.5, (P.step || 1) * 1.15);
+      P.rough0 = P.rough0 || E.rough[0]; P.rough = E.rough[b];
+      if (P.gain % 5 === 1 && P.rough < 0.95 * P.rough0) this.say(`the ${roleName(E.r)}${/s$/.test(roleName(E.r)) ? "'" : "'s"} ${P.fam} evolves away from what it clashes with: roughness ${Math.round(100 * (1 - P.rough / P.rough0))}% lower`);
+      this.mine[`${ROLES[E.r]}:${P.fam}`] = P; }
+    else P.step = Math.max(0.35, (P.step || 1) * 0.9);
+  }
+  // ----- the effects, per sample, on one bus
+  runChain(C, xl, xr, dt) {
+    const sr = sampleRate;
+    for (let q = 0; q < C.slots.length; q++) {
+      const s = C.slots[q]; s.w += (s.wT - s.w) * 0.0006; if (s.wT === 0 && s.w < 1e-4) { C.slots.splice(q--, 1); continue; }
+      const u = s.us; for (let k = 0; k < 4; k++) u[k] = s.disc.includes(k) ? s.u[k] : u[k] + (s.u[k] - u[k]) * 0.0008;
+      const S = s.st; let yl = xl, yr = xr;
+      switch (s.t) {
+        case 0: { const G = 2 + 30 * u[0], c = (1 + 1.2 * u[0]) / G; yl = Math.tanh(xl * G) * c; yr = Math.tanh(xr * G) * c; break; }
+        case 1: { const hold = 1 + Math.round(5 * u[1]); if (++S.c >= hold) { S.c = 0; const qn = 1 << (6 + Math.round(6 * u[0])); S.l = Math.round(xl * qn) / qn; S.r = Math.round(xr * qn) / qn; } yl = S.l; yr = S.r; break; }
+        case 2: { S.ph += dt * (0.1 + 2.9 * u[0] * u[0]); S.ph -= S.ph | 0; const dm = (1 + 7 * u[1]) * 0.001 * sr, i = S.i;
+          const rd = (b, ph) => { const p = i - (1 + dm * (0.5 + 0.5 * sine(ph))); const a = Math.floor(p), fr = p - a, i0 = (a + 4096) & 2047, i1 = (i0 + 1) & 2047; return b[i0] + (b[i1] - b[i0]) * fr; };
+          const dl = rd(S.bl, S.ph), dR = rd(S.br, (S.ph + 0.25) % 1); S.bl[i] = xl; S.br[i] = xr; S.i = (i + 1) & 2047;
+          yl = xl * (1 - 0.5 * u[2]) + dl * 0.8 * u[2]; yr = xr * (1 - 0.5 * u[2]) + dR * 0.8 * u[2]; break; }
+        case 3: { S.ph += dt / (BAR * 2); S.ph -= S.ph | 0; const fc = 150 * Math.pow(2, 6 * u[1] + 2 * u[3] * sine(S.ph)), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 6) / sr), qd = 1 / (0.6 + 3.4 * u[2]), mode = Math.min(2, Math.floor(u[0] * 3));
+          S.l1 += F * S.b1; const h1 = xl - S.l1 - qd * S.b1; S.b1 += F * h1; S.l2 += F * S.b2; const h2 = xr - S.l2 - qd * S.b2; S.b2 += F * h2;
+          yl = mode === 0 ? S.l1 : mode === 1 ? S.b1 : h1; yr = mode === 0 ? S.l2 : mode === 1 ? S.b2 : h2; break; }
+        case 4: { const N = S.bl.length, len = Math.min(N - 2, Math.round(FX_DELAYS[Math.min(5, Math.floor(u[0] * 6))] * BAR / 4 * sr)), ri = (S.i - len + N) % N, dl = S.bl[ri], dR = S.br[ri], tk = 0.1 + 0.8 * u[2], fb = 0.65 * u[1];
+          S.fl += (dR - S.fl) * tk; S.fr += (dl - S.fr) * tk; S.bl[S.i] = xl + S.fl * fb; S.br[S.i] = xr + S.fr * fb; S.i = (S.i + 1) % N;
+          yl = xl + dl * 0.7 * u[3]; yr = xr + dR * 0.7 * u[3]; break; }
+        case 5: { if ((S.c++ & 15) === 0) { S.ph += 16 * dt * (0.05 + 0.95 * u[0] * u[0]); S.ph -= S.ph | 0; const fc = 250 * Math.pow(2, 4 * u[1] * (0.5 + 0.5 * sine(S.ph))), tn = Math.tan(Math.PI * Math.min(fc, sr / 4) / sr); S.a = (1 - tn) / (1 + tn); }
+          let zl = xl + S.ol * 0.7 * u[2], zr = xr + S.or * 0.7 * u[2]; for (let k = 0; k < 4; k++) { const y1 = S.a * zl + S.sl[k]; S.sl[k] = zl - S.a * y1; zl = y1; const y2 = S.a * zr + S.sr[k]; S.sr[k] = zr - S.a * y2; zr = y2; }
+          S.ol = zl; S.or = zr; yl = xl + (0.5 * (xl + zl) - xl) * u[3] * 1.6; yr = xr + (0.5 * (xr + zr) - xr) * u[3] * 1.6; break; }
+        case 6: { S.ph += dt / (TREM_BEATS[Math.min(3, Math.floor(u[0] * 4))] * BAR / 4); S.ph -= S.ph | 0; const g = 1 - 0.6 * u[1] * (0.5 + 0.5 * sine(S.ph)); yl = xl * g; yr = xr * g; break; }
+        case 7: { const len = Math.min(2040, sr / (this.keyF * COMB_MUL[Math.min(5, Math.floor(u[0] * 6))])), p = S.i - len, a = Math.floor(p), fr = p - a, i0 = (a + 4096) & 2047, i1 = (i0 + 1) & 2047;
+          const cl = S.bl[i0] + (S.bl[i1] - S.bl[i0]) * fr, cr = S.br[i0] + (S.br[i1] - S.br[i0]) * fr, fb = 0.75 * u[1]; S.bl[S.i] = xl + cl * fb; S.br[S.i] = xr + cr * fb; S.i = (S.i + 1) & 2047;
+          yl = xl + cl * 0.6 * u[2]; yr = xr + cr * 0.6 * u[2]; break; }
+      }
+      xl += (yl - xl) * s.w; xr += (yr - xr) * s.w;
+    }
+    C.gs += (C.gain - C.gs) * 0.0005; this.ccl = xl * C.gs; this.ccr = xr * C.gs;
+  }
+  // two bars of listening: each bus's level share, its low/middle/high profile, its crest; the trial is judged
+  busFit(b, A, tot) {
+    const n = Math.max(1, A.n), rms = Math.sqrt(A.ss[b] / n); if (rms < 1e-4) return NaN;
+    const share = rms / tot, lvl = Math.log(share / BUS_SHARE[b]);
+    const prof = q => { const all = A.ss[q] / n + 1e-12, lo = A.lo[q] / n, hi = A.hi[q] / n; return [lo / all, Math.max(0, 1 - (lo + hi) / all), hi / all]; };
+    const pb = prof(b); let mask = 0; for (let q = 0; q < 6; q++) { if (q === b) continue; const rq = Math.sqrt(A.ss[q] / n); if (rq < 1e-4) continue; const po = prof(q); const dot = pb[0] * po[0] + pb[1] * po[1] + pb[2] * po[2], m = Math.hypot(...pb) * Math.hypot(...po) || 1; mask += rq / tot * dot / m; }
+    const crest = A.pk[b] / rms, S = this.sim, [mo, lf] = chainScores(this.chains[b]);
+    const mT = [0.3, 0.45, 0.5, 0.55, 0.12, 0.2][b] * (0.6 + 0.8 * S.cx), lT = (b >= 4 ? 0.3 : 0.12) + 0.45 * S.stuck;
+    return -lvl * lvl - 1.2 * mask - (crest < 2.2 ? (2.2 - crest) ** 2 * 0.5 : 0) - 0.8 * (mo - mT) ** 2 - 0.8 * (lf - lT) ** 2;
+  }
+  windowEnd() {
+    const A = this.acc; this.acc = this.accNew(); if (A.n < sampleRate) return;
+    let tot = 0; for (let b = 0; b < 6; b++) tot += Math.sqrt(A.ss[b] / A.n); if (tot < 1e-4) return;
+    const F = Array.from({ length: 6 }, (_, b) => this.busFit(b, A, tot));
+    const T = this.trial; this.trial = null;
+    if (T) { const now = F[T.b], before = T.f0;
+      if (isNaN(now) || now < before - 0.01) { this.revert(T); this.cfit[T.b] = before; }
+      else { this.cfit[T.b] = now; if (T.kit) this.kitFit = now; if (now > before + 0.05 && T.what) this.say(`the ${BUSES[T.b]} bus keeps ${T.what} (score ${before.toFixed(2)} → ${now.toFixed(2)})`); } }
+    // the next trial, on the next bus that's sounding
+    for (let k = 0; k < 6; k++) { const b = (this.trialNext + k) % 6; if (isNaN(F[b])) continue; this.trialNext = b + 1; this.trial = this.mutateChain(b); this.trial.f0 = F[b]; break; }
+  }
+  mutateChain(b) {
+    const C = this.chains[b], r = this.er, live = C.slots.filter(s => s.wT > 0), undo = { b, gain: C.gain, slots: live.map(s => ({ s, u: s.u.slice() })), kit: b === 4 ? { ...this.kit } : null, what: "" };
+    const x = r();
+    if (b === 4 && x < 0.3) { const ks = Object.keys(KIT_RANGE), k = ks[(r() * ks.length) | 0], [lo, hi] = KIT_RANGE[k]; this.kit[k] = clamp(this.kit[k] * Math.exp(gauss(r) * 0.18), lo, hi); undo.kit2 = true; undo.what = `a ${this.kitFam} kit with a new ${k}`; }
+    else if (x < 0.55 && live.length) { const s = live[(r() * live.length) | 0], k = (r() * 4) | 0; s.u[k] = s.disc.includes(k) ? r() : clamp(s.u[k] + gauss(r) * 0.15, 0, 1); undo.what = `its ${FX[s.t]} retuned`; }
+    else if (x < 0.72 && live.length < 3) { const ok = BUS_FX[b], t = ok[(r() * ok.length) | 0]; C.slots.push(fxSlot(t, [r(), 0.2 + 0.6 * r(), 0.2 + 0.6 * r(), 0.2 + 0.5 * r()])); undo.what = `a new ${FX[t]}`; }
+    else if (x < 0.86 && live.length) { const s = live[(r() * live.length) | 0]; s.wT = 0; undo.what = `its ${FX[s.t]} taken out`; }
+    else { C.gain = clamp(C.gain * Math.exp(gauss(r) * 0.2), 0.3, 2.5); undo.what = "a new level"; }
+    return undo;
+  }
+  revert(T) {
+    const C = this.chains[T.b], keep = new Set(T.slots.map(x => x.s));
+    for (const s of C.slots) if (!keep.has(s)) s.wT = 0;
+    for (const x of T.slots) { x.s.u = x.u; x.s.wT = 1; }
+    C.slots = T.slots.map(x => x.s).concat(C.slots.filter(s => !keep.has(s))); C.gain = T.gain; if (T.kit) this.kit = T.kit;
+  }
+  // what goes to the shared pool, and what comes from it
+  soundsOut() {
+    const o = {}, rd = x => Math.round(x * 1000) / 1000;
+    const ps = new Map(); this.pat.forEach((P, r) => ps.set(`${ROLES[r]}:${P.fam}`, P)); for (const k in this.mine) ps.set(k, this.mine[k]);
+    ps.forEach((P, key) => { if (FAM[P.fam].reese || !isFinite(P.fit)) return; const g = P.g; o[key] = { f: rd(P.fit), g: { h: g.h.map(rd), i: g.i.map(p => p.map(rd)), a: rd(g.a), dm: rd(g.dm), lp: rd(g.lp), cl: rd(g.cl), det: rd(g.det * 1000) / 1000, hit: rd(g.hit) } }; });
+    this.chains.forEach((C, b) => { if (!isFinite(this.cfit[b])) return; o[`chain:${BUSES[b]}`] = { f: rd(this.cfit[b]), g: { slots: C.slots.filter(s => s.wT > 0).map(s => ({ t: s.t, u: s.u.map(rd) })), gain: rd(C.gain) } }; });
+    if (isFinite(this.kitFit)) { const g = {}; for (const k in this.kit) g[k] = rd(this.kit[k]); o[`kit:${this.kitFam}`] = { f: rd(this.kitFit), g }; }
+    return o;
+  }
+  soundsIn(s) {
+    if (!s || typeof s !== "object") return; const first = !this.gotPool; this.gotPool = true; this.gs = s;
+    if (!first) return;
+    // the first time the pool arrives: take its best for whatever is playing now, and its chains
+    this.pat.forEach((P, r) => { const p = s[`${ROLES[r]}:${P.fam}`]; if (p && typeof p.f === "number" && p.f > P.fit) { P.g = patchSafe(p.g, P.fam); P.T = tables(P.g); P.fit = p.f; } });
+    this.chains.forEach((C, b) => { const p = s[`chain:${BUSES[b]}`]; if (!p) return; const g = chainSafe(p.g, b); for (const sl of C.slots) sl.wT = 0; C.slots.push(...g.slots.map(x => fxSlot(x.t, x.u))); C.gain = g.gain; this.cfit[b] = typeof p.f === "number" ? p.f : NaN; });
+    const k = s[`kit:${this.kitFam}`]; if (k) { this.kit = kitSafe(k.g, this.kitFam); this.kitFit = typeof k.f === "number" ? k.f : NaN; }
   }
   // ----- the composition (as on the page before, now here)
   // the motif's rhythm, its notes chosen one at a time through the damper. The fact checker: a strong beat must be a tone of
@@ -191,7 +506,7 @@ class Band extends AudioWorkletProcessor {
     return o;
   }
   lineFor(i, B) { if (B.lines[i]) return B.lines[i]; const anc = tonic(B.K, B.K.home), pcs = B.notes.map(pcOf), around = [12, 19, 24, 16][i % 4]; return (B.lines[i] = this.realise(this.turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around))); }
-  retune(K) { const h = near(semi(K, K.home, 0), -10); this.rz.ft = fq(h); this.rz.glk = 0.0005; }
+  retune(K) { const h = near(semi(K, K.home, 0), -10); this.rz.ft = fq(h); this.rz.glk = 0.0005; let kf = fq(h); while (kf > 62) kf /= 2; while (kf < 40) kf *= 2; this.kickF = kf; let cf = fq(h); while (cf < 100) cf *= 2; while (cf > 200) cf /= 2; this.keyF = cf; }
   playBar(t) {
     const st = this.st;
     if (st.jump) { st.jump = false; st.bar = (Math.floor(st.bar / 8) + 1) * 8; }
@@ -225,19 +540,20 @@ class Band extends AudioWorkletProcessor {
     for (const [kind, steps] of Object.entries(DP)) if (Array.isArray(steps)) for (const p of steps) this.drumAt(t + p * SX, kind, kind === "g" ? 0.35 : kind === "h" ? (p % 4 === 0 ? 0.9 : 0.6) : 1);
     if (DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
     this.port.postMessage({ t: "bar", t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    this.soundBar(st.bar);
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
-    if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { type: 2, d: 0.06, g: 0.012, lp: 3800, pan: 0.6, layer: 9 }); st.polyNext += iv; } }
+    if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { role: R_TICK, d: 0.12, g: 0.03, pan: 0.6, layer: 9 }); st.polyNext += iv; } }
     // when the field isn't drawing (paused, hidden, between fields), the layers play their own lines on a rhythm
     if (t - this.lastPluck > 2.5) {
       const AUTO = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 3, 6, 11], [1, 5, 9, 13]], nl = Math.min(3, this.layers);
-      for (let i = 0; i < nl; i++) { if (this.gates[i] === false) continue; const line = this.lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => this.tone(t + pos * SX, fq(line[k % line.length]), { ...tb, g: tb.g * 0.75 * (this.levels[i] ?? 1), pan: (i - 1) * 0.5, layer: i })); }
+      for (let i = 0; i < nl; i++) { if (this.gates[i] === false) continue; const line = this.lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => this.tone(t + pos * SX, fq(line[k % line.length]), { role: 3 + (i % 4), d: tb.d, g: tb.g * 0.75 * (this.levels[i] ?? 1), pan: (i - 1) * 0.5, layer: i })); }
     }
     M.forEach((m, i) => {
       const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
-      this.tone(at, fq(n), { type: 4, a: 0.006, d: Math.max(0.3, m.len * SX * 1.5), g: 0.1, lp: 2800, pan, layer: 5 });
-      if (m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) { const j = K.S.indexOf(pcOf(n - K.pc)); if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => this.tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { type: 1, d: 0.9, g: 0.016, lp: 3000, pan: pan * 1.5, layer: 6 })); }
-      if (b === 3 && i && m.t % 4 === 0) this.tone(at - SX * 0.5, fq(n - 1), { type: 4, d: 0.18, g: 0.016, lp: 2000, pan, layer: 5 });
+      this.tone(at, fq(n), { role: R_LEAD, d: Math.max(0.3, m.len * SX * 1.5), g: 0.1, pan, layer: 5 });
+      if (m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) { const j = K.S.indexOf(pcOf(n - K.pc)); if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => this.tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { role: R_KEYS, d: 0.9, g: 0.03, pan: pan * 1.5, layer: 6 })); }
+      if (b === 3 && i && m.t % 4 === 0) this.tone(at - SX * 0.5, fq(n - 1), { role: R_LEAD, d: 0.18, g: 0.03, pan, layer: 5 });
     });
     // the chord in parts, voice-led from the last
     const V = VOICINGS[(sec * 3 + b) % VOICINGS.length], P = PARTS[(sec + b) % PARTS.length];
@@ -249,19 +565,19 @@ class Band extends AudioWorkletProcessor {
     // the Reese plays it, gliding from note to note (a slow slide into the bar, quick ones inside it); the line's shape
     // comes from the field: alive fields walk more, stuck ones sit on the root
     const S = this.sim, walk = S.live > 20 || S.cx > 0.6, line = walk ? [[0, bass], [6, bass + 12], [8, fifth], [11, bass], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]] : S.stuck > 0.5 ? [[0, bass], [8, bass]] : [[0, bass], [8, fifth], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]];
-    for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 });
-    this.rz.rq.sort((x, y) => x.t - y.t);
-    this.tone(t, fq(bass + 12), { type: 6, a: 0.002, d: SX * 3, g: 0.055, lp: 1400, close: 0.05, layer: 7 });
-    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { type: 5, a: 0.025, d: Math.max(0.6, (16 - pos) * SX * 1.3), g: 0.12, lp: 1500, det: 0.006, pan: (j - 1.5) * 0.3, layer: 8 }); });
+    // the Reese only when it's the bass's family; otherwise the line is played as notes of whatever the bass is now
+    if (FAM[this.pat[R_BASS].fam].reese) { for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 }); this.rz.rq.sort((x, y) => x.t - y.t); }
+    else line.forEach(([p, nn], k) => { const q = k + 1 < line.length ? line[k + 1][0] : 16; this.tone(t + p * SX, fq(nn), { role: R_BASS, d: (q - p) * SX * 1.1, g: 0.11, layer: 7 }); });
+    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { role: R_KEYS, d: Math.max(0.6, (16 - pos) * SX * 1.3), g: 0.1, pan: (j - 1.5) * 0.3, layer: 8 }); });
     // the arpeggio: the chord's tones (with its seventh when the field is complex) over one to three octaves, in a
     // pattern set by the kind of structure the field finds most, as dense as the field is alive; triplets over a polytempo
     { const k7 = S.cx > 0.5 ? [0, 2, 4, 6] : [0, 2, 4], base = near(semi(K, d, 0), 26) - semi(K, d, 0), oct = 1 + Math.round(2 * Math.min(1, S.cx)), tones = [];
       for (let o = 0; o < oct; o++) for (const k of k7) tones.push(base + semi(K, d, k) + 12 * o);
       const n = tones.length, rate = st.poly && S.kind % 2 ? 12 : 16, dens = 0.35 + 0.6 * Math.min(1, S.live / 30), pat = ARP[S.kind % ARP.length]; let w = 0;
       for (let k = 0; k < rate; k++) { if (st.rnd() > dens && k % 4) continue; const idx = pat(k, n, st.rnd, w); w = idx;
-        this.tone(t + k * BAR / rate, fq(tones[((idx % n) + n) % n]), { type: 6, a: 0.002, d: BAR / rate * 2.5, g: 0.09, lp: 5200, close: 0.03 + 0.05 * S.cx, pan: 0.55 * Math.sin(2 * Math.PI * k / rate), layer: 10 }); } }
+        this.tone(t + k * BAR / rate, fq(tones[((idx % n) + n) % n]), { role: R_ARP, d: BAR / rate * 2.5, g: 0.08, pan: 0.55 * Math.sin(2 * Math.PI * k / rate), layer: 10 }); } }
     // every eight bars the band hands what it has learnt to the page, to be pooled with every other band
-    if (b === 7) this.port.postMessage({ t: "learnt", mel: Array.from(this.mel.T), drum: Array.from(this.drum.T), bar: st.bar });
+    if (b === 7) this.port.postMessage({ t: "learnt", mel: Array.from(this.mel.T), drum: Array.from(this.drum.T), bar: st.bar, sounds: this.soundsOut() });
   }
   // a layer's light: the next note of its line, on the bar's next sixteenth, at most two a sixteenth
   pluck(p) {
@@ -274,17 +590,17 @@ class Band extends AudioWorkletProcessor {
     const ln = this.lanes[p.i] || (this.lanes[p.i] = { ai: 0 }), line = this.lineFor(p.i, B); let n = line[ln.ai++ % line.length];
     if (Math.random() < 0.2) { const k = B.K.S.indexOf(pcOf(n - B.K.pc)); if (k >= 0) n += semi(B.K, k, Math.random() < 0.5 ? 1 : -1) - semi(B.K, k, 0); }
     const tb = TIMBRE[p.i % 4];
-    this.tone(at, fq(n), { ...tb, pan: p.pan, g: tb.g * (1 - 0.6 * p.far) * (this.levels[p.i] ?? 1), lp: (tb.lp || 5000) * (1 - 0.7 * p.far), layer: p.i });
+    this.tone(at, fq(n), { role: 3 + (p.i % 4), d: tb.d, pan: p.pan, g: tb.g * (1 - 0.6 * p.far) * (this.levels[p.i] ?? 1), layer: p.i });
   }
   here(k, around) { const c = this.st && this.st.cur; if (!c) return fq(around + [0, 2, 3, 5, 7, 8, 10][((k % 7) + 7) % 7] + 12 * Math.floor(k / 7)); return fq(semi(c.K, c.d, k) + near(semi(c.K, c.d, 0), around) - semi(c.K, c.d, 0)); }
   // what the field did: discoveries ring a chord, bans thud, rule changes run up the mode, a shared find swells
   stat(s) {
     const t = currentTime + 0.02;
     for (const e of s.ev) {
-      if (e.k === "disc") (CHORD[e.kind] || [0]).forEach(step => this.tone(t + Math.max(0, step) * 0.03, this.here(step, 31), { type: 1, a: 0.003, d: e.kind === 0 ? 1.2 : 2.4, g: e.kind === 0 ? 0.035 : 0.06, lp: 2400, pan: e.pan, vel: 0.55 + 0.4 * Math.random() }));
+      if (e.k === "disc") (CHORD[e.kind] || [0]).forEach(step => this.tone(t + Math.max(0, step) * 0.03, this.here(step, 31), { role: R_ARP, d: e.kind === 0 ? 1.2 : 2.4, g: e.kind === 0 ? 0.035 : 0.06, pan: e.pan, vel: 0.55 + 0.4 * Math.random() }));
       else if (e.k === "ban") this.tone(t + 0.05, 92, { type: 0, glide: 0.5, d: 0.45, g: 0.16, lp: 400, pan: e.pan });
-      else if (e.k === "evo") for (let k = 0; k < 7; k++) this.tone(t + k * 0.075, this.here(k, 14), { type: 1, d: 1.4, g: 0.045, lp: 3200, pan: e.pan + (k - 3) * 0.1, layer: 3 });
-      else if (e.k === "shared") e.who.forEach((i, q) => { for (const k of [0, 2, 4]) this.tone(t + q * 0.12, this.here(k + 2 * (i % 3), 14), { type: 1, a: 0.5, d: 4.5, g: 0.04, lp: 1900, pan: (q - e.who.length / 2) * 0.4 }); });
+      else if (e.k === "evo") for (let k = 0; k < 7; k++) this.tone(t + k * 0.075, this.here(k, 14), { role: R_LEAD, d: 1.4, g: 0.045, pan: e.pan + (k - 3) * 0.1, layer: 3 });
+      else if (e.k === "shared") e.who.forEach((i, q) => { for (const k of [0, 2, 4]) this.tone(t + q * 0.12, this.here(k + 2 * (i % 3), 14), { role: R_KEYS, a: 0.5, d: 4.5, g: 0.04, pan: (q - e.who.length / 2) * 0.4 }); });
     }
   }
   process(inputs, outputs) {
@@ -301,11 +617,13 @@ class Band extends AudioWorkletProcessor {
     const starts = due.map(q => ({ q, at: Math.max(0, Math.min(n - 1, Math.round((q.t - t0) * sr))) })).sort((a, b) => a.at - b.at); let si = 0;
     const dt = 1 / sr, mT = this.on ? 0.9 : 0, dr = this.dr, rv = this.rv, rz = this.rz, W = this.wow, S = this.sim, lo = this.lofi;
     const wowD = 0.0016 + 0.004 * S.stuck;   // tape wow: deeper when the field is stuck
+    const BL = this.BL, BR = this.BR, KT = this.kit, A = this.acc, kLo = 1 - Math.exp(-2 * Math.PI * 250 / sr), kHi = 1 - Math.exp(-2 * Math.PI * 2500 / sr);
+    if (this.on) { this.evoStep(); if (t0 >= (this.evoNext || 0)) { this.evoNext = t0 + BAR / 4; if (!this.evo) this.evoStart(t0); } if (t0 - this.winT >= 2 * BAR) { this.winT = t0; this.windowEnd(); } }
     for (let i = 0; i < n; i++) {
       while (si < starts.length && starts[si].at <= i) this.start(starts[si++].q);
       this.master += (mT - this.master) * 0.0004;
       W.a += 0.55 * dt; W.a -= W.a | 0; W.b += 6.3 * dt; W.b -= W.b | 0; const wowF = 1 + wowD * sine(W.a) + 0.0005 * sine(W.b);
-      let l = 0, r = 0;
+      let l = 0, r = 0; BL.fill(0); BR.fill(0);
       for (let k = this.v.length - 1; k >= 0; k--) {
         const v = this.v[k]; if (v.n > v.end || (v.n > v.an && v.env < 2e-5 && v.ck < 1e-6)) { this.v.splice(k, 1); continue; }   // gone below hearing: let it go early
         if (v.n < v.an) v.env += v.ai; else v.env *= v.dec;
@@ -313,21 +631,44 @@ class Band extends AudioWorkletProcessor {
         let f = v.f * wowF;
         if (v.fm) { v.mph += f * v.fm * dt; v.mph -= v.mph | 0; f += sine(v.mph) * v.idx; v.idx *= v.idec; }
         v.ph += f * dt; v.ph -= Math.floor(v.ph);
-        const ph = v.ph; let x; if (v.type === 5) { v.ph2 += f * v.det * dt; v.ph2 -= Math.floor(v.ph2); x = (ph + v.ph2 - 1) * 0.55 + 0.35 * sine(ph); }
+        const ph = v.ph; let x; if (v.type === 7) { const tb = v.tb, xp = ph * TL, ii = xp | 0; x = tb[ii] + (tb[ii + 1] - tb[ii]) * (xp - ii);
+          if (v.det > 1) { v.ph2 += f * v.det * dt; v.ph2 -= v.ph2 | 0; const yp = v.ph2 * TL, jj = yp | 0; x = 0.6 * (x + tb[jj] + (tb[jj + 1] - tb[jj]) * (yp - jj)); }
+          if (v.ia1 > 1e-4) { v.q1 += f * v.ir1 * dt; v.q1 -= v.q1 | 0; x += v.ia1 * sine(v.q1); v.ia1 *= v.iad; }
+          if (v.ia2 > 1e-4) { v.q2 += f * v.ir2 * dt; v.q2 -= v.q2 | 0; x += v.ia2 * sine(v.q2); v.ia2 *= v.iad; }
+          if (v.k > v.kmin) v.k *= v.kd; }
+        else if (v.type === 5) { v.ph2 += f * v.det * dt; v.ph2 -= Math.floor(v.ph2); x = (ph + v.ph2 - 1) * 0.55 + 0.35 * sine(ph); }
         else if (v.type === 6) { x = 2 * ph - 1; if (v.k > v.kmin) v.k *= v.kd; }
         else if (v.type === 4) { const p2 = 2 * ph, p3 = 3 * ph; x = (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } else x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
         v.y += (x - v.y) * v.k; let s = v.y * v.env;
-        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   l += s * v.gl; r += s * v.gr; v.n++;   // the key's click, as hard as the press
+        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   BL[v.bus] += s * v.gl; BR[v.bus] += s * v.gr; v.n++;   // the key's click, as hard as the press
       }
       // the drums
       for (let k = this.dv.length - 1; k >= 0; k--) {
         const D = this.dv[k], a = D.a * dt; let s2 = 0;
-        if (D.kind === "k") { const f = 46 + 115 * Math.exp(-a / 0.035); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / (0.24 * D.dr)) * 0.15 + (a < 0.003 ? (Math.random() * 2 - 1) * 0.06 * D.vel : 0); if (a > 0.9 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel; r += s2 * D.vel; }
+        if (D.kind === "k") { const f = this.kickF + (KT.kf0 - this.kickF) * Math.exp(-a / KT.kpd); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / (KT.kad * D.dr)) * 0.15 + (a < 0.003 ? (Math.random() * 2 - 1) * KT.kcl * D.vel : 0); if (a > 4 * KT.kad * D.dr + 0.05) { this.dv.splice(k, 1); continue; } BL[4] += s2 * D.vel; BR[4] += s2 * D.vel; }
         else { const nz = Math.random() * 2 - 1, hp = nz - D.x1; D.x1 = nz;
-          if (D.kind === "s" || D.kind === "g") { D.ph += 185 * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * 0.35; s2 = (D.lp - nz * 0.3) * Math.exp(-a / (0.12 * D.dr)) * 0.065 + sine(D.ph) * Math.exp(-a / 0.05) * 0.05; if (a > 0.5 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 1.1; r += s2 * D.vel * 0.9; }
-          else { D.lp += (hp - D.lp) * 0.55; s2 = D.lp * Math.exp(-a / ((D.kind === "o" ? 0.12 : 0.028) * D.dr)) * 0.04; if (a > 0.4 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 0.8; r += s2 * D.vel * 1.2; } }
+          if (D.kind === "s" || D.kind === "g") { D.ph += KT.sf * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * KT.snz; s2 = (D.lp - nz * 0.3) * Math.exp(-a / (KT.sd * D.dr)) * 0.065 + sine(D.ph) * Math.exp(-a / 0.05) * KT.sb; if (a > 4 * KT.sd * D.dr + 0.03) { this.dv.splice(k, 1); continue; } BL[4] += s2 * D.vel * 1.1; BR[4] += s2 * D.vel * 0.9; }
+          else { D.lp += (hp - D.lp) * KT.hbr; s2 = D.lp * Math.exp(-a / ((D.kind === "o" ? 4 : 1) * KT.hd * D.dr)) * 0.04; if (a > (D.kind === "o" ? 16 : 5) * KT.hd * D.dr + 0.02) { this.dv.splice(k, 1); continue; } BL[4] += s2 * D.vel * 0.8; BR[4] += s2 * D.vel * 1.2; } }
         D.a++;
       }
+      // the Reese, into the bass bus
+      rz.g += ((this.on ? rz.gT : 0) - rz.g) * 0.0002; const now = t0 + i * dt;
+      while (rz.rq.length && rz.rq[0].t <= now) { const e = rz.rq.shift(); rz.ft = e.f; rz.glk = e.gl; }
+      if (rz.g > 1e-4) {
+        rz.f += (rz.ft - rz.f) * (rz.glk || 0.002); rz.lph += dt / (BAR * 2); rz.lph -= rz.lph | 0; rz.fph += dt / (BAR * (S.cx > 0.6 ? 1 : 2)); rz.fph -= rz.fph | 0;
+        const det = (0.002 + 0.009 * S.div) * (0.55 + 0.45 * sine(rz.lph));   // the detune breathes over two bars: the beating slows and quickens
+        rz.p1 += rz.f * (1 - det) * dt; rz.p1 -= rz.p1 | 0; rz.p2 += rz.f * (1 + det) * dt; rz.p2 -= rz.p2 | 0; rz.p3 += rz.f * 0.5 * dt; rz.p3 -= rz.p3 | 0;
+        const x = (2 * rz.p1 - 1) + (2 * rz.p2 - 1), fc = rz.base * (1 - 0.35 * S.stuck) * (1 + (0.8 + 2.2 * S.cx) * (0.5 - 0.5 * Math.cos(2 * Math.PI * rz.fph))), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 7) / sr);
+        rz.low += F * rz.band; const hi = x - rz.low - 0.45 * rz.band; rz.band += F * hi;
+        const out = (Math.tanh(rz.low * 1.6) * 0.04 + sine(rz.p3) * 0.022) * rz.g; BL[5] += out * (1 + 0.15 * (2 * rz.p1 - 1)); BR[5] += out * (1 + 0.15 * (2 * rz.p2 - 1));
+      }
+      // the kick ducks the bass bus, whatever the bass is
+      this.duck += (1 - this.duck) * (1 - Math.exp(-dt / (BAR / 10))); BL[5] *= this.duck; BR[5] *= this.duck;
+      // each bus through its own evolving chain, measured as it goes
+      for (let b = 0; b < 6; b++) { this.runChain(this.chains[b], BL[b], BR[b], dt); const yl = this.ccl, yr = this.ccr; l += yl; r += yr;
+        const m = (yl + yr) * 0.5, e = yl * yl + yr * yr; A.ss[b] += e; const ap = Math.abs(yl) > Math.abs(yr) ? Math.abs(yl) : Math.abs(yr); if (ap > A.pk[b]) A.pk[b] = ap;
+        this.bLo[b] += (m - this.bLo[b]) * kLo; this.bHi[b] += (m - this.bHi[b]) * kHi; const hv = m - this.bHi[b]; A.lo[b] += 2 * this.bLo[b] * this.bLo[b]; A.hi[b] += 2 * hv * hv; }
+      A.n++;
       // the multiband delay: low, middle and high bands, each echoing on its own beat-locked time (a beat, a dotted
       // eighth, an eighth-note triplet); the middle echo's loudness sweeps a resonant filter over the live middle band
       { const M = this.mb, x = (l + r) * 0.5, beat = BAR / 4, L = M.bl.length; M.lo += (x - M.lo) * 0.028; M.mi += (x - M.mi) * 0.3;
@@ -337,18 +678,6 @@ class Band extends AudioWorkletProcessor {
         M.env += (Math.abs(ym) - M.env) * 0.0015; const fc = 350 + 2600 * Math.min(1, M.env * 14), F = 2 * Math.sin(Math.PI * Math.min(fc, sampleRate / 6) / sampleRate);
         M.sl += F * M.sb; const shp = mid - M.sl - 0.35 * M.sb; M.sb += F * shp;
         l += ym * 0.2 + yl * 0.12 + M.sb * 0.22; r += yh * 0.22 + yl * 0.12 + M.sb * 0.22; }
-      // the Reese, the constant
-      rz.g += ((this.on ? 1 : 0) - rz.g) * 0.0002; const now = t0 + i * dt;
-      while (rz.rq.length && rz.rq[0].t <= now) { const e = rz.rq.shift(); rz.ft = e.f; rz.glk = e.gl; }
-      if (rz.g > 1e-4) {
-        rz.f += (rz.ft - rz.f) * (rz.glk || 0.002); rz.lph += dt / (BAR * 2); rz.lph -= rz.lph | 0; rz.fph += dt / (BAR * (S.cx > 0.6 ? 1 : 2)); rz.fph -= rz.fph | 0;
-        const det = (0.002 + 0.009 * S.div) * (0.55 + 0.45 * sine(rz.lph));   // the detune breathes over two bars: the beating slows and quickens
-        rz.p1 += rz.f * (1 - det) * dt; rz.p1 -= rz.p1 | 0; rz.p2 += rz.f * (1 + det) * dt; rz.p2 -= rz.p2 | 0; rz.p3 += rz.f * 0.5 * dt; rz.p3 -= rz.p3 | 0;
-        const x = (2 * rz.p1 - 1) + (2 * rz.p2 - 1), fc = rz.base * (1 - 0.35 * S.stuck) * (1 + (0.8 + 2.2 * S.cx) * (0.5 - 0.5 * Math.cos(2 * Math.PI * rz.fph))), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 7) / sr);
-        rz.low += F * rz.band; const hi = x - rz.low - 0.45 * rz.band; rz.band += F * hi;
-        rz.duck += (1 - rz.duck) * (1 - Math.exp(-dt / (BAR / 10)));
-        const out = (Math.tanh(rz.low * 1.6) * 0.04 + sine(rz.p3) * 0.022) * rz.g * rz.duck; l += out * (1 + 0.15 * (2 * rz.p1 - 1)); r += out * (1 + 0.15 * (2 * rz.p2 - 1));
-      }
       dr.g += ((this.on ? 0.006 : 0) - dr.g) * 0.0002; let dsum = 0;
       // mains against mains-plus-the-beat: their sum swells and fades at exactly the tempo, peaking on the downbeat
       if (dr.pend && now >= dr.pend.at) { dr.secT = dr.pend.at; dr.mainsF = dr.pend.F; dr.pend = null; }
