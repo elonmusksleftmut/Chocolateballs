@@ -29,6 +29,19 @@ const NOTE = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G",
 const PLAN = [["major", 3, 5], ["harm", 0, 0], ["major", 3, 0], ["major", 8, 0], ["major", 10, 0], ["mel", 0, 0], ["major", 0, 0]];
 const CALLS = [0, 3, 5, 4];
 const VOICINGS = [[0, 2, 4, 6], [0, 4, 6, 9], [0, 6, 9], [0, 4, 9, 13], [0, 3, 6, 9], [0, 2, 4, 8]];
+// ----- the song's form: each eight-bar section is a part, and the parts follow each other like a song's do, so the band
+// breathes instead of everyone playing every bar. Each part sets how much of each instrument plays: lead, keys, arp
+// (a share of the gears' pegs), bass, and drums (0 none, 1 kick and hats, 2 the pattern, 3 the pattern and open hats).
+// How the song goes on is up to the field: a busy, changing field pushes it up to builds and drops, a stuck one lets it
+// settle into grooves and breaks.
+const FORM = {
+  intro: { lead: 0, keys: 0.8, arp: 0.5, bass: 0, dr: 0, next: ["groove"] },
+  groove: { lead: 0.55, keys: 0.9, arp: 0.8, bass: 1, dr: 1, next: ["build", "verse"] },
+  verse: { lead: 1, keys: 1, arp: 0.9, bass: 1, dr: 2, next: ["build", "groove"] },
+  build: { lead: 1, keys: 0.9, arp: 1.2, bass: 1, dr: 2, next: ["full"] },
+  full: { lead: 1, keys: 1, arp: 1.3, bass: 1, dr: 3, next: ["verse", "break"] },
+  break: { lead: 0.6, keys: 1.1, arp: 0.35, bass: 0, dr: 0, next: ["build", "groove"] },
+};
 const PARTS = [[[0, 0], [4, 1, 2], [10, 3]], [[0, 0], [6, 2], [8, 1], [12, 3]], [[0, 0, 1], [8, 2, 3]], [[0, 0], [3, 1], [6, 2], [11, 3]]];
 const ROLE = ["shift", "mirror", "turn", "mirror"];
 const TU = [], TV = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 4; v++) { const p = (4 * u + 3 * v) % 12; TU[p] = u; TV[p] = v; }
@@ -567,10 +580,18 @@ class Band extends AudioWorkletProcessor {
     if (b === 0 || !st.K) {
       // every time the plan comes round, the whole journey moves up a fourth, so the keys keep going somewhere new
       const [set, off, home] = PLAN[sec % PLAN.length], cyc = Math.floor(sec / PLAN.length); st.K = { set, S: SETS[set], pc: (this.T + off + 5 * cyc) % 12, home }; st.rnd = mulberry32((this.seed + sec * 7919) >>> 0); st.motif = this.newMotif(st.rnd); st.ansD = null; st.call = null; this.retune(st.K);
-      st.bpm = TEMPI[(this.seed + sec * 3 + (sec >> 2)) % 4]; const pl = POLY[st.bpm]; st.poly = st.rnd() < 0.6 ? pl[(st.rnd() * pl.length) | 0] : 0; st.polyNext = t; st.secT = t;
+      // the tempo holds through a song (intro to break), so a build drops into its full part at the same speed; it can
+      // change only at the start and after a break, where a new song begins
+      if (!st.part || st.part === "break") st.bpm = TEMPI[(this.seed + sec * 3 + (sec >> 2)) % 4]; const pl = POLY[st.bpm]; st.poly = st.rnd() < 0.6 ? pl[(st.rnd() * pl.length) | 0] : 0; st.polyNext = t; st.secT = t;
       this.dr.pend = { at: t, F: 50 + st.bpm / 60 };   // switches when this section actually starts
+      // the next part of the song: of the two that can follow (the livelier first), the livelier when the field has energy
+      const S0 = this.sim, e = Math.max(0, Math.min(1, 0.5 * Math.min(1, S0.live / 30) + 0.5 * S0.cx - 0.4 * S0.stuck));
+      const prev = st.part, nx = prev ? FORM[prev].next : ["intro"], pick = nx.length < 2 ? nx[0] : st.rnd() < 0.35 + 0.5 * e ? nx[0] : nx[1];
+      st.part = pick; if (prev && prev !== pick) this.say(`the song moves on: ${prev} to ${pick}`);
     }
     BAR = 240 / st.bpm; SX = BAR / 16;
+    // the part's mix for this bar: an intro brings the lead in halfway, a build's last bar drops the kick for the drop
+    const F = FORM[st.part || "verse"], fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : F.lead, dropOut = st.part === "build" && b === 7;
     const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home); let d, notes, how;
     if (call) {
       d = K.home + CALLS[(b >> 1) % 4]; const top = near(semi(K, d, 0), 24), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
@@ -590,9 +611,15 @@ class Band extends AudioWorkletProcessor {
     // quick, poly hats only when there's a polytempo running)
     const dk = this.drum.choose(this.dvar, v => (v !== 5 || b === 7) && (v !== 2 || st.bpm >= 120) && (v !== 6 || !!st.poly) && (v !== 7 || b === 0), st.rnd); this.dvar = dk;
     const DP = DRUMS[dk][1]; st.drumName = DRUMS[dk][0];
-    for (const [kind, steps] of Object.entries(DP)) if (Array.isArray(steps)) for (const p of steps) this.drumAt(t + p * SX, kind, kind === "g" ? 0.35 : kind === "h" ? (p % 4 === 0 ? 0.9 : 0.6) : 1);
-    if (DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
-    this.port.postMessage({ t: "bar", fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    if (F.dr >= 2) for (const [kind, steps] of Object.entries(DP)) if (Array.isArray(steps)) for (const p of steps) { if (dropOut && kind === "k" && p >= 8) continue; this.drumAt(t + p * SX, kind, kind === "g" ? 0.35 : kind === "h" ? (p % 4 === 0 ? 0.9 : 0.6) : 1); }
+    if (F.dr === 1) { for (const p of [0, 8]) this.drumAt(t + p * SX, "k", 0.8); for (const p of [2, 6, 10, 14]) this.drumAt(t + p * SX, "h", 0.5); if (b === 7) this.drumAt(t + 12 * SX, "s", 0.5); }
+    if (F.dr === 3) for (const p of [2, 6, 10, 14]) this.drumAt(t + p * SX, "o", 0.45);
+    // a build rises: its last two bars roll on the snare, louder sixteenth by sixteenth
+    if (st.part === "build" && b >= 6) for (let p = b === 6 ? 8 : 0; p < 16; p += b === 6 ? 2 : 1) this.drumAt(t + p * SX, "s", 0.18 + 0.5 * ((b - 6) * 16 + p) / 32);
+    // the drop: the full part lands on a kick and an open hat together
+    if (st.part === "full" && b === 0) this.drumAt(t, "o", 1);
+    if (F.dr >= 2 && DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
+    this.port.postMessage({ t: "bar", part: st.part, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     this.soundBar(st.bar);
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
@@ -609,9 +636,11 @@ class Band extends AudioWorkletProcessor {
         this.tone(t + slot * SX, fq(nn), { role: R_GEARS, d: SX * 3, g: 0.03, pan: 0, vel: 0.5, layer: 13 }); } }
     M.forEach((m, i) => {
       const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
-      this.tone(at, fq(n), { role: R_LEAD, d: Math.max(0.3, m.len * SX * 1.5), g: 0.1, pan, layer: 5 });
-      if (m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) { const j = K.S.indexOf(pcOf(n - K.pc)); if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => this.tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { role: R_KEYS, d: 0.9, g: 0.03, pan: pan * 1.5, layer: 6 })); }
-      if (b === 3 && i && m.t % 4 === 0) this.tone(at - SX * 0.5, fq(n - 1), { role: R_LEAD, d: 0.18, g: 0.03, pan, layer: 5 });
+      if (fLead > 0) { this.tone(at, fq(n), { role: R_LEAD, d: Math.max(0.3, m.len * SX * 1.5), g: 0.1 * fLead, pan, layer: 5 });
+        // in the full part the tune is doubled an octave up, quietly
+        if (st.part === "full") this.tone(at + 0.012, fq(n + 12), { role: R_LEAD, d: Math.max(0.25, m.len * SX), g: 0.035, pan: -pan, layer: 5 }); }
+      if (fLead > 0 && m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) { const j = K.S.indexOf(pcOf(n - K.pc)); if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => this.tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { role: R_KEYS, d: 0.9, g: 0.03, pan: pan * 1.5, layer: 6 })); }
+      if (fLead > 0 && b === 3 && i && m.t % 4 === 0) this.tone(at - SX * 0.5, fq(n - 1), { role: R_LEAD, d: 0.18, g: 0.03, pan, layer: 5 });
     });
     // the chord in parts, voice-led from the last
     const V = VOICINGS[(sec * 3 + b) % VOICINGS.length], P = PARTS[(sec + b) % PARTS.length];
@@ -624,15 +653,16 @@ class Band extends AudioWorkletProcessor {
     // comes from the field: alive fields walk more, stuck ones sit on the root
     const S = this.sim, walk = S.live > 20 || S.cx > 0.6, line = walk ? [[0, bass], [6, bass + 12], [8, fifth], [11, bass], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]] : S.stuck > 0.5 ? [[0, bass], [8, bass]] : [[0, bass], [8, fifth], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]];
     // the Reese only when it's the bass's family; otherwise the line is played as notes of whatever the bass is now
-    if (FAM[this.pat[R_BASS].fam].reese) { for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 }); this.rz.rq.sort((x, y) => x.t - y.t); }
+    if (!F.bass) { /* no bass in this part */ }
+    else if (FAM[this.pat[R_BASS].fam].reese) { for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 }); this.rz.rq.sort((x, y) => x.t - y.t); }
     else line.forEach(([p, nn], k) => { const q = k + 1 < line.length ? line[k + 1][0] : 16; this.tone(t + p * SX, fq(nn), { role: R_BASS, d: (q - p) * SX * 1.1, g: 0.11, layer: 7 }); });
-    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { role: R_KEYS, d: Math.max(0.6, (16 - pos) * SX * 1.3), g: 0.1, pan: (j - 1.5) * 0.3, layer: 8 }); });
+    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { role: R_KEYS, d: Math.max(0.6, (16 - pos) * SX * 1.3) * (st.part === "break" ? 1.6 : 1), g: 0.1 * F.keys, pan: (j - 1.5) * 0.3, layer: 8 }); });
     // the arpeggio: the chord's tones (with its seventh when the field is complex) over one to three octaves, in a
     // pattern set by the kind of structure the field finds most. Its rhythm is the master gear's pegs passing in this
     // bar (the master turns once every seven bars); the fewer the field's live structures, the fewer pegs engage
     { const k7 = S.cx > 0.5 ? [0, 2, 4, 6] : [0, 2, 4], base = near(semi(K, d, 0), 26) - semi(K, d, 0), oct = 1 + Math.round(2 * Math.min(1, S.cx)), tones = [];
       for (let o = 0; o < oct; o++) for (const k of k7) tones.push(base + semi(K, d, k) + 12 * o);
-      const n = tones.length, dens = 0.3 + 0.7 * Math.min(1, S.live / 30), pat = ARP[S.kind % ARP.length], G = this.gears, P0 = st.bar * PERBAR, tk = BAR / PERBAR;
+      const n = tones.length, dens = (0.3 + 0.7 * Math.min(1, S.live / 30)) * F.arp, pat = ARP[S.kind % ARP.length], G = this.gears, P0 = st.bar * PERBAR, tk = BAR / PERBAR;
       const mh = pegHits(G[0].T, G[0].pegs, P0, PERBAR, []); let w = 0, c = 0;
       for (const [p, q] of mh) { if (G[0].h[q] > dens) continue; const idx = pat(c, n, st.rnd, w); w = idx; const ph = (p - P0) / PERBAR;
         this.tone(t + (p - P0) * tk, fq(tones[((idx % n) + n) % n]), { role: R_ARP, d: SX * 2.5, g: 0.08, pan: 0.55 * Math.sin(2 * Math.PI * ph), layer: 10 }); c++; }

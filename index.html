@@ -446,7 +446,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bSound" type="button" aria-pressed="false">Sound</button>
       </div>
       <div class="ctl">
-        <label class="sel" for="tIll">Illusion shows <input type="text" id="tIll" maxlength="4" placeholder="the bar" autocomplete="off"></label>
+        <label class="sel" for="tIll">Illusion shows <input type="text" id="tIll" maxlength="8" placeholder="the bar" autocomplete="off"></label>
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rules</label>
         <label class="toggle"><input type="checkbox" id="cEvo" checked> Evolving rules</label>
         <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="10" step="1" value="6"><output id="oSpeed">8×</output></label>
@@ -2811,7 +2811,7 @@ function glyphPoints(text, N) {
   return { pts: P, r: Math.min(0.06, 0.56 * sp) };
 }
 function glyphWant() {
-  const t = (set.illText || "").trim(); if (t) return t.slice(0, 4).toUpperCase();
+  const t = (set.illText || "").trim(); if (t) return Array.from(t).slice(0, 4).join("").toUpperCase();
   const ck = SFX.clock(); return ck ? String((((ck.bar | 0) % 7) + 7) % 7 + 1) : "";
 }
 function glyphStep(dt, hueKey) {
@@ -3024,6 +3024,7 @@ uniform int u_n; uniform vec3 u_off; uniform vec3 u_dir; uniform float u_rot; un
 uniform vec3 u_pulse;   // each depth's pulse, on the shared clock
 uniform sampler2D u_ca; uniform float u_caT;   // the wheel's automaton: this step's hue direction and the last's, and how far between
 uniform sampler2D u_rt; uniform float u_clk;   // the rule table (pair across, the blob's own row colour down) and the clock in beats
+uniform sampler2D u_bf; uniform sampler2D u_bld; uniform float u_fh;   // the blobs' field, worked out once per line row at half width
 ${ILL_GLSL}
 // what a blob of one hue does to a row (or a blob) of another, where its own row of a given colour crosses
 int outc(int front, int back, int own, out float hz) { vec4 t = texelFetch(u_rt, ivec2(front * 6 + back, own), 0); int m = int(t.g * 255.0 + 0.5); hz = m == 0 ? 0.25 : m == 1 ? 0.5 : 1.0; return int(t.r * 255.0 + 0.5); }
@@ -3037,7 +3038,10 @@ void main() {
   // the back array takes its colour from the wheel's automaton at full chroma, blended between its last two steps
   vec4 ca = texture(u_ca, vec2(px.x / R.x, 1.0 - px.y / R.y)); vec2 hv = mix(ca.ba, ca.rg, u_caT) * 2.0 - 1.0; float h01 = fract(atan(hv.y, hv.x) / 6.2831853 + 1.0); vec3 wh = wheel(h01); int bgh = int(mod(floor(h01 * 6.0 + 0.5), 6.0));   // the row's colour here, as one of the six
   vec3 col = on > 0.5 ? wh * 0.62 : wh * 0.05 + vec3(0.012, 0.014, 0.02);
-  float yc = (floor(px.y / u_lp) + 0.5) * u_lp; ivec3 ld; vec3 f3 = blobField(vec2(px.x / R.x, 1.0 - yc / R.y), ld);
+  // the blobs' field comes from the pre-pass: one texel per line row (so exactly at the row's middle, as before) and every
+  // other pixel across, blended between them; which blob leads is taken from the nearest texel
+  vec2 fuv = vec2(px.x / R.x, (floor(px.y / u_lp) + 0.5) / u_fh); vec3 g3 = texture(u_bf, fuv).rgb; vec3 f3 = g3 / max(1.0 - g3, 2e-3);
+  ivec3 ld = ivec3(texture(u_bld, fuv).rgb * 255.0 + 0.5);
   int bh = -1; float bm = 0.0, boff = u_off.x, bdir = u_dir.x;   // the nearest blob behind: its hue, mass and grating
   for (int i = 0; i < 3; i++) {
     if (i >= u_n) break;
@@ -3078,6 +3082,14 @@ void main() {
   }
   o = vec4(col, 1.0);
 }`;
+const ILL_FIELD_FS = `#version 300 es
+precision highp float; in vec2 v_q; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
+uniform vec2 u_res; uniform vec2 u_fs;
+${ILL_GLSL}
+void main() {
+  vec2 q = vec2(gl_FragCoord.x / u_fs.x, 1.0 - gl_FragCoord.y * u_lp / u_res.y); ivec3 ld; vec3 f = blobField(q, ld);
+  o0 = vec4(f / (1.0 + f), 1.0); o1 = vec4(vec3(ld) / 255.0, 1.0);
+}`;
 function illInit() {
   if (ILL.gl) return ILL.gl;
   const cv = $("illu"), gl = cv.getContext("webgl2", { premultipliedAlpha: false }); if (!gl) return null;
@@ -3085,6 +3097,13 @@ function illInit() {
   const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, SKIN_BG_VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, ILL_FS)); gl.linkProgram(P);
   if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
   ILL.gl = gl; ILL.P = P; ILL.vao = gl.createVertexArray();
+  // the pre-pass: the blobs' field, summed over every blob, once per line row and every other pixel across (a sixth of
+  // the pixels), into two small textures: the field squashed into 0..1 for each depth, and which blob leads at each
+  const PF = gl.createProgram(); gl.attachShader(PF, sh(gl.VERTEX_SHADER, SKIN_BG_VS)); gl.attachShader(PF, sh(gl.FRAGMENT_SHADER, ILL_FIELD_FS)); gl.linkProgram(PF);
+  if (!gl.getProgramParameter(PF, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(PF));
+  const tex = filt => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  ILL.PF = PF; ILL.fb = gl.createFramebuffer(); ILL.ft = tex(gl.LINEAR); ILL.lt = tex(gl.NEAREST); ILL.fw = 0; ILL.fh = 0;
   return gl;
 }
 function illFrame(now) {
@@ -3120,7 +3139,16 @@ function illFrame(now) {
   const gl = illInit(); if (!gl) return;
   // the canvas at the screen's own pixels, so a line is one pixel of the screen
   const cv = $("illu"); cv.hidden = false; const px = Math.min(HW, 2048); if (cv.width !== px) cv.width = cv.height = px;
+  // the pre-pass first: the blobs' field into its two textures
+  { const fw = Math.ceil(cv.width / 2), fh = Math.ceil(cv.height / ILL_PITCH);
+    if (fw !== ILL.fw || fh !== ILL.fh) { ILL.fw = fw; ILL.fh = fh; for (const t of [ILL.ft, ILL.lt]) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ILL.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ILL.ft, 0); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, ILL.lt, 0); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ILL.fb); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.viewport(0, 0, fw, fh); gl.useProgram(ILL.PF);
+    const uf = n => gl.getUniformLocation(ILL.PF, n); gl.uniform2f(uf("u_res"), cv.width, cv.height); gl.uniform2f(uf("u_fs"), fw, fh); gl.uniform1f(uf("u_lp"), ILL_PITCH); blobUniforms(gl, uf);
+    gl.bindVertexArray(ILL.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(ILL.P); const u = n => gl.getUniformLocation(ILL.P, n);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ILL.ft); gl.uniform1i(u("u_bf"), 2); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, ILL.lt); gl.uniform1i(u("u_bld"), 3); gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1f(u("u_fh"), ILL.fh);
   gl.uniform1i(u("u_n"), order.length); gl.uniform1f(u("u_rot"), ck ? pcHue(ck.key) : 0);
   gl.uniform2f(u("u_res"), cv.width, cv.height); gl.uniform1f(u("u_lp"), ILL_PITCH); blobUniforms(gl, u);
   gl.activeTexture(gl.TEXTURE0); caUpload(gl); gl.uniform1i(u("u_ca"), 0); gl.uniform1f(u("u_caT"), Math.min(1, (now - (CA.t0 || 0)) / stepMs * 1.6));
@@ -3231,7 +3259,7 @@ function drawGears() {
   const bar = Math.floor(P / 720), turn = Math.floor(P / 5040) % 137, cyc = (P % (5040 * 137)) / (5040 * 137);
   x.strokeStyle = "rgba(255,240,200,0.5)"; x.lineWidth = 0.6 * u; x.beginPath(); x.arc(cx, cy, R + 12 * u, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * cyc); x.stroke(); x.lineWidth = 0.25 * u;
   x.fillStyle = "rgba(230,234,244,0.92)"; x.textAlign = "left";
-  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars`, 4 * u, 6 * u);
+  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars${GEARV.part ? ` · ${GEARV.part}` : ""}`, 4 * u, 6 * u);
   // the instruments as nodes, sized by how loud each bus is now, named with the family each plays
   const lv = GEARV.lv || [], fam = GEARV.fams || [], names = ["lead", "keys", "arp", "layers", "drums", "bass"], who = [fam[0], fam[1], fam[2], fam[3], GEARV.kit, fam[8]], mx = Math.max(1e-4, ...lv);
   x.textAlign = "center";
@@ -5979,7 +6007,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);

@@ -438,6 +438,24 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Recording:** with sound on, recordings include it.
 - **Off by default, every visit.** It only plays when you press Sound (or `A`); nothing turns it on by itself.
 
+### The song's form
+
+The band no longer has every instrument play every bar. Each eight-bar section is a **part**, and the parts follow each other the way a song's do:
+
+| Part | Lead | Keys | Arp (share of pegs) | Bass | Drums |
+|---|---|---|---|---|---|
+| intro | from halfway, softly | yes | half | none | none |
+| groove | softly | yes | most | yes | kick and hats |
+| verse | yes | yes | most | yes | the pattern |
+| build | yes | yes | more | yes | the pattern, a snare roll over its last two bars, and no kick in the last half bar |
+| full | yes, doubled an octave up | yes | the most | yes | the pattern and open hats; it lands on a kick and open hat together |
+| break | softer | long chords | a third | none | none |
+
+- **What follows what:** intro to groove; groove to build or verse; verse to build or groove; build always to full; full to verse or break; break to build or groove.
+- **The field decides:** of the two parts that can follow, it takes the livelier one more often when the field is busy and changing, and the calmer one when it's stuck. In a test, a busy field went intro, groove, build, full, verse, build, full, break, build; a stuck one stayed mostly in grooves and verses.
+- **One tempo per song:** the tempo holds from the intro through to a break, so a build drops into its full part at the same speed. It can change only after a break, where a new song begins.
+- **You can see it:** the log says when the song moves on (for example "the song moves on: build to full"), and the gears view shows the part.
+
 ### The gears
 
 The band keeps time with a gear train, which you can watch: **Gears** in More draws it over the field.
@@ -533,7 +551,8 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
   - The text is drawn into a box most of the frame's size (stretched taller when it's wide, up to twice). Its strokes are sampled farthest point first, so the blobs spread evenly, and each blob is sized from how far it is from its neighbours.
   - The shape's blobs have a field of their own that falls off much faster than the others' (the square of theirs). So the strokes join neighbour to neighbour, the holes in letters stay open, and the sim's blobs swimming over the shape don't blur it. The sim's blobs shrink to 60% while a shape is up.
   - Each blob glides to its own spot, wobbling (held still with reduced motion). When the shape changes, each blob goes to the nearest spot on the new one; new blobs are born out of the sim's blobs, and spare ones shrink away. The wheel's automaton writes round their rims too, so its spirals wrap the shape.
-  - Four letters in 46 blobs read as chunky lettering: short words and single digits read best.
+  - Four letters in 46 blobs read as chunky lettering: short words and single digits read best. Emoji work too (up to four).
+- **The field is worked out once per row:** the blobs' field (every blob, at every point) is summed in a pre-pass into two small textures, one texel per line row and every other pixel across, then read back while drawing. That's a sixth of the work of summing it at every pixel, so the shape's blobs cost almost nothing (in software rendering, Illusion with a word up went from 6 to 10 frames a second).
 - **Lines:** behind the blobs, each depth has its own array of horizontal lines cycling through six hues (red, yellow, green, cyan, blue, magenta). The lines are one pixel of the screen thick and evenly spaced, three pixels apart, and they move in whole pixels so they stay sharp.
 - **The wheel behind (flat view):** the back array takes its colour from a full-chroma colour wheel that runs a sim of its own. It's a cyclic cellular automaton on a 128 × 128 torus with six states round the wheel: a cell steps to the next hue when enough of its neighbours already have it, which grows spirals, fronts and worms. The picture blends each cell's hue between its last two steps, and the gaps between lines carry a faint wash of it.
   - **It never repeats itself:** every state is hashed. If one comes round again (the patterns have locked into a cycle) or the field goes still, the rule changes and a patch is scrambled. There are five rules, mixing range 1 or 2, thresholds of 2 to 6, and square or plus-shaped neighbourhoods. The log says why each change happened.
