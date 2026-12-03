@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons. The sim
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field (which also gives a whole new band), Change view (isometric or one-point), Pulse, Illusion, Gears, Channels, Visualiser, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Next song, Save picture, New field (which also gives a whole new band), Change view (isometric or one-point), Pulse, Illusion, Gears, Channels, Visualiser, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -368,14 +368,17 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **What it learns is global:** every 8 bars the band's two dampers hand their habits (how often each choice followed each other) to one shared pool, `nl_band_brain`. The same pool serves every field and everyone. Each hand-in is blended in at 3%. The pool comes back and is blended into this band at 30%, so what every band has learnt nudges what counts as the most predictable choice here. The journey's bar count is shared as well: a new field carries on from the furthest bar any band has reached. So are the **sounds**: every 8 bars the band hands in each family's, chain's and kit's best evolved version with its score. A version replaces the pool's only if it scores higher, less 0.05 for each day the pool's has gone unbeaten. A band moving to a family starts from the pool's best, and a family it comes back to carries on from where it left off.
 
 - **The torus:** the twelve notes sit on a 3 × 4 grid that wraps at its edges. One way is up a major third, the other up a minor third, so one diagonal is a fifth and the other a semitone. Each section's home note is the anchor.
-- **Key:** each field has its own end note. A section is eight bars. The key goes round a circle:
-  1. the end note's minor, then its harmonic minor;
-  2. its relative major (where the end note is the major sixth);
-  3. that key's fourth, then its fifth;
-  4. melodic minor on the end note, whose major sixth leads up;
-  5. the end note major;
-  6. round again.
-  
+- **The torus over the memory:** in Everything else, the torus is drawn over the phase memory map, one copy across the whole map, so each note owns a block of the memory's cells and the two read together. It shows the song's scale (bright names), its pentatonic (rings), the chord playing (filled, in its colour round the circle of fifths), the home (a larger ring) and the path the chords have travelled (a line taking the short way round the torus, wrapping at its edges). Under the map: the key, the mode, the bar of the song and the part.
+- **The memory's heat steers it:** each note's heat is how full its block of the memory is (only cells the field has count; a block that's all outside the table counts as middling). Every 2 seconds the heats go to the band. An answer's key leans toward hot notes (its distance on the torus counts against it, its heat for it), and the drifter gear plays the bar's three hottest scale notes in turn. So where the field is filling its memory is where the music leans. The log says which notes it leans toward at first.
+- **Songs:** the band plays one song at a time, start to end. A song keeps one scale, one home key, one tempo, one motif, one drum kit and one set of sounds from its intro to its outro; its parts (eight bars each) are fixed when it starts, from four shapes (for example intro, groove, verse, build, full, break, build, full, outro). Within a section the drum pattern holds, with a fill on the last bar of the louder parts. When the outro ends (its last half drops the drums, then the bass, then the lead), the next song starts. **Next song** in More starts the next one on the next bar (and turns sound on if it's off).
+- **Invented scales:** each song cuts the octave's twelve semitones into seven steps of one, two or three, with no two semitones side by side (round the octave too) and a perfect fifth above home. That family holds the seven diatonic modes, the modes of melodic minor, harmonic minor and harmonic major, and scales with no common name, which the band names by their steps (for example "invented 1·2·1·2·1·2·3").
+- **Pentatonic:** each song's pentatonic is its scale with two notes taken out (never home or its fifth), the two that leave the fewest semitones side by side. The calm parts (intro, groove, break, outro) keep their melodies to it.
+- **Modes of the same melody:** the motif stays the song's own, and each part plays it in a mode of the song's scale: home for most, other modes (ones whose home also has a perfect fifth) for the build and the break, and the last full part lifts the whole song a whole tone.
+- **Through all keys:** a new song moves the home key by a fifth, a fourth, a step or a third, avoiding the last three, so over a run of songs it goes through all twelve.
+- **Low and high:** the lead sings an octave lower in the calm parts and goes up for the build and the full parts.
+- **The log** names each song ("a new song: B lydian dominant, pentatonic B C♯ D♯ F♯ G♯, 100 BPM, 10 parts") and each move ("the song moves on: groove to build, in D harmonic major").
+- **Resuming:** songs follow from the field's seed, so a reload works out which song the saved bar falls in and carries on from that section.
+
   The Reese follows each section's home.
 - **Calls:** the motif is made from the colours the light just drew, so it comes from what the field is doing. Calls sit on the four, the six and the five, each in its own mode of the key. Each call bar plays the motif differently:
   - bar 1, plain;
@@ -427,7 +430,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   | The counterweight (target 1.8 bits) | 5% | held at 1.7–2.0 | 1% |
 
   So the second-most-predictable rule doesn't run off into chaos: it settles into a pattern of its own, because the model learns its choices and they become the predictable ones. The counterweight keeps it from settling: chaos stays at the target and phrases rarely repeat. The same damper picks the drum pattern each bar.
-- **It remembers:** the bar it reached is saved for each field, and next time it carries on from that section instead of starting the same tune again. Each section writes a new motif. Every time the plan of keys comes round, the whole journey moves up a fourth, so it keeps going somewhere new. In a test, it reloaded and carried on at bar 16.
+- **It remembers:** the bar it reached is saved for each field, and next time it carries on in the same song from that section instead of starting the same tune again.
 - **On the audio thread:** the band, both its composing and its synthesis, runs in an AudioWorklet (`band-worklet.js`, served at `/band-worklet.js`). The page only sends it what the field does: a pluck when a layer draws, discoveries, bans, rule changes, and which voices the picture has covered. So a busy page (top speed, the most particles) or a hidden one (screen off, another tab, where the page's timers slow to a crawl) can't make it stumble.
   - **Voices:** a pool of 40 voices; when it's full, the oldest gives way. Each voice is an oscillator (sine, triangle or square, with FM where the voice calls for it) through a one-pole filter. Envelopes, FM depth and glide run as per-sample multipliers, and sine comes from a table, so nothing costly happens per sample.
   - **Reverb and limiter:** a light algorithmic reverb (four combs and two allpasses a side) replaces the convolution one. A limiter (fast down, slow up) and a soft knee sit last, so a pile of notes can't clip.
@@ -450,11 +453,11 @@ The band no longer has every instrument play every bar. Each eight-bar section i
 | build | yes | yes | more | yes | the pattern, a snare roll over its last two bars, and no kick in the last half bar |
 | full | yes, doubled an octave up | yes | the most | yes | the pattern and open hats; it lands on a kick and open hat together |
 | break | softer | long chords | a third | none | none |
+| outro | softer | yes | a little | until its last two bars | kick and hats, then none for its last half; the lead stops on the last bar |
 
-- **What follows what:** intro to groove; groove to build or verse; verse to build or groove; build always to full; full to verse or break; break to build or groove.
-- **The field decides:** of the two parts that can follow, it takes the livelier one more often when the field is busy and changing, and the calmer one when it's stuck. In a test, a busy field went intro, groove, build, full, verse, build, full, break, build; a stuck one stayed mostly in grooves and verses.
-- **One tempo per song:** the tempo holds from the intro through to a break, so a build drops into its full part at the same speed. It can change only after a break, where a new song begins.
-- **You can see it:** the log says when the song moves on (for example "the song moves on: build to full"), and the gears view shows the part.
+- **The parts are fixed per song:** each song picks its shape when it starts (see Songs above) and plays it through, so a song doesn't wander. The field still shapes how each part plays (how many arp pegs engage, whether the bass walks, which gears turn).
+- **One tempo per song:** the tempo holds from intro to outro, so a build drops into its full part at the same speed.
+- **You can see it:** the log says when the song moves on (for example "the song moves on: build to full"), and the gears view shows the part and the bar of the song.
 
 ### The gears
 

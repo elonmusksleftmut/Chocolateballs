@@ -28,6 +28,32 @@ const NAMES = { major: ["ionian", "dorian", "phrygian", "lydian", "mixolydian", 
 const NOTE = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"];
 const PLAN = [["major", 3, 5], ["harm", 0, 0], ["major", 3, 0], ["major", 8, 0], ["major", 10, 0], ["mel", 0, 0], ["major", 0, 0]];
 const CALLS = [0, 3, 5, 4];
+// ----- invented scales. The octave's twelve semitones are cut into seven steps of one, two or three semitones, with no
+// two semitones side by side (round the octave too) and a perfect fifth above the home note. That gives the seven
+// diatonic modes, the modes of melodic minor, harmonic minor and harmonic major, and others with no common name; each
+// song picks one, and the ones without a name are named by their steps (2·1·3·1·2·1·2).
+const SCALES7 = (() => { const out = [], seen = new Set();
+  const rec = st => { if (st.length === 7) { if (st.reduce((a, x) => a + x, 0) !== 12) return; for (let i = 0; i < 7; i++) if (st[i] === 1 && st[(i + 1) % 7] === 1) return;
+      const S = [0]; for (let i = 0; i < 6; i++) S.push(S[i] + st[i]); if (!S.includes(7)) return; const k = S.join(","); if (!seen.has(k)) { seen.add(k); out.push(S); } return; }
+    for (const x of [1, 2, 3]) rec(st.concat(x)); };
+  rec([]); return out; })();
+const SCALE_NAME = (() => { const m = {}; for (const [set, S] of Object.entries(SETS)) for (let r = 0; r < 7; r++) { const R = S.map((_, i) => (S[(i + r) % 7] - S[r] + 12) % 12); m[R.join(",")] = NAMES[set][r]; } const HM = [0, 2, 4, 5, 7, 8, 11], HMN = ["harmonic major", "dorian ♭5", "phrygian ♭4", "lydian ♭3", "mixolydian ♭2", "lydian augmented ♯2", "locrian ♭♭7"];
+  for (let r = 0; r < 7; r++) m[HM.map((_, i) => (HM[(i + r) % 7] - HM[r] + 12) % 12).join(",")] = HMN[r]; return m; })();
+const stepsOf = S => S.map((x, i) => ((S[(i + 1) % 7] - x) + 12) % 12).join("·");
+const scaleName = S => SCALE_NAME[S.join(",")] || `invented ${stepsOf(S)}`;
+// the name of each mode (rotation) of a scale
+const modeNames = S => S.map((_, r) => { const R = S.map((__, i) => (S[(i + r) % 7] - S[r] + 12) % 12); return SCALE_NAME[R.join(",")] || `${scaleName(S)}, mode ${r + 1}`; });
+// a song's shape: which part each eight-bar section is
+const SONG_FORMS = [
+  ["intro", "groove", "verse", "build", "full", "break", "build", "full", "outro"],
+  ["intro", "verse", "groove", "build", "full", "verse", "build", "full", "full", "outro"],
+  ["intro", "groove", "verse", "break", "verse", "build", "full", "outro"],
+  ["intro", "groove", "build", "full", "break", "verse", "build", "full", "outro"],
+];
+// the parts whose melodies keep to the song's pentatonic (its scale with two notes taken out), and the register the
+// lead sings in for each part (low in the calm parts, an octave up in the loud ones)
+const PENT_PARTS = new Set(["intro", "groove", "break", "outro"]), LEAD_REG = { intro: 12, groove: 12, verse: 12, build: 19, full: 24, break: 12, outro: 12 };
+const snapTo = (n, P) => { for (const o of [0, -1, 1, -2, 2]) if (P.has(pcOf(n + o))) return n + o; return n; };
 const VOICINGS = [[0, 2, 4, 6], [0, 4, 6, 9], [0, 6, 9], [0, 4, 9, 13], [0, 3, 6, 9], [0, 2, 4, 8]];
 // ----- the song's form: each eight-bar section is a part, and the parts follow each other like a song's do, so the band
 // breathes instead of everyone playing every bar. Each part sets how much of each instrument plays: lead, keys, arp
@@ -41,6 +67,7 @@ const FORM = {
   build: { lead: 1, keys: 0.9, arp: 1.2, bass: 1, dr: 2, next: ["full"] },
   full: { lead: 1, keys: 1, arp: 1.3, bass: 1, dr: 3, next: ["verse", "break"] },
   break: { lead: 0.6, keys: 1.1, arp: 0.35, bass: 0, dr: 0, next: ["build", "groove"] },
+  outro: { lead: 0.6, keys: 0.9, arp: 0.4, bass: 1, dr: 1, next: ["intro"] },
 };
 const PARTS = [[[0, 0], [4, 1, 2], [10, 3]], [[0, 0], [6, 2], [8, 1], [12, 3]], [[0, 0, 1], [8, 2, 3]], [[0, 0], [3, 1], [6, 2], [11, 3]]];
 const ROLE = ["shift", "mirror", "turn", "mirror"];
@@ -53,7 +80,7 @@ const fq = n => BASE * Math.pow(2, n / 12), pcOf = n => ((n % 12) + 12) % 12;
 const near = (n, around) => n + 12 * Math.round((around - n) / 12);
 const semi = (K, d, k) => { const x = d + k; return K.pc + K.S[((x % 7) + 7) % 7] + 12 * Math.floor(x / 7); };
 const tonic = (K, d) => pcOf(semi(K, d, 0));
-const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${NAMES[K.set][((d % 7) + 7) % 7]}`;
+const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${K.nm[((d % 7) + 7) % 7]}`;
 const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const MAXV = 56;
 // the load governor's steps: voices, effects across the buses, and whether the sound evolves (a phone that can't keep up
@@ -308,7 +335,9 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "resume") this.resumeAt = Math.max(0, d.bar | 0);
     else if (d.t === "gate") this.gates[d.i] = d.v;
     else if (d.t === "level") this.levels[d.i] = d.v;
-    else if (d.t === "jump") { if (this.st) this.st.jump = true; }
+    else if (d.t === "jump") { if (this.st) this.st.fill = true; }   // the field found something: a fill, not a new section
+    else if (d.t === "heat") { if (Array.isArray(d.h) && d.h.length === 12) { const first = !this.heat; this.heat = d.h.map(v => Math.max(0, Math.min(1, +v || 0))); if (first) { const hot = this.heat.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, i]) => NOTE[i]); this.say(`the memory's heat leans the band toward ${hot.join(", ")}`); } } }
+    else if (d.t === "next") { if (this.st) { this.st.nextSong = true; } }
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
     else if (d.t === "div") this.sim.div = d.v;
     else if (d.t === "sim") { Object.assign(this.sim, d.s, { seen: true }); this.mel.target = 1.3 + 1.1 * this.sim.cx; this.drum.target = 1.1 + 0.9 * this.sim.cx; }
@@ -382,11 +411,13 @@ class Band extends AudioWorkletProcessor {
   }
   say(msg) { this.port.postMessage({ t: "evo", msg }); }
   // every bar: families change in turn (each role on its own clock), the kit every 32 bars
-  soundBar(bar) {
-    if (this.sb0 == null) { this.sb0 = bar; this.pat.forEach((P, r) => { P.since = bar + 6 - ((r * 7) % 13); }); this.kitSince = bar; }   // each role on its own clock from the start
-    for (let r = 0; r < ROLES.length; r++) { const P = this.pat[r]; if (bar - P.since < 16 + ((r * 5) % 7)) continue;
+  // (now only when a new song starts, so a song keeps its sounds from start to end; the first song keeps the band's)
+  soundBar(bar, newSong) {
+    if (this.sb0 == null) { this.sb0 = bar; this.kitSince = bar; return; }
+    if (!newSong) return;
+    for (let r = 0; r < ROLES.length; r++) { const P = this.pat[r];
       const fams = ROLE_FAMS[r].filter(f => f !== P.fam), use = this.famUse[r]; fams.sort((a, b) => ((use[a] ?? -1e9) - (use[b] ?? -1e9)) || (this.er() - 0.5)); this.setFam(r, fams[0], bar); }
-    if (bar - this.kitSince >= 32) { const ks = Object.keys(KITS).filter(k => k !== this.kitFam), k = ks[(this.er() * ks.length) | 0], pool = this.gs && this.gs[`kit:${k}`]; this.kitFam = k; this.kit = kitSafe(pool && pool.g, k); this.kitSince = bar; this.kitFit = pool && typeof pool.f === "number" ? pool.f : NaN; this.say(`the drums change kit to ${k}`); }
+    { const ks = Object.keys(KITS).filter(k => k !== this.kitFam), k = ks[(this.er() * ks.length) | 0], pool = this.gs && this.gs[`kit:${k}`]; this.kitFam = k; this.kit = kitSafe(pool && pool.g, k); this.kitSince = bar; this.kitFit = pool && typeof pool.f === "number" ? pool.f : NaN; this.say(`the drums change kit to ${k}`); }
   }
   // what's sounding, for the roughness: each note's role, pitch and when it can be heard
   heard(role, f, t0, t1) { this.played.push({ role, f, t0, t1 }); if (this.played.length > 320) this.played.splice(0, 80); }
@@ -571,45 +602,77 @@ class Band extends AudioWorkletProcessor {
       let n = i ? p + 12 * Math.round((o[i - 1] + step - p) / 12) : near(p, around); if (n > around + 14) n -= 12; if (n < around - 12) n += 12; o.push(n); }
     return o;
   }
-  lineFor(i, B) { if (B.lines[i]) return B.lines[i]; const anc = tonic(B.K, B.K.home), pcs = B.notes.map(pcOf), around = [12, 19, 24, 16][i % 4]; return (B.lines[i] = this.realise(this.turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around))); }
+  lineFor(i, B) { if (B.lines[i]) return B.lines[i]; if (B.K.pent) { const L = this.lineRaw(i, B).map(n => snapTo(n, B.K.P)); return (B.lines[i] = L); } return (B.lines[i] = this.lineRaw(i, B)); }
+  lineRaw(i, B) { const anc = tonic(B.K, B.K.home), pcs = B.notes.map(pcOf), around = [12, 19, 24, 16][i % 4]; return (B.lines[i] = this.realise(this.turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around))); }
   retune(K) { const h = near(semi(K, K.home, 0), -10); this.rz.ft = fq(h); this.rz.glk = 0.0005; let kf = fq(h); while (kf > 62) kf /= 2; while (kf < 40) kf *= 2; this.kickF = kf; let cf = fq(h); while (cf < 100) cf *= 2; while (cf > 200) cf /= 2; this.keyF = cf; }
+  // ----- songs. A song keeps one invented scale, one home key, one tempo and one motif from its intro to its outro; its
+  // parts are fixed when it starts. Each part plays the motif in one of the scale's modes (the build and the break in
+  // others than home), the calm parts keep to the pentatonic, and the last full part lifts a whole tone. A new song
+  // walks to a new key (by a fifth, a fourth, a step or a third, avoiding the last few) so over time it goes through
+  // all twelve. Songs follow from the field's seed, so a reload carries on in the same song; Next starts the next one.
+  makeSong(k, prev) {
+    const rnd = mulberry32((this.seed * 31 + k * 104729 + 7) >>> 0), recent = prev ? prev.recent : [];
+    let S = SCALES7[(rnd() * SCALES7.length) | 0]; for (let i = 0; i < 6 && prev && recent.slice(-2).some(r => r.sc === S.join(",")); i++) S = SCALES7[(rnd() * SCALES7.length) | 0];
+    let pc = this.T; if (prev) { const steps = [7, 5, 2, 10, 3, 9, 4, 8]; for (let i = 0; i < 8; i++) { pc = (prev.pc + steps[(rnd() * steps.length) | 0]) % 12; if (!recent.slice(-3).some(r => r.pc === pc)) break; } }
+    // the pentatonic: take out the two notes (never the home or its fifth) that leave the fewest semitones next to each other
+    const five = S.indexOf(7), cands = []; for (let i = 1; i < 7; i++) for (let j = i + 1; j < 7; j++) { if (i === five || j === five) continue; const P = S.filter((_, q) => q !== i && q !== j); let semis = 0; for (let q = 0; q < 5; q++) if (((P[(q + 1) % 5] - P[q] + 12) % 12) === 1) semis++; cands.push({ P, semis, r: rnd() }); }
+    cands.sort((a, b) => a.semis - b.semis || a.r - b.r); const P = cands[0].P;
+    // the other modes it visits: those whose home also has a perfect fifth above it
+    const fifths = [1, 2, 3, 4, 5, 6].filter(d => ((S[(d + 4) % 7] - S[d] + 12) % 12) === 7); for (let i = fifths.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [fifths[i], fifths[j]] = [fifths[j], fifths[i]]; }
+    const form = SONG_FORMS[(rnd() * SONG_FORMS.length) | 0], bpm = TEMPI[(rnd() * TEMPI.length) | 0];
+    const alt1 = fifths[0] ?? 5, alt2 = fifths[1] ?? fifths[0] ?? 3, lastFull = form.lastIndexOf("full");
+    const modes = form.map((p, i) => p === "build" ? alt1 : p === "break" ? alt2 : 0), lift = form.map((p, i) => i === lastFull ? 2 : 0);
+    const song = { k, S, P, pc, form, bpm, modes, lift, name: scaleName(S), nm: modeNames(S), len: form.length * 8, motif: this.newMotif(rnd), rnd };
+    song.recent = recent.concat([{ sc: S.join(","), pc }]).slice(-6); return song;
+  }
+  // the song playing at a bar, counting songs from the start (used when the band resumes a field)
+  songAt(bar) { let start = 0, prev = null; for (let k = 0; k < 400; k++) { const sg = this.makeSong(k, prev); if (bar < start + sg.len) { sg.start = start; return sg; } start += sg.len; prev = sg; } const sg = this.makeSong(0, null); sg.start = bar; return sg; }
+  startSong(t, bar, k, prev) {
+    const st = this.st, sg = this.makeSong(k, prev); sg.start = bar; st.song = sg; st.bpm = sg.bpm; st.motif = sg.motif;
+    this.soundBar(bar, true);
+    this.say(`a new song: ${NOTE[sg.pc]} ${sg.name}${sg.name.startsWith("invented") ? "" : ""}, pentatonic ${sg.P.map(x => NOTE[(sg.pc + x) % 12]).join(" ")}, ${sg.bpm} BPM, ${sg.form.length} parts (${sg.form.join(", ")})`);
+  }
   playBar(t) {
     const st = this.st;
-    if (st.jump) { st.jump = false; st.bar = (Math.floor(st.bar / 8) + 1) * 8; }
-    const b = st.bar % 8, sec = Math.floor(st.bar / 8);
+    if (!st.song) { const sg = this.songAt(st.bar); st.song = sg; st.bpm = sg.bpm; st.motif = sg.motif; this.soundBar(st.bar, true); this.say(`the song: ${NOTE[sg.pc]} ${sg.name}, ${sg.bpm} BPM, ${sg.form.join(", ")}`); }
+    // the song ends after its last part, or when Next is pressed: the next one starts on this bar
+    if (st.nextSong || st.bar - st.song.start >= st.song.len) { const prev = st.song; st.nextSong = false; this.startSong(t, st.bar, prev.k + 1, prev); }
+    const sg = st.song, sb = st.bar - sg.start, b = sb % 8, si = Math.floor(sb / 8), sec = sg.k * 64 + si;
     if (b === 0 || !st.K) {
-      // every time the plan comes round, the whole journey moves up a fourth, so the keys keep going somewhere new
-      const [set, off, home] = PLAN[sec % PLAN.length], cyc = Math.floor(sec / PLAN.length); st.K = { set, S: SETS[set], pc: (this.T + off + 5 * cyc) % 12, home }; st.rnd = mulberry32((this.seed + sec * 7919) >>> 0); st.motif = this.newMotif(st.rnd); st.ansD = null; st.call = null; this.retune(st.K);
-      // the tempo holds through a song (intro to break), so a build drops into its full part at the same speed; it can
-      // change only at the start and after a break, where a new song begins
-      if (!st.part || st.part === "break") st.bpm = TEMPI[(this.seed + sec * 3 + (sec >> 2)) % 4]; const pl = POLY[st.bpm]; st.poly = st.rnd() < 0.6 ? pl[(st.rnd() * pl.length) | 0] : 0; st.polyNext = t; st.secT = t;
-      this.dr.pend = { at: t, F: 50 + st.bpm / 60 };   // switches when this section actually starts
-      // the next part of the song: of the two that can follow (the livelier first), the livelier when the field has energy
-      const S0 = this.sim, e = Math.max(0, Math.min(1, 0.5 * Math.min(1, S0.live / 30) + 0.5 * S0.cx - 0.4 * S0.stuck));
-      const prev = st.part, nx = prev ? FORM[prev].next : ["intro"], pick = nx.length < 2 ? nx[0] : st.rnd() < 0.35 + 0.5 * e ? nx[0] : nx[1];
-      st.part = pick; if (prev && prev !== pick) this.say(`the song moves on: ${prev} to ${pick}`);
+      const part = sg.form[si], lift = sg.lift[si];
+      st.K = { S: sg.S, pc: (sg.pc + lift) % 12, home: sg.modes[si], name: sg.name, nm: sg.nm, pent: PENT_PARTS.has(part), P: new Set(sg.P.map(x => (sg.pc + lift + x) % 12)) };
+      st.rnd = mulberry32((this.seed + sec * 7919) >>> 0); st.ansD = null; st.call = null; this.retune(st.K);
+      const pl = POLY[st.bpm]; st.poly = st.rnd() < 0.6 ? pl[(st.rnd() * pl.length) | 0] : 0; st.polyNext = t; st.secT = t;
+      if (st.bpm !== st.lastBpm) { this.dr.pend = { at: t, F: 50 + st.bpm / 60 }; st.lastBpm = st.bpm; }   // switches when this section actually starts
+      // the drum pattern holds for the section (chosen through the damper), with a fill at its end
+      st.dk = this.drum.choose(this.dvar, v => v !== 5 && (v !== 2 || st.bpm >= 120) && (v !== 6 || !!st.poly) && (v !== 7 || part === "groove" || part === "outro"), st.rnd); this.dvar = st.dk;
+      const prev = st.part; st.part = part;
+      if (prev && prev !== part && si > 0) this.say(`the song moves on: ${prev} to ${part}${sg.modes[si] ? `, in ${modeName(st.K, sg.modes[si])}` : ""}${lift ? ", lifted a whole tone" : ""}${st.K.pent ? " (pentatonic)" : ""}`);
     }
     BAR = 240 / st.bpm; SX = BAR / 16;
     // the part's mix for this bar: an intro brings the lead in halfway, a build's last bar drops the kick for the drop
-    const F = FORM[st.part || "verse"], fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : F.lead, dropOut = st.part === "build" && b === 7;
+    const F0 = FORM[st.part || "verse"], F = st.part === "outro" && b >= 4 ? { ...F0, dr: 0, bass: b < 6 ? 1 : 0, arp: 0.2 } : F0;
+    const fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : st.part === "outro" && b === 7 ? 0 : F.lead, dropOut = st.part === "build" && b === 7, reg = LEAD_REG[st.part] ?? 24;
     const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home); let d, notes, how;
     if (call) {
-      d = K.home + CALLS[(b >> 1) % 4]; const top = near(semi(K, d, 0), 24), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
+      d = K.home + CALLS[(b >> 1) % 4]; const top = near(semi(K, d, 0), reg), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
       notes = b === 4 ? ks.map(k => top + k) : ks.map(k => semi(K, d, k) + top - semi(K, d, 0));
       how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif";
-      if (b === 0 || b === 2) { notes = this.damperLine(K, d, M, top); how = `the damper: rank ${this.mel.rank.toFixed(1)}, chaos ${this.mel.chaos.toFixed(2)} bits`; } st.call = { d, notes, b };
+      if (b === 0 || b === 2) { notes = this.damperLine(K, d, M, top); how = `the damper: rank ${this.mel.rank.toFixed(1)}, chaos ${this.mel.chaos.toFixed(2)} bits`; }
+      if (K.pent) notes = notes.map(n => snapTo(n, K.P)); st.call = { d, notes, b };
     } else {
       const c = st.call, pcs = c.notes.map(pcOf), sp = this.shape(pcs, anc), rule = Math.abs(sp.wind) >= 2 ? "mirror" : sp.diag >= 0.5 ? "turn" : "shift";
       const ap = this.turned(pcs, anc, rule), end = ap[ap.length - 1];
-      if (b === 7) d = K.home; else d = [4, 3, 5].map(x => c.d + x).filter(x => st.ansD == null || (((x - st.ansD) % 7) + 7) % 7).sort((x, y) => tdist(tonic(K, x), end) - tdist(tonic(K, y), end))[0];
-      st.ansD = d; ap[ap.length - 1] = tonic(K, d); notes = this.realise(ap, c.notes, K, b === 3, near(semi(K, d, 0), 24));
+      if (b === 7) d = K.home; else d = [4, 3, 5].map(x => c.d + x).filter(x => st.ansD == null || (((x - st.ansD) % 7) + 7) % 7).sort((x, y) => (tdist(tonic(K, x), end) - 1.5 * this.hot(tonic(K, x))) - (tdist(tonic(K, y), end) - 1.5 * this.hot(tonic(K, y))))[0];
+      st.ansD = d; ap[ap.length - 1] = tonic(K, d); notes = this.realise(ap, c.notes, K, b === 3 && !K.pent, near(semi(K, d, 0), reg)); if (K.pent) notes = notes.map(n => snapTo(n, K.P));
       how = rule === "mirror" ? `the call wound ${sp.wind > 0 ? "counter-clockwise" : "clockwise"} round ${NOTE[anc]}, so the answer winds back the other way` : rule === "turn" ? `the call ran diagonal, so the answer turns a quarter round ${NOTE[anc]}` : `the call's moves, made again from the far side of ${NOTE[anc]}`;
     }
     const B = { t, K, d, notes, lines: [], call, n: st.bar, chord: [0, 2, 4].map(k => pcOf(semi(K, d, k))), SX };
     st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
     // the drums: a pattern a bar, chosen through the damper too (a fill only at a section's end, half-time only when it's
     // quick, poly hats only when there's a polytempo running)
-    const dk = this.drum.choose(this.dvar, v => (v !== 5 || b === 7) && (v !== 2 || st.bpm >= 120) && (v !== 6 || !!st.poly) && (v !== 7 || b === 0), st.rnd); this.dvar = dk;
+    // the section's pattern every bar; a fill on its last bar (in the louder parts), or when the field asks for one
+    const dk = (b === 7 && F.dr >= 2) || st.fill ? 5 : st.dk; st.fill = false;
     const DP = DRUMS[dk][1]; st.drumName = DRUMS[dk][0];
     if (F.dr >= 2) for (const [kind, steps] of Object.entries(DP)) if (Array.isArray(steps)) for (const p of steps) { if (dropOut && kind === "k" && p >= 8) continue; this.drumAt(t + p * SX, kind, kind === "g" ? 0.35 : kind === "h" ? (p % 4 === 0 ? 0.9 : 0.6) : 1); }
     if (F.dr === 1) { for (const p of [0, 8]) this.drumAt(t + p * SX, "k", 0.8); for (const p of [2, 6, 10, 14]) this.drumAt(t + p * SX, "h", 0.5); if (b === 7) this.drumAt(t + 12 * SX, "s", 0.5); }
@@ -619,8 +682,7 @@ class Band extends AudioWorkletProcessor {
     // the drop: the full part lands on a kick and an open hat together
     if (st.part === "full" && b === 0) this.drumAt(t, "o", 1);
     if (F.dr >= 2 && DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
-    this.port.postMessage({ t: "bar", part: st.part, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
-    this.soundBar(st.bar);
+    this.port.postMessage({ t: "bar", part: st.part, song: { k: sg.k, bar: sb, len: sg.len, scale: K.name, pc: K.pc, pent: K.pent, steps: stepsOf(sg.S), P: [...K.P] }, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${K.name}${K.pent ? " (pentatonic)" : ""}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
     if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { role: R_TICK, d: 0.12, g: 0.03, pan: 0.6, layer: 9 }); st.polyNext += iv; } }
@@ -671,7 +733,8 @@ class Band extends AudioWorkletProcessor {
       if (engW) { let k = 0; for (const [p] of pegHits(G[1].T, G[1].pegs, P0, PERBAR, [])) { const rev = Math.floor(p / G[1].T);
         this.tone(t + (p - P0) * tk, this.here([0, 2, 4][(rev + k++) % 3] + 7, 24), { role: R_GEARS, d: BAR / 3, g: 0.05, pan: -0.5, layer: 11 }); } }
       if (engD) for (const [p, q] of pegHits(G[2].T, G[2].pegs, P0, PERBAR, [])) { const rev = Math.floor(p / G[2].T), mesh = mh.some(([m]) => Math.abs(m - p) < 20);
-        this.tone(t + (p - P0) * tk, this.here((rev + 3 * q) % 7, 19), { role: R_GEARS, d: SX * 3, g: mesh ? 0.05 : 0.026, pan: 0.5, vel: mesh ? 0.95 : 0.45, layer: 12 }); }
+        const deg = this.heat ? this.hotDeg(K, d, (rev + q) % 3) : (rev + 3 * q) % 7;
+        this.tone(t + (p - P0) * tk, this.here(deg, 19), { role: R_GEARS, d: SX * 3, g: mesh ? 0.05 : 0.026, pan: 0.5, vel: mesh ? 0.95 : 0.45, layer: 12 }); }
       // the page draws the train from this
       this.port.postMessage({ t: "gears", n: st.bar, t0: t, BAR, eng: [1, engW ? 1 : 0, engD ? 1 : 0], gears: this.gearsSent ? null : G.map(g => ({ T: g.T, pegs: g.pegs, name: g.name })) }); this.gearsSent = true;
     }
@@ -691,6 +754,9 @@ class Band extends AudioWorkletProcessor {
     const tb = TIMBRE[p.i % 4];
     this.tone(at, fq(n), { role: 3 + (p.i % 4), d: tb.d, pan: p.pan, g: tb.g * (1 - 0.6 * p.far) * (this.levels[p.i] ?? 1), layer: p.i });
   }
+  // how hot a note is in the memory (0 without the heat), and the bar's scale degree whose note is the n-th hottest
+  hot(pc) { return this.heat ? this.heat[pc] || 0 : 0; }
+  hotDeg(K, d, n) { const ds = [0, 1, 2, 3, 4, 5, 6].map(k => [this.hot(pcOf(semi(K, d, k))), k]).sort((a, b) => b[0] - a[0]); return ds[Math.min(n, 6)][1]; }
   here(k, around) { const c = this.st && this.st.cur; if (!c) return fq(around + [0, 2, 3, 5, 7, 8, 10][((k % 7) + 7) % 7] + 12 * Math.floor(k / 7)); return fq(semi(c.K, c.d, k) + near(semi(c.K, c.d, 0), around) - semi(c.K, c.d, 0)); }
   // what the field did: discoveries ring a chord, bans thud, rule changes run up the mode, a shared find swells
   stat(s) {

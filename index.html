@@ -112,6 +112,9 @@ h3{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;col
 .stats dd.hot{color:var(--echo)}
 
 .mem canvas{width:100%;max-width:300px;aspect-ratio:1;image-rendering:pixelated;display:block;border:1px solid var(--rule);background:var(--void)}
+.memwrap{position:relative;width:100%;max-width:300px}
+.mem canvas#torusc{position:absolute;inset:0;border:0;background:transparent;image-rendering:auto;pointer-events:none}
+.torkey{font:11px/1.4 var(--mono);color:var(--dim, #9aa3b5);margin:6px 0 0;max-width:300px}
 .cap{color:var(--dim);font-size:12.5px;margin:10px 0 0;max-width:62ch}
 
 .btns{display:flex;flex-wrap:wrap;gap:8px}
@@ -356,8 +359,9 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="More">
     <div class="sheetbox">
       <button id="mSound" type="button" aria-pressed="false">Sound</button>
-      <button id="mBake" type="button">Bake</button>
+      <button id="mNext" type="button">Next song</button>
       <button id="mDraw" type="button" class="wide">Draw like it</button>
+      <button id="mBake" type="button">Bake</button>
       <button id="mStill" type="button">Save picture</button>
       <button id="mSkip" type="button">New field</button>
       <button id="mView" type="button">Change view</button>
@@ -427,7 +431,8 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 
     <section class="mem">
       <h2>Phase memory <span id="memPct">0</span></h2>
-      <canvas id="memmap" width="128" height="128"></canvas>
+      <div class="memwrap"><canvas id="memmap" width="128" height="128"></canvas><canvas id="torusc" width="300" height="300" aria-label="The band's chord torus over the memory"></canvas></div>
+      <p class="torkey" id="torKey"></p>
     </section>
 
     <section>
@@ -3232,6 +3237,58 @@ function setIllusion(v) {
 // comes round again, the page reads that row's pixels back, turns the colours into notes and hands them to the band,
 // which plays them as a canon seven bars on. The band keeps no copy. The picture is saved, so the memory survives a
 // reload, and it is drawn on the master gear as its rim, each bar's row in its seventh of the wheel.
+// ----- the chord torus over the memory. The band's twelve notes sit on a 3 × 4 grid that wraps at its edges (across, up
+// a major third; down, up a minor third), the same torus its calls and answers move on. It's drawn over the phase
+// memory map, one copy of the torus across the whole map, so every note owns a block of the memory's cells: the two
+// line up and can be read together. On it: the song's scale (bright names), its pentatonic (rings), the chord playing
+// (filled), its home (a larger ring), and the path the chords have travelled (a line, taking the short way round the
+// torus). Each note's heat is how full its block of the memory is; the heat goes to the band, which leans its answers'
+// keys and the drifter's notes toward the hottest notes, so where the field is busy is where the music goes.
+const TORUS = (() => {
+  const NN = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"], tpc = (u, v) => (((4 * u + 3 * v) % 12) + 12) % 12;
+  const UV = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 4; v++) UV[tpc(u, v)] = [u, v];
+  const wrap = (x, n) => { x = ((x % n) + n) % n; return x > n / 2 ? x - n : x; };
+  const col = (pc, a) => { const h = ((pc * 7) % 12) / 12, f = k => { const t = (k + h * 6) % 6; return Math.round(255 * Math.max(0, Math.min(1, Math.abs(t - 3) - 1))); }; return `rgba(${f(0)},${f(4)},${f(2)},${a})`; };
+  const st = { path: [], chord: [], home: null, scale: new Set(), pent: new Set(), heat: null, sentAt: 0, key: "" };
+  function bar(d) {
+    const sg = d.song, steps = sg.steps.split("·").map(Number), S = [0]; for (let i = 0; i < 6; i++) S.push(S[i] + steps[i]);
+    st.scale = new Set(S.map(x => (sg.pc + x) % 12)); st.pent = new Set(sg.P || []); st.chord = d.chord || []; st.home = d.pc; st.key = `${d.log && d.log.key} · ${d.log && d.log.mode} · song bar ${sg.bar + 1} of ${sg.len}${d.part ? " · " + d.part : ""}`;
+    if (st.path[st.path.length - 1] !== d.pc) { st.path.push(d.pc); if (st.path.length > 10) st.path.shift(); }
+    draw();
+  }
+  function heat(map) {
+    const w = map.w, D = map.data, sum = new Float32Array(12), n = new Float32Array(12);
+    // only the cells the field has (the memory of a round table is a disc): a note whose block is all outside gets a middling heat
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4, m = Math.max(D[o], D[o + 1], D[o + 2]); if (m < 6) continue; const pc = tpc(Math.floor(x * 3 / w), Math.floor(y * 4 / w)); sum[pc] += m / 255; n[pc]++; }
+    const h0 = Array.from(sum, (v, i) => n[i] > 8 ? v / n[i] : -1), have = h0.filter(v => v >= 0), lo = have.length ? Math.min(...have) : 0, hi = have.length ? Math.max(...have) : 1;
+    st.heat = h0.map(v => v < 0 ? 0.5 : +(hi > lo ? (v - lo) / (hi - lo) : 0.5).toFixed(3));
+    const now = performance.now(); if (SFX.on() && now - st.sentAt > 2000) { st.sentAt = now; SFX.heat(st.heat); }
+    draw();
+  }
+  function draw() {
+    const c = $("torusc"); if (!c || c.offsetParent === null) return; const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round((c.clientWidth || 300) * dpr);
+    if (c.width !== W) c.width = c.height = W; const x = c.getContext("2d"), cw = W / 3, ch = W / 4, P = pc => [(UV[pc][0] + 0.5) * cw, (UV[pc][1] + 0.5) * ch];
+    // a dark veil, so the torus reads over a bright memory
+    x.clearRect(0, 0, W, W); x.fillStyle = "rgba(5,6,10,0.45)"; x.fillRect(0, 0, W, W); x.lineWidth = Math.max(1, dpr); x.strokeStyle = "rgba(255,255,255,0.22)";
+    for (let u = 1; u < 3; u++) { x.beginPath(); x.moveTo(u * cw, 0); x.lineTo(u * cw, W); x.stroke(); } for (let v = 1; v < 4; v++) { x.beginPath(); x.moveTo(0, v * ch); x.lineTo(W, v * ch); x.stroke(); }
+    // the chord: its notes filled in their colours (round the circle of fifths, as the song memory paints them)
+    for (const pc of st.chord) { const [px, py] = P(pc); x.fillStyle = col(pc, 0.38); x.beginPath(); x.arc(px, py, ch * 0.34, 0, 7); x.fill(); }
+    // the path: each move the short way round the torus; a move across an edge is drawn leaving one side and arriving
+    // at the other
+    for (let i = 1; i < st.path.length; i++) { const a = st.path[i - 1], b = st.path[i], [ua, va] = UV[a], du = wrap(UV[b][0] - ua, 3), dv = wrap(UV[b][1] - va, 4), A = P(a), B = P(b), al = 0.15 + 0.6 * i / st.path.length;
+      x.strokeStyle = `rgba(255,255,255,${al})`; x.lineWidth = 2 * dpr; x.beginPath(); x.moveTo(A[0], A[1]); x.lineTo(A[0] + du * cw, A[1] + dv * ch); x.stroke();
+      if (A[0] + du * cw !== B[0] || A[1] + dv * ch !== B[1]) { x.beginPath(); x.moveTo(B[0] - du * cw, B[1] - dv * ch); x.lineTo(B[0], B[1]); x.stroke(); } }
+    x.textAlign = "center"; x.textBaseline = "middle";
+    for (let pc = 0; pc < 12; pc++) { const [px, py] = P(pc), inS = st.scale.has(pc), hv = st.heat ? st.heat[pc] : 0;
+      if (st.pent.has(pc)) { x.strokeStyle = "rgba(255,255,255,0.55)"; x.lineWidth = 1.5 * dpr; x.beginPath(); x.arc(px, py, ch * 0.24, 0, 7); x.stroke(); }
+      if (pc === st.home) { x.strokeStyle = col(pc, 0.95); x.lineWidth = 2.5 * dpr; x.beginPath(); x.arc(px, py, ch * 0.42, 0, 7); x.stroke(); }
+      x.font = `${inS ? 700 : 400} ${Math.round(ch * 0.26)}px ui-monospace, monospace`; x.lineJoin = "round"; x.lineWidth = 3 * dpr; x.strokeStyle = "rgba(5,6,10,0.85)"; x.strokeText(NN[pc], px, py); x.fillStyle = inS ? "rgba(255,255,255,0.97)" : "rgba(255,255,255,0.4)"; x.fillText(NN[pc], px, py);
+      // the note's heat: a bar under its name
+      if (hv > 0) { x.fillStyle = "rgba(255,200,120,0.7)"; x.fillRect(px - cw * 0.3, py + ch * 0.22, cw * 0.6 * hv, Math.max(2, ch * 0.04)); } }
+    const k = $("torKey"); if (k && st.key) k.textContent = st.key;
+  }
+  return { bar, heat, draw };
+})();
 const SONGMEM = (() => {
   const c = document.createElement("canvas"); c.width = 16; c.height = 7; const x = c.getContext("2d", { willReadFrequently: true });
   x.fillStyle = "#000"; x.fillRect(0, 0, 16, 7);
@@ -3298,7 +3355,7 @@ function drawGears() {
   const bar = Math.floor(P / 720), turn = Math.floor(P / 5040) % 137, cyc = (P % (5040 * 137)) / (5040 * 137);
   x.strokeStyle = "rgba(255,240,200,0.5)"; x.lineWidth = 0.6 * u; x.beginPath(); x.arc(cx, cy, R + 12 * u, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * cyc); x.stroke(); x.lineWidth = 0.25 * u;
   x.fillStyle = "rgba(230,234,244,0.92)"; x.textAlign = "left";
-  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars${GEARV.part ? ` · ${GEARV.part}` : ""}`, 4 * u, 6 * u);
+  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars${GEARV.part ? ` · ${GEARV.part}` : ""}${GEARV.song ? ` · song bar ${GEARV.song.bar + 1} of ${GEARV.song.len}` : ""}`, 4 * u, 6 * u);
   // the instruments as nodes, sized by how loud each bus is now, named with the family each plays
   const lv = GEARV.lv || [], fam = GEARV.fams || [], names = ["lead", "keys", "arp", "layers", "drums", "bass"], who = [fam[0], fam[1], fam[2], fam[3], GEARV.kit, fam[8]], mx = Math.max(1e-4, ...lv);
   x.textAlign = "center";
@@ -3616,7 +3673,7 @@ function memoSync() {
 function onMem(m) {
   if (!view || m.id !== view.id) return;
   if (memc.width !== m.map.w) { memc.width = memc.height = m.map.w; }
-  mctx.putImageData(new ImageData(m.map.data, m.map.w, m.map.w), 0, 0); memoSync();
+  mctx.putImageData(new ImageData(m.map.data, m.map.w, m.map.w), 0, 0); memoSync(); TORUS.heat(m.map);
   if (m.needles && view.gl) m.needles.forEach((nd, i) => {
     const L = view.layers[i]; if (!L || !L.nd) return; L.ndData = nd; GLR.ndlDirty = true;
     if (GLR.ok && !GLR.lost) uploadNeedles(L, nd);
@@ -6046,7 +6103,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; if (d.song) { GEARV.song = d.song; TORUS.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
@@ -6117,10 +6174,12 @@ const SFX = (() => {
     const L = B.BAR || BAR; return { now, t0: B.t0, BAR: L, bpm: B.bpm, p: Math.min(1, (now - B.t0) / L), call: B.call, pc: B.pc, bar: B.n, beats: B.n * 4 + (now - B.t0) / (L / 4), chord: B.chord, key: B.key };
   }
   const jump = () => send({ t: "jump" });
+  const next = () => send({ t: "next" });
+  const heat = h => send({ t: "heat", h });
   const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };
   const level = (i, v) => { v = Math.round(v * 20) / 20; if (levels[i] !== v) { levels[i] = v; send({ t: "level", i, v }); } };
   const room = a => send({ t: "room", a });
-  return { enable, segs, stats, ctx, route, clock, jump, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
+  return { enable, segs, stats, ctx, route, clock, jump, next, heat, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
 })();
 window.setSound = v => setSound(v);
 function setSound(v) {
@@ -6231,6 +6290,9 @@ function panelOpen(v) { document.body.classList.toggle("more", v); $("panelClose
 $("dMore").addEventListener("click", () => { dockSync(); sheet($("sheet").hidden); });
 $("sheet").addEventListener("click", e => { if (e.target.id === "sheet") sheet(false); });
 $("mSound").addEventListener("click", () => { setSound(!SFX.on()); dockSync(); });
+// Next song: pressing it is asking for sound, so it turns sound on if it's off; otherwise the band starts its next song
+// on the next bar
+$("mNext").addEventListener("click", () => { if (!SFX.on()) { setSound(true); dockSync(); return; } SFX.next(); if (view) log(view.id, "next song: the band starts a new one on the next bar"); });
 $("mBake").addEventListener("click", () => { sheet(false); openBake(); });
 $("mStill").addEventListener("click", () => { sheet(false); saveStill(); });
 // a drawing in the hand of the latest moment complexity emerged (or of the field as it is now, if none has yet)
