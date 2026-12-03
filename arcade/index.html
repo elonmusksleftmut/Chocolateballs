@@ -212,7 +212,11 @@ function drawLogo(cv, text, seed, sub) {
 // ================= the hall =================
 const UI = { screen: "menu", voice: store.get("voice", false), ac: null };
 function blip(f, d = 0.08, type = "square", g = 0.05) {
-  if (!UI.voice) return; try { if (!UI.ac) UI.ac = new (window.AudioContext || window.webkitAudioContext)(); const t = UI.ac.currentTime, o = UI.ac.createOscillator(), v = UI.ac.createGain(); o.type = type; o.frequency.value = f * 420 / 440; v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(UI.ac.destination); o.start(t); o.stop(t + d + 0.02); } catch (e) {}
+  if (!UI.voice) return; try { if (!UI.ac) UI.ac = new (window.AudioContext || window.webkitAudioContext)(); const t = UI.ac.currentTime, o = UI.ac.createOscillator(), v = UI.ac.createGain(); o.type = type; o.frequency.value = f * 420 / 440;
+    // how hard it's pressed: a beat LFO and an eighth LFO at 120 BPM, drifting; hard is louder, brighter, rings longer
+    const p = t / 2, vel = Math.max(0.2, Math.min(1, 0.62 + 0.12 * Math.cos(2 * Math.PI * p * 4) + 0.1 * Math.cos(2 * Math.PI * p * 8) * (0.7 + 0.3 * Math.sin(p / 8)) + 0.1 * Math.cos(2 * Math.PI * p)));
+    d *= 0.55 + 1.1 * vel; g *= 0.45 + 0.75 * vel; const lp = UI.ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.min(16000, f * (2 + 14 * vel));
+    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + 0.002 + 0.02 * (1 - vel)); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(lp); lp.connect(v); v.connect(UI.ac.destination); o.start(t); o.stop(t + d + 0.02); } catch (e) {}
 }
 function speak(text, pitch = 1.3, rate = 1.1) { if (!UI.voice || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.pitch = pitch; u.rate = rate; speechSynthesis.speak(u); }
 function toast(t, ms = 1800) { const o = document.querySelector(".toast"); if (o) o.remove(); const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), ms); }

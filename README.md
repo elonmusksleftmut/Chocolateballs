@@ -356,6 +356,8 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - **Hard:** the note comes in at once, with a click whose loudness is the press squared. It is brighter, rings on up to about 1.6 times its written length, and is louder.
   - **Soft:** the attack is up to four times slower, and the note is darker, shorter (down to about half its length) and quieter.
   - **Drums:** the press scales how loud each hit is and how long its decay rings.
+  - **Everywhere:** Free Cable's themes, cues and drums use the same press. Its LFOs are locked to whichever theme is playing, and each octave is offset, so bass, chords and lead lean differently. The Arcade's blips use a simpler version on a 120 BPM grid.
+  - **Voices:** when all 40 are in use, the quietest note that has finished its attack gives way, rather than the oldest, so loud notes aren't cut off. Notes that have faded below hearing are freed early.
   - **Where the press comes from:** five LFOs on the bar's subdivisions: two bars, a bar, a half, a beat and an eighth. Sampled on the sixteenth grid, each alternates hard and soft at its own speed. Their depths drift over eight bars, and each layer and drum is offset from the others. So the downbeat layer leans on the ones, the bass on the offbeats, and the hats get their own groove.
 - **Drums and bass:**
   - **The drums** are synthesised on the audio thread: a kick (a falling sine with a click), a snare (filtered noise over a 185 Hz body) and closed and open hats.

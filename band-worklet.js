@@ -126,7 +126,7 @@ class Band extends AudioWorkletProcessor {
   drumAt(t, kind, vel) { const p = this.press(t, 4 + "kshog".indexOf(kind)); this.q.push({ t, drum: kind, vel: vel * (0.55 + 0.6 * p), dr: 0.6 + 0.8 * p }); }
   start(n) {
     if (n.drum) { this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
-    if (this.v.length >= MAXV) { let k = 0; for (let i = 1; i < this.v.length; i++) if (this.v[i].n > this.v[k].n) k = i; this.v.splice(k, 1); }   // the oldest gives way
+    if (this.v.length >= MAXV) { let k = 0, lo = Infinity; for (let i = 0; i < this.v.length; i++) { const w = this.v[i], q = w.n < w.an ? Infinity : w.env; if (q < lo) { lo = q; k = i; } } this.v.splice(k, 1); }   // the quietest that has finished its attack gives way, so no loud note is cut off
     const p = (n.pan + 1) * Math.PI / 4;
     // envelopes, the FM depth and the glide all run as per-sample multipliers, so nothing costly happens per sample
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
@@ -271,7 +271,7 @@ class Band extends AudioWorkletProcessor {
       this.master += (mT - this.master) * 0.0004;
       let l = 0, r = 0;
       for (let k = this.v.length - 1; k >= 0; k--) {
-        const v = this.v[k]; if (v.n > v.end) { this.v.splice(k, 1); continue; }
+        const v = this.v[k]; if (v.n > v.end || (v.n > v.an && v.env < 2e-5 && v.ck < 1e-6)) { this.v.splice(k, 1); continue; }   // gone below hearing: let it go early
         if (v.n < v.an) v.env += v.ai; else v.env *= v.dec;
         if (v.gf !== 1) v.f *= v.gf;
         let f = v.f;

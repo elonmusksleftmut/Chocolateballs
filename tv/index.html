@@ -831,8 +831,23 @@ let fx = null;
 function fxBus() { if (!ac) return null; if (!fx) { fx = ac.createGain(); fx.gain.value = 0.9; const comp = ac.createDynamicsCompressor(); fx.connect(comp); comp.connect(ac.destination); } return fx; }
 // everything here is tuned to A = 420: every pitch below is written at A = 440 and comes out scaled
 const TUNE = 420 / 440;
-function note(t, f, d, type, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.value = f * TUNE; v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + 0.01); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
-function noiseHit(t, d, f, q, g, out) { const n = Math.ceil(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (rnd() * 2 - 1) * Math.pow(1 - i / n, 2);
+// how hard each key is pressed, as in the band: LFOs on the playing theme's subdivisions (two bars, a bar, a half, a beat,
+// an eighth), their depths drifting over eight bars, each octave offset so bass, chords and lead lean differently. The
+// press shapes the note before its volume, as ratios: soft is slower in, darker, shorter, quieter; hard clicks, rings on
+const PR = [0.5, 1, 2, 4, 8], PW = [0.08, 0.1, 0.12, 0.14, 0.1], PC = { t0: 0, beat: 0.5 };
+function pressClock(t, beat) { PC.t0 = t; PC.beat = beat; }
+function press(t, lane) { const p = (t - PC.t0) / (PC.beat * 4), slow = p / 8; let v = 0.62; for (let k = 0; k < 5; k++) v += PW[k] * (0.7 + 0.3 * Math.sin(2 * Math.PI * (slow + lane * 0.17 + k * 0.23))) * Math.cos(2 * Math.PI * p * PR[k] + lane * 0.35 * k); return Math.max(0.15, Math.min(1, v)); }
+let clickBuf = null;
+function note(t, f, d, type, g, out, vel) {
+  if (vel == null) vel = press(t, Math.round(Math.log2(Math.max(20, f) / 55)));
+  const a = 0.01 * (0.6 + 3.4 * (1 - vel)); d *= 0.55 + 1.1 * vel; g *= 0.45 + 0.75 * vel;
+  const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.value = f * TUNE; v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + Math.min(a, d * 0.5)); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  let src = o; if (type !== "sine") { const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.min(16000, f * TUNE * (2 + 14 * vel)); lp.Q.value = 0.5; o.connect(lp); src = lp; }
+  src.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05);
+  if (vel > 0.5) { if (!clickBuf) { const n = Math.ceil(ac.sampleRate * 0.008); clickBuf = ac.createBuffer(1, n, ac.sampleRate); const x = clickBuf.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); }
+    const c = ac.createBufferSource(), cg = ac.createGain(); c.buffer = clickBuf; cg.gain.value = g * vel * vel * 0.7; c.connect(cg); cg.connect(out); c.start(t); }
+}
+function noiseHit(t, d, f, q, g, out) { const vel = press(t, f > 3000 ? 9 : f > 500 ? 8 : 7); d *= 0.6 + 0.8 * vel; g *= 0.5 + 0.7 * vel; const n = Math.ceil(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (rnd() * 2 - 1) * Math.pow(1 - i / n, 2);
   const s = ac.createBufferSource(), bp = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = q; v.gain.value = g; s.connect(bp); bp.connect(v); v.connect(out); s.start(t); }
 function glide(t, f0, f1, d, type, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0 * TUNE, t); o.frequency.exponentialRampToValueAtTime(f1 * TUNE, t + d); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + d * 0.3); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
 function pad(t, f, d, g, out) { const o = ac.createOscillator(), v = ac.createGain(); o.type = "sine"; o.frequency.value = f * TUNE; v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + d * 0.4); v.gain.linearRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(out); o.start(t); o.stop(t + d + 0.05); }
@@ -842,16 +857,17 @@ function pad(t, f, d, g, out) { const o = ac.createOscillator(), v = ac.createGa
 function themeStyle(style, id, t, out) {
   const r = mul(strHash(id + style)), root = 196 * Math.pow(2, ((strHash(id) % 7) * 2) / 12), hz = (sc, d) => root * Math.pow(2, (sc[((d % sc.length) + sc.length) % sc.length] + 12 * Math.floor(d / sc.length)) / 12);
   const MIN = [0, 2, 3, 5, 7, 8, 10], MAJ = [0, 2, 4, 5, 7, 9, 11], DOR = [0, 2, 3, 5, 7, 9, 10];
-  if (style === "soap") { const beat = 0.9; [[0, 2, 4], [5, 7, 9], [3, 5, 7], [4, 6, 8]].forEach((ch, i) => { for (const d of ch) pad(t + i * beat * 2, hz(MIN, d) / 2, beat * 2.2, 0.04, out); [0, 2, 4, 2].forEach((d, k) => note(t + i * beat * 2 + k * beat / 2, hz(MIN, ch[0] + d + 7), beat * 0.8, "triangle", 0.035, out)); }); return; }
-  if (style === "stage") { const beat = 60 / 168; for (let i = 0; i < 16; i++) { note(t + i * beat / 2, hz(MAJ, [0, 0, 5, 5, 3, 3, 4, 4][(i >> 1) % 8]) / 4 * (i % 2 ? 2 : 1), beat * 0.4, "square", 0.05, out); if (i % 2 === 0) noiseHit(t + i * beat / 2, 0.05, 5000, 1, 0.12, out); }
+  if (style === "soap") { const beat = 0.9; pressClock(t, beat); [[0, 2, 4], [5, 7, 9], [3, 5, 7], [4, 6, 8]].forEach((ch, i) => { for (const d of ch) pad(t + i * beat * 2, hz(MIN, d) / 2, beat * 2.2, 0.04, out); [0, 2, 4, 2].forEach((d, k) => note(t + i * beat * 2 + k * beat / 2, hz(MIN, ch[0] + d + 7), beat * 0.8, "triangle", 0.035, out)); }); return; }
+  if (style === "stage") { const beat = 60 / 168; pressClock(t, beat); for (let i = 0; i < 16; i++) { note(t + i * beat / 2, hz(MAJ, [0, 0, 5, 5, 3, 3, 4, 4][(i >> 1) % 8]) / 4 * (i % 2 ? 2 : 1), beat * 0.4, "square", 0.05, out); if (i % 2 === 0) noiseHit(t + i * beat / 2, 0.05, 5000, 1, 0.12, out); }
     let d = 7; for (let i = 0; i < 8; i++) { d += [2, -1, 1, 3, -2, 1, 2, -3][i]; note(t + i * beat, hz(MAJ, d), beat * 0.8, "sawtooth", 0.035, out); } return; }
-  if (style === "cube") { const beat = 60 / 84; for (let i = 0; i < 8; i++) { const sw = i % 2 ? beat * 0.12 : 0; noiseHit(t + i * beat / 2 + sw, 0.15, i % 4 === 0 ? 90 : 2500, i % 4 === 0 ? 1 : 3, i % 4 === 0 ? 0.6 : 0.08, out); }
+  if (style === "cube") { const beat = 60 / 84; pressClock(t, beat); for (let i = 0; i < 8; i++) { const sw = i % 2 ? beat * 0.12 : 0; noiseHit(t + i * beat / 2 + sw, 0.15, i % 4 === 0 ? 90 : 2500, i % 4 === 0 ? 1 : 3, i % 4 === 0 ? 0.6 : 0.08, out); }
     [[0, 2, 4, 6], [3, 5, 7, 9]].forEach((ch, i) => ch.forEach(d => note(t + i * beat * 2, hz(DOR, d), beat * 1.8, "triangle", 0.025, out))); return; }
-  if (style === "talk") { const beat = 0.42; [[1, 3, 5, 7], [4, 6, 8, 10], [0, 2, 4, 6]].forEach((ch, i) => ch.forEach(d => note(t + i * beat * 2 + 0.01 * d, hz(MAJ, d), beat * 1.9, "triangle", 0.028, out))); for (let i = 0; i < 6; i++) note(t + i * beat, hz(MAJ, [1, 4, 0, 4, 1, 0][i]) / 2, beat * 0.9, "triangle", 0.07, out); return; }
+  if (style === "talk") { const beat = 0.42; pressClock(t, beat); [[1, 3, 5, 7], [4, 6, 8, 10], [0, 2, 4, 6]].forEach((ch, i) => ch.forEach(d => note(t + i * beat * 2 + 0.01 * d, hz(MAJ, d), beat * 1.9, "triangle", 0.028, out))); for (let i = 0; i < 6; i++) note(t + i * beat, hz(MAJ, [1, 4, 0, 4, 1, 0][i]) / 2, beat * 0.9, "triangle", 0.07, out); return; }
   theme(id, t, out);
 }
 function theme(id, t, out) {
   const r = mul(strHash(id + "theme")), root = 196 * Math.pow(2, ((strHash(id) % 7) * 2) / 12), maj = [0, 2, 4, 5, 7, 9, 11], beat = 60 / (118 + (strHash(id) % 24));
+  pressClock(t, beat);
   const prog = [0, 5, 3, 4], hz = d => root * Math.pow(2, (maj[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12);
   prog.forEach((c, i) => { const ti = t + i * beat * 2; note(ti, hz(c) / 2, beat * 1.8, "triangle", 0.12, out); for (const k of [0, 2, 4]) note(ti + beat, hz(c + k), beat * 0.4, "square", 0.025, out); });
   let d = 7 + ((r() * 3) | 0); for (let i = 0; i < 8; i++) { d += [-2, -1, 1, 2, 0, 3][(r() * 6) | 0]; note(t + i * beat, hz(d), beat * 0.9, "square", 0.04, out); }
@@ -861,6 +877,7 @@ function theme(id, t, out) {
 // The scale is a handful of steps of that tuning; drums group the bar in twos and threes; bass on each group, a lead on top.
 function song(s, out, bar) {
   const r = mul(s.seed), t0 = ac.currentTime + 0.1, beat = bar / s.meter, root = 110 * Math.pow(2, (s.seed % 12) / 12), scale = [0];
+  pressClock(t0, beat);
   while (true) { const n = scale[scale.length - 1] + 1 + ((r() * Math.max(2, s.edo / 4)) | 0); if (n >= s.edo) break; scale.push(n); }
   const hz = d => { const n = scale.length, o = Math.floor(d / n); return root * Math.pow(2, (scale[((d % n) + n) % n] + o * s.edo) / s.edo); };
   const groups = []; for (let m = s.meter; m > 0;) { const g = m === 3 || m === 1 ? m : m === 4 ? 2 : r() < 0.5 ? 2 : 3; groups.push(Math.min(g, m)); m -= g; }
