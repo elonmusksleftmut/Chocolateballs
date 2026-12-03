@@ -337,6 +337,7 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "level") this.levels[d.i] = d.v;
     else if (d.t === "jump") { if (this.st) this.st.fill = true; }   // the field found something: a fill, not a new section
     else if (d.t === "heat") { if (Array.isArray(d.h) && d.h.length === 12) { const first = !this.heat; this.heat = d.h.map(v => Math.max(0, Math.min(1, +v || 0))); if (first) { const hot = this.heat.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, i]) => NOTE[i]); this.say(`the memory's heat leans the band toward ${hot.join(", ")}`); } } }
+    else if (d.t === "walk") { const pc = d.pc | 0; if (pc >= 0 && pc < 12) { const first = !this.walk; this.walk = { pc, at: currentTime }; if (first) this.say(`the field's motion walks the torus: the calls follow it (now on ${NOTE[pc]})`); } }
     else if (d.t === "next") { if (this.st) { this.st.nextSong = true; } }
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
     else if (d.t === "div") this.sim.div = d.v;
@@ -655,10 +656,17 @@ class Band extends AudioWorkletProcessor {
     const fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : st.part === "outro" && b === 7 ? 0 : F.lead, dropOut = st.part === "build" && b === 7, reg = LEAD_REG[st.part] ?? 24;
     const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home); let d, notes, how;
     if (call) {
-      d = K.home + CALLS[(b >> 1) % 4]; const top = near(semi(K, d, 0), reg), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
+      d = K.home + CALLS[(b >> 1) % 4]; let walked = null;
+      // where the field's motion has walked the torus: the call (except the section's first) sits on the scale note
+      // nearest to it on the torus, so the motion moves the chords; ties go to the usual progression
+      if (b !== 0 && this.walk && currentTime - this.walk.at < 6) { const wp = this.walk.pc, def = d; let best = d, bd = 1e9;
+        for (let k = 0; k < 7; k++) { const x = K.home + k; if (x === st.lastCallD && k !== CALLS[(b >> 1) % 4]) continue; const e = tdist(tonic(K, x), wp) * 2 + (x === def ? -0.5 : 0) + (tonic(K, x) === wp ? -3 : 0); if (e < bd) { bd = e; best = x; } }
+        d = best; walked = wp; }
+      st.lastCallD = d; const top = near(semi(K, d, 0), reg), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
       notes = b === 4 ? ks.map(k => top + k) : ks.map(k => semi(K, d, k) + top - semi(K, d, 0));
       how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif";
       if (b === 0 || b === 2) { notes = this.damperLine(K, d, M, top); how = `the damper: rank ${this.mel.rank.toFixed(1)}, chaos ${this.mel.chaos.toFixed(2)} bits`; }
+      if (walked != null) how += `; the walk is on ${NOTE[walked]}, so the call sits on ${NOTE[tonic(K, d)]}`;
       if (K.pent) notes = notes.map(n => snapTo(n, K.P)); st.call = { d, notes, b };
     } else {
       const c = st.call, pcs = c.notes.map(pcOf), sp = this.shape(pcs, anc), rule = Math.abs(sp.wind) >= 2 ? "mirror" : sp.diag >= 0.5 ? "turn" : "shift";

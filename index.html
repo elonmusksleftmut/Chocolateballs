@@ -113,6 +113,7 @@ h3{font:600 10px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;col
 
 .mem canvas{width:100%;max-width:300px;aspect-ratio:1;image-rendering:pixelated;display:block;border:1px solid var(--rule);background:var(--void)}
 .memwrap{position:relative;width:100%;max-width:300px}
+.mem canvas#donut{aspect-ratio:auto;height:auto;image-rendering:auto;margin-top:8px;background:#05060a}
 .mem canvas#torusc{position:absolute;inset:0;border:0;background:transparent;image-rendering:auto;pointer-events:none}
 .torkey{font:11px/1.4 var(--mono);color:var(--dim, #9aa3b5);margin:6px 0 0;max-width:300px}
 .cap{color:var(--dim);font-size:12.5px;margin:10px 0 0;max-width:62ch}
@@ -433,6 +434,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <h2>Phase memory <span id="memPct">0</span></h2>
       <div class="memwrap"><canvas id="memmap" width="128" height="128"></canvas><canvas id="torusc" width="300" height="300" aria-label="The band's chord torus over the memory"></canvas></div>
       <p class="torkey" id="torKey"></p>
+      <canvas id="donut" width="300" height="216" aria-label="The chord torus as a donut, with the walkers on it"></canvas>
     </section>
 
     <section>
@@ -3237,57 +3239,95 @@ function setIllusion(v) {
 // comes round again, the page reads that row's pixels back, turns the colours into notes and hands them to the band,
 // which plays them as a canon seven bars on. The band keeps no copy. The picture is saved, so the memory survives a
 // reload, and it is drawn on the master gear as its rim, each bar's row in its seventh of the wheel.
-// ----- the chord torus over the memory. The band's twelve notes sit on a 3 × 4 grid that wraps at its edges (across, up
-// a major third; down, up a minor third), the same torus its calls and answers move on. It's drawn over the phase
-// memory map, one copy of the torus across the whole map, so every note owns a block of the memory's cells: the two
-// line up and can be read together. On it: the song's scale (bright names), its pentatonic (rings), the chord playing
-// (filled), its home (a larger ring), and the path the chords have travelled (a line, taking the short way round the
-// torus). Each note's heat is how full its block of the memory is; the heat goes to the band, which leans its answers'
-// keys and the drifter's notes toward the hottest notes, so where the field is busy is where the music goes.
+// ----- the chord torus over the memory, walked by the field's motion. The band's twelve notes sit on a 3 × 4 grid that
+// wraps at its edges (across, up a major third; down, up a minor third), the same torus its calls and answers move on.
+// That torus is tiled over the table, one note to every 8 × 8 cells of the memory, so moving across the table walks
+// the torus: a step right is up a major third, a step down up a minor third, and a wall bounce walks back. Three walkers
+// ride one particle each (one per layer); the first one's note goes to the band, whose calls sit on the chord of the
+// scale note nearest to where the walk has got to. The memory's heat is folded onto the torus too (every copy of a note
+// adds in), so each note's heat comes from all over the table. It's drawn flat over the memory map, and as a donut.
 const TORUS = (() => {
   const NN = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"], tpc = (u, v) => (((4 * u + 3 * v) % 12) + 12) % 12;
   const UV = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 4; v++) UV[tpc(u, v)] = [u, v];
-  const wrap = (x, n) => { x = ((x % n) + n) % n; return x > n / 2 ? x - n : x; };
-  const col = (pc, a) => { const h = ((pc * 7) % 12) / 12, f = k => { const t = (k + h * 6) % 6; return Math.round(255 * Math.max(0, Math.min(1, Math.abs(t - 3) - 1))); }; return `rgba(${f(0)},${f(4)},${f(2)},${a})`; };
-  const st = { path: [], chord: [], home: null, scale: new Set(), pent: new Set(), heat: null, sentAt: 0, key: "" };
+  const TILES = 16, RGB = pc => { const h = ((pc * 7) % 12) / 12, f = k => { const t = (k + h * 6) % 6; return Math.max(0, Math.min(1, Math.abs(t - 3) - 1)); }; return [f(0), f(4), f(2)]; };
+  const col = (pc, a) => { const [r, g, b] = RGB(pc); return `rgba(${(r * 255) | 0},${(g * 255) | 0},${(b * 255) | 0},${a})`; };
+  const WCOL = ["255,220,140", "150,230,255", "230,160,255"];
+  // FH: the memory folded onto one copy of the torus (3 × 4 notes, 8 × 8 texels each); heat per note
+  const st = { chord: [], home: null, scale: new Set(), pent: new Set(), heat: null, FH: null, sentAt: 0, key: "", walkers: [], walkAt: 0, steps: [], rot: 0, t: 0 };
   function bar(d) {
     const sg = d.song, steps = sg.steps.split("·").map(Number), S = [0]; for (let i = 0; i < 6; i++) S.push(S[i] + steps[i]);
-    st.scale = new Set(S.map(x => (sg.pc + x) % 12)); st.pent = new Set(sg.P || []); st.chord = d.chord || []; st.home = d.pc; st.key = `${d.log && d.log.key} · ${d.log && d.log.mode} · song bar ${sg.bar + 1} of ${sg.len}${d.part ? " · " + d.part : ""}`;
-    if (st.path[st.path.length - 1] !== d.pc) { st.path.push(d.pc); if (st.path.length > 10) st.path.shift(); }
-    draw();
+    st.scale = new Set(S.map(x => (sg.pc + x) % 12)); st.pent = new Set(sg.P || []); st.chord = d.chord || []; st.home = d.pc;
+    st.key = `${d.log && d.log.key} · ${d.log && d.log.mode} · song bar ${sg.bar + 1} of ${sg.len}${d.part ? " · " + d.part : ""}`;
+    drawFlat();
   }
   function heat(map) {
-    const w = map.w, D = map.data, sum = new Float32Array(12), n = new Float32Array(12);
-    // only the cells the field has (the memory of a round table is a disc): a note whose block is all outside gets a middling heat
-    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4, m = Math.max(D[o], D[o + 1], D[o + 2]); if (m < 6) continue; const pc = tpc(Math.floor(x * 3 / w), Math.floor(y * 4 / w)); sum[pc] += m / 255; n[pc]++; }
-    const h0 = Array.from(sum, (v, i) => n[i] > 8 ? v / n[i] : -1), have = h0.filter(v => v >= 0), lo = have.length ? Math.min(...have) : 0, hi = have.length ? Math.max(...have) : 1;
-    st.heat = h0.map(v => v < 0 ? 0.5 : +(hi > lo ? (v - lo) / (hi - lo) : 0.5).toFixed(3));
+    const w = map.w, D = map.data, A = w / TILES, FW = 24, FHh = 32, sum = new Float32Array(FW * FHh), n = new Float32Array(FW * FHh);
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4, m = Math.max(D[o], D[o + 1], D[o + 2]); if (m < 6) continue;
+      const fx = Math.floor(((x / A) % 3) * 8), fy = Math.floor(((y / A) % 4) * 8), k = fy * FW + fx; sum[k] += m / 255; n[k]++; }
+    const FH = new Float32Array(FW * FHh); let lo = 1, hi = 0; for (let k = 0; k < FH.length; k++) { FH[k] = n[k] ? sum[k] / n[k] : -1; if (FH[k] >= 0) { lo = Math.min(lo, FH[k]); hi = Math.max(hi, FH[k]); } }
+    for (let k = 0; k < FH.length; k++) FH[k] = FH[k] < 0 ? 0.5 : hi > lo ? (FH[k] - lo) / (hi - lo) : 0.5; st.FH = FH;
+    const h = new Array(12).fill(0); for (let pc = 0; pc < 12; pc++) { const [u, v] = UV[pc]; let a = 0; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) a += FH[(v * 8 + y) * FW + u * 8 + x]; h[pc] = a / 64; }
+    const mx = Math.max(...h), mn = Math.min(...h); st.heat = h.map(v => +(mx > mn ? (v - mn) / (mx - mn) : 0.5).toFixed(3));
     const now = performance.now(); if (SFX.on() && now - st.sentAt > 2000) { st.sentAt = now; SFX.heat(st.heat); }
-    draw();
+    drawFlat();
   }
-  function draw() {
+  // the walkers: each rides one particle of its layer; its place on the torus is where that particle is on the tiling
+  function walk() {
+    if (!view) return; const layers = view.layers.slice(0, 3);
+    layers.forEach((L, i) => { const hd = L.heads; if (!hd || hd.length < 7) return; let W = st.walkers[i];
+      if (!W || W.l !== L || W.j + 1 >= hd.length) W = st.walkers[i] = { l: L, j: ((Math.random() * (hd.length / 7)) | 0) * 7, trail: [], pc: null };
+      const x = hd[W.j], y = hd[W.j + 1]; if (!isFinite(x) || !isFinite(y)) return;
+      const tu = x * TILES, tv = y * TILES, u = ((Math.floor(tu) % 3) + 3) % 3, v = ((Math.floor(tv) % 4) + 4) % 4, pc = tpc(u, v);
+      W.x = x; W.y = y; W.tu = ((tu % 3) + 3) % 3; W.tv = ((tv % 4) + 4) % 4; W.trail.push([x, y, W.tu, W.tv]); if (W.trail.length > 48) W.trail.shift();
+      if (pc !== W.pc) { if (i === 0 && W.pc != null) { st.steps.push(pc); if (st.steps.length > 12) st.steps.shift(); } W.pc = pc; } });
+    const W0 = st.walkers[0], now = performance.now(); if (W0 && W0.pc != null && SFX.on() && now - st.walkAt > 400) { st.walkAt = now; SFX.walk(W0.pc, st.steps.slice(-6)); }
+  }
+  function drawFlat() {
     const c = $("torusc"); if (!c || c.offsetParent === null) return; const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round((c.clientWidth || 300) * dpr);
-    if (c.width !== W) c.width = c.height = W; const x = c.getContext("2d"), cw = W / 3, ch = W / 4, P = pc => [(UV[pc][0] + 0.5) * cw, (UV[pc][1] + 0.5) * ch];
-    // a dark veil, so the torus reads over a bright memory
-    x.clearRect(0, 0, W, W); x.fillStyle = "rgba(5,6,10,0.45)"; x.fillRect(0, 0, W, W); x.lineWidth = Math.max(1, dpr); x.strokeStyle = "rgba(255,255,255,0.22)";
-    for (let u = 1; u < 3; u++) { x.beginPath(); x.moveTo(u * cw, 0); x.lineTo(u * cw, W); x.stroke(); } for (let v = 1; v < 4; v++) { x.beginPath(); x.moveTo(0, v * ch); x.lineTo(W, v * ch); x.stroke(); }
-    // the chord: its notes filled in their colours (round the circle of fifths, as the song memory paints them)
-    for (const pc of st.chord) { const [px, py] = P(pc); x.fillStyle = col(pc, 0.38); x.beginPath(); x.arc(px, py, ch * 0.34, 0, 7); x.fill(); }
-    // the path: each move the short way round the torus; a move across an edge is drawn leaving one side and arriving
-    // at the other
-    for (let i = 1; i < st.path.length; i++) { const a = st.path[i - 1], b = st.path[i], [ua, va] = UV[a], du = wrap(UV[b][0] - ua, 3), dv = wrap(UV[b][1] - va, 4), A = P(a), B = P(b), al = 0.15 + 0.6 * i / st.path.length;
-      x.strokeStyle = `rgba(255,255,255,${al})`; x.lineWidth = 2 * dpr; x.beginPath(); x.moveTo(A[0], A[1]); x.lineTo(A[0] + du * cw, A[1] + dv * ch); x.stroke();
-      if (A[0] + du * cw !== B[0] || A[1] + dv * ch !== B[1]) { x.beginPath(); x.moveTo(B[0] - du * cw, B[1] - dv * ch); x.lineTo(B[0], B[1]); x.stroke(); } }
-    x.textAlign = "center"; x.textBaseline = "middle";
-    for (let pc = 0; pc < 12; pc++) { const [px, py] = P(pc), inS = st.scale.has(pc), hv = st.heat ? st.heat[pc] : 0;
-      if (st.pent.has(pc)) { x.strokeStyle = "rgba(255,255,255,0.55)"; x.lineWidth = 1.5 * dpr; x.beginPath(); x.arc(px, py, ch * 0.24, 0, 7); x.stroke(); }
-      if (pc === st.home) { x.strokeStyle = col(pc, 0.95); x.lineWidth = 2.5 * dpr; x.beginPath(); x.arc(px, py, ch * 0.42, 0, 7); x.stroke(); }
-      x.font = `${inS ? 700 : 400} ${Math.round(ch * 0.26)}px ui-monospace, monospace`; x.lineJoin = "round"; x.lineWidth = 3 * dpr; x.strokeStyle = "rgba(5,6,10,0.85)"; x.strokeText(NN[pc], px, py); x.fillStyle = inS ? "rgba(255,255,255,0.97)" : "rgba(255,255,255,0.4)"; x.fillText(NN[pc], px, py);
-      // the note's heat: a bar under its name
-      if (hv > 0) { x.fillStyle = "rgba(255,200,120,0.7)"; x.fillRect(px - cw * 0.3, py + ch * 0.22, cw * 0.6 * hv, Math.max(2, ch * 0.04)); } }
-    const k = $("torKey"); if (k && st.key) k.textContent = st.key;
+    if (c.width !== W) c.width = c.height = W; const x = c.getContext("2d"), cs = W / TILES;
+    x.clearRect(0, 0, W, W); x.fillStyle = "rgba(5,6,10,0.4)"; x.fillRect(0, 0, W, W);
+    x.textAlign = "center"; x.textBaseline = "middle"; x.font = `${Math.round(cs * 0.42)}px ui-monospace, monospace`;
+    for (let ty = 0; ty < TILES; ty++) for (let tx = 0; tx < TILES; tx++) { const pc = tpc(tx % 3, ty % 4), cx = (tx + 0.5) * cs, cy = (ty + 0.5) * cs;
+      if (st.chord.includes(pc)) { x.fillStyle = col(pc, 0.3); x.fillRect(tx * cs + 1, ty * cs + 1, cs - 2, cs - 2); }
+      if (pc === st.home) { x.strokeStyle = col(pc, 0.8); x.lineWidth = 1.5 * dpr; x.strokeRect(tx * cs + 2, ty * cs + 2, cs - 4, cs - 4); }
+      x.fillStyle = st.scale.has(pc) ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.22)"; x.fillText(NN[pc], cx, cy); }
+    // one copy of the torus outlined, so its 3 × 4 shape shows among the tiles
+    x.strokeStyle = "rgba(255,255,255,0.35)"; x.lineWidth = dpr; x.strokeRect(0.5, 0.5, 3 * cs, 4 * cs);
+    st.walkers.forEach((Wk, i) => { if (!Wk || !Wk.trail.length) return; x.strokeStyle = `rgba(${WCOL[i]},0.55)`; x.lineWidth = 1.5 * dpr; x.beginPath();
+      Wk.trail.forEach(([a, b], k) => { const px = a * W, py = b * W; if (k && Math.hypot(px - Wk.trail[k - 1][0] * W, py - Wk.trail[k - 1][1] * W) > W * 0.2) x.moveTo(px, py); else if (k) x.lineTo(px, py); else x.moveTo(px, py); }); x.stroke();
+      x.fillStyle = `rgba(${WCOL[i]},0.95)`; x.beginPath(); x.arc(Wk.x * W, Wk.y * W, 3.5 * dpr, 0, 7); x.fill(); });
+    const k = $("torKey"); if (k && st.key) k.textContent = `${st.key}${st.steps.length ? " · walk " + st.steps.slice(-6).map(p => NN[p]).join(" → ") : ""}`;
   }
-  return { bar, heat, draw };
+  // the donut: the same torus as a ring (round the ring, the three major-third columns; round the tube, the four
+  // minor-third rows), its surface lit by the folded memory heat in each note's colour, the walkers moving on it
+  function drawDonut() {
+    const c = $("donut"); if (!c || c.offsetParent === null) return; const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round((c.clientWidth || 300) * dpr), H = Math.round(W * 0.72);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const x = c.getContext("2d"); x.clearRect(0, 0, W, H);
+    const now = performance.now() / 1000, dt = st.t ? Math.min(0.2, now - st.t) : 0; st.t = now; if (!RMI) st.rot += dt * 0.12;
+    const R = 1, r = 0.46, tilt = 1.05, ca = Math.cos(st.rot), sa = Math.sin(st.rot), ct = Math.cos(tilt), stt = Math.sin(tilt), sc = W * 0.3;
+    const P3 = (u, v) => { const th = 2 * Math.PI * u / 3, ph = 2 * Math.PI * v / 4, X = (R + r * Math.cos(ph)) * Math.cos(th), Y = (R + r * Math.cos(ph)) * Math.sin(th), Z = r * Math.sin(ph);
+      const x1 = X * ca - Y * sa, y1 = X * sa + Y * ca, y2 = y1 * ct - Z * stt, z2 = y1 * stt + Z * ct; return [W / 2 + x1 * sc, H / 2 + y2 * sc, z2]; };
+    const NU = 36, NV = 24, q = [], L = [0.3, -0.5, 0.8];
+    for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const u0 = 3 * i / NU, u1 = 3 * (i + 1) / NU, v0 = 4 * j / NV, v1 = 4 * (j + 1) / NV, a = P3(u0, v0), b = P3(u1, v0), cc = P3(u1, v1), d = P3(u0, v1);
+      const nx = (b[1] - a[1]) * (d[2] - a[2]) - (b[2] - a[2]) * (d[1] - a[1]), ny = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]), nz = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]), nl = Math.hypot(nx, ny, nz) || 1;
+      const um = (u0 + u1) / 2, vm = (v0 + v1) / 2, pc = tpc(Math.floor(um), Math.floor(vm)), hv = st.FH ? st.FH[Math.min(31, Math.floor(vm * 8)) * 24 + Math.min(23, Math.floor(um * 8))] : 0.5;
+      q.push({ pts: [a, b, cc, d], z: (a[2] + b[2] + cc[2] + d[2]) / 4, lit: 0.35 + 0.65 * Math.abs((nx * L[0] + ny * L[1] + nz * L[2]) / nl), pc, hv }); }
+    q.sort((m, n) => m.z - n.z);
+    for (const Q of q) { const [cr, cg, cb] = RGB(Q.pc), inS = st.scale.has(Q.pc), ch = st.chord.includes(Q.pc), k = Q.lit * (0.18 + 0.62 * Q.hv) * (inS ? 1 : 0.45) * (ch ? 1.35 : 1);
+      x.fillStyle = `rgb(${Math.min(255, (40 + cr * 215) * k) | 0},${Math.min(255, (40 + cg * 215) * k) | 0},${Math.min(255, (40 + cb * 215) * k) | 0})`;
+      x.beginPath(); x.moveTo(Q.pts[0][0], Q.pts[0][1]); for (let m = 1; m < 4; m++) x.lineTo(Q.pts[m][0], Q.pts[m][1]); x.closePath(); x.fill(); }
+    // the note names on the side facing you
+    x.textAlign = "center"; x.textBaseline = "middle"; x.font = `600 ${Math.round(W * 0.034)}px ui-monospace, monospace`;
+    for (let pc = 0; pc < 12; pc++) { const [u, v] = UV[pc], p = P3(u + 0.5, v + 0.5); if (p[2] < -0.05) continue; x.lineWidth = 3 * dpr; x.strokeStyle = "rgba(5,6,10,0.8)"; x.strokeText(NN[pc], p[0], p[1]);
+      x.fillStyle = pc === st.home ? col(pc, 1) : st.scale.has(pc) ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.45)"; x.fillText(NN[pc], p[0], p[1]); }
+    // the walkers and their trails, on the surface
+    st.walkers.forEach((Wk, i) => { if (!Wk || !Wk.trail.length) return; x.strokeStyle = `rgba(${WCOL[i]},0.7)`; x.lineWidth = 2 * dpr; x.beginPath(); let pen = false, last = null;
+      for (const [, , tu, tv] of Wk.trail) { const p = P3(tu, tv); if (p[2] < -0.1 || (last && Math.hypot(p[0] - last[0], p[1] - last[1]) > W * 0.15)) { pen = false; last = p; continue; } if (!pen) { x.moveTo(p[0], p[1]); pen = true; } else x.lineTo(p[0], p[1]); last = p; } x.stroke();
+      const p = P3(Wk.tu, Wk.tv); x.fillStyle = `rgba(${WCOL[i]},${p[2] < -0.1 ? 0.35 : 1})`; x.beginPath(); x.arc(p[0], p[1], 4.5 * dpr, 0, 7); x.fill(); });
+  }
+  // ten times a second while the panel shows: walk, and redraw both views
+  setInterval(() => { if (document.hidden) return; walk(); const c = $("donut"); if (c && c.offsetParent !== null) { drawFlat(); drawDonut(); } }, 100);
+  return { bar, heat, draw: drawFlat, state: () => ({ heat: st.heat, steps: st.steps.slice(), walkers: st.walkers.map(W => W && { pc: W.pc, tu: W.tu, tv: W.tv }) }) };
 })();
 const SONGMEM = (() => {
   const c = document.createElement("canvas"); c.width = 16; c.height = 7; const x = c.getContext("2d", { willReadFrequently: true });
@@ -6176,10 +6216,11 @@ const SFX = (() => {
   const jump = () => send({ t: "jump" });
   const next = () => send({ t: "next" });
   const heat = h => send({ t: "heat", h });
+  const walk = (pc, steps) => send({ t: "walk", pc, steps });
   const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };
   const level = (i, v) => { v = Math.round(v * 20) / 20; if (levels[i] !== v) { levels[i] = v; send({ t: "level", i, v }); } };
   const room = a => send({ t: "room", a });
-  return { enable, segs, stats, ctx, route, clock, jump, next, heat, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
+  return { enable, segs, stats, ctx, route, clock, jump, next, heat, walk, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
 })();
 window.setSound = v => setSound(v);
 function setSound(v) {
@@ -7055,6 +7096,7 @@ function exposeTest() {
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length, evo: SFX.evo() }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); window.__illRule = k => { if (ILL.rules) { ILL.rules.R.fill(k); ILL.rules.dirty = true; } }; window.__illMeet = (k, v) => { if (ILL.rules) ILL.rules.local[k] += v; }; window.__wheel = () => ({ rule: CA.rule, act: +CA.act.toFixed(3), shifts: CA.shifts, seen: CA.seen, told: ILL.rules ? [...ILL.rules.told].filter(k => k < 36).map(k => `${HUE_NAME[(k / 6) | 0]} ${RULE_NAME[ILL.rules.R[k]]} ${HUE_NAME[k % 6]}`) : [], ex: ILL.rules ? Array.from(ILL.rules.nEx).reduce((a, x) => a + x, 0) : 0, met: ILL.rules ? +Array.from(ILL.rules.local).reduce((a, x) => a + x, 0).toFixed(1) : 0, learnt: BLOB.list.filter(b => b.learn).length }); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, coll: async i => { await collectionOpen(i); return { on: CO.on, name: COLL[CO.i].name, style: SK.style, gun: SK.model && SK.model.file }; }, collShow: i => { collShow(i); return COLL[CO.i].name; }, collMeme: async () => { await collMeme(); return $("viewImg").src.slice(0, 30); }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
+    torus: () => TORUS.state(),
     glyph: (o) => { if (o) { if (o.noSim) { BLOB.max = 0; BLOB.list.length = 0; } } return { text: GLYPH.text, n: GLYPH.list.length, r: GLYPH.list.slice(0, 4).map(b => +b.r.toFixed(3)), pts: GLYPH.list.map(b => [+b.x.toFixed(3), +b.y.toFixed(3), +b.r.toFixed(3), b.go ? 1 : 0]), sim: BLOB.list.map(b => [+b.r.toFixed(3), b.d]) }; },
   };
 }
