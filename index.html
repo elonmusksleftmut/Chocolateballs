@@ -37,6 +37,10 @@ body.more .app>.panel{display:block}
 .sheetbox button{font:600 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:rgba(16,19,28,.92);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:22px 12px;cursor:pointer}
 .sheetbox button[aria-pressed=true]{background:var(--glow);color:#05060a}
 .sheetbox button.wide{grid-column:1 / -1;background:var(--glow);color:#05060a;border-color:var(--glow)}
+.cov{position:fixed;inset:0;z-index:9;background:#0b0c11;display:flex;flex-direction:column}
+.cov canvas{flex:1;min-height:0;width:100%;display:block}
+.covbar{display:flex;gap:8px;justify-content:center;padding:8px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+.covbar button{font:600 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:rgba(16,19,28,.92);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:14px 14px;cursor:pointer}
 .skeasy{display:grid;gap:12px}
 /* the Intergalactic Collection, in the skin lab */
 #skinLab.coll .skeasy,#skinLab.coll #skAdv{display:none}
@@ -397,8 +401,13 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mTrack" type="button" aria-pressed="false">Play a track</button>
       <button id="mListen" type="button" aria-pressed="false">Listen</button>
       <button id="mArcade" type="button">Arcade</button>
+      <button id="mCov" type="button">Coverage</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
+  </div>
+  <div class="cov" id="cov" hidden role="dialog" aria-modal="true" aria-label="Coverage race">
+    <canvas id="covc"></canvas>
+    <div class="covbar"><button id="covAgain" type="button">Again</button><button id="covNext" type="button">Next table</button><button id="covX" type="button">Close</button></div>
   </div>
   <button id="panelClose" type="button" class="panelclose" hidden>Close</button>
   <input type="file" id="songFile" accept="audio/*" hidden>
@@ -6631,6 +6640,135 @@ $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home()
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
 $("mTv").addEventListener("click", () => { location.href = "/tv"; });
 $("mArcade").addEventListener("click", () => { location.href = "/arcade"; });
+// ================= coverage race =================
+// What the sim is good for: one ball that remembers where it has been (the sim's memory rule) against a plain
+// billiard ball and a robot-vacuum-style random bounce, on the same table from the same start. Whoever touches
+// every bit of floor first wins. Runs in its own worker made from the same engine code; the field pauses meanwhile.
+function covWorkerMain() {
+  const N = 128, MAX = 400000; let R = null, tm = 0;
+  self.onmessage = e => { const m = e.data; if (m.t === "start") start(m); else if (m.t === "stop") { clearTimeout(tm); R = null; } };
+  function start(m) {
+    clearTimeout(tm);
+    const rec = { seed: m.seed, shape: m.shape, pal: NL.PALETTES[0].key, blend: "add", rule: "own", hueBase: 0, count: 1 };
+    const runs = ["memory", "random", "plain"].map(mode => { const F = new Field(rec, "2d", 0, {}); F.setCount(1); return { mode, F, visits: new Uint32Array(N * N), last: -1, covered: 0, t99: 0 }; });
+    const F0 = runs[0].F, isIn = new Uint8Array(N * N); let nIn = 0;
+    for (let c = 0; c < N * N; c++) { const x = ((c % N) + 0.5) / N, y = (Math.floor(c / N) + 0.5) / N; if (F0.sdf2(x, y) < -0.004) { isIn[c] = 1; nIn++; } }
+    const r0 = NL.mulberry32(m.ball * 31 + 7); let sx = 0.5, sy = 0.5;
+    for (let k = 0; k < 500; k++) { sx = 0.1 + r0() * 0.8; sy = 0.1 + r0() * 0.8; if (F0.sdf2(sx, sy) < -0.05) break; }
+    const a = r0() * 6.283;
+    for (const u of runs) { const P = u.F.parts[0], V = Math.hypot(P.vx, P.vy); P.x = sx; P.y = sy; P.vx = Math.cos(a) * V; P.vy = Math.sin(a) * V; P.cell = -1; }
+    R = { runs, isIn, nIn, step: 0, rnd: NL.mulberry32(m.ball + 99), name: F0.table.name, id: m.id };
+    self.postMessage({ t: "covTable", id: m.id, isIn: isIn.slice(), name: R.name });
+    tick();
+  }
+  function adv(u) {
+    strict = u.mode === "memory";
+    const F = u.F, P0 = F.parts[0], ox = P0.vx, oy = P0.vy;
+    F.tick();
+    const P = F.parts[0];
+    if (u.mode === "random" && Math.abs(P.vx - ox) + Math.abs(P.vy - oy) > 1e-9) {
+      // a bounce: turn a random amount, as long as it still heads inward
+      for (let k = 0; k < 8; k++) { const a = (R.rnd() - 0.5) * 2.1, c = Math.cos(a), s = Math.sin(a), nx = P.vx * c - P.vy * s, ny = P.vx * s + P.vy * c;
+        if (F.sdf2(P.x + nx * 0.02, P.y + ny * 0.02) < F.sdf2(P.x, P.y)) { P.vx = nx; P.vy = ny; break; } }
+    }
+    const c = Math.min(N - 1, Math.max(0, Math.floor(P.y * N))) * N + Math.min(N - 1, Math.max(0, Math.floor(P.x * N)));
+    if (c !== u.last) { u.last = c; if (R.isIn[c]) { if (!u.visits[c]) { u.covered++; if (!u.t99 && u.covered >= 0.99 * R.nIn) u.t99 = R.step; } u.visits[c]++; } }
+  }
+  function tick() {
+    if (!R) return;
+    // time-lapse: speeds up as it goes, so a whole race takes well under a minute
+    const want = Math.round(40 + R.step / 400);
+    for (let n = 0; n < want && R.step < MAX; n++) { R.step++; for (const u of R.runs) adv(u); }
+    const done = R.runs.every(u => u.t99) || R.step >= MAX;
+    const maps = R.runs.map(u => { const v = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) v[i] = Math.min(255, u.visits[i]); return v; });
+    self.postMessage({ t: "cov", id: R.id, step: R.step, done, maps, cov: R.runs.map(u => u.covered / R.nIn), t99: R.runs.map(u => u.t99), balls: R.runs.map(u => [u.F.parts[0].x, u.F.parts[0].y]) }, maps.map(v => v.buffer));
+    if (done) R = null; else tm = setTimeout(tick, 33);
+  }
+}
+const COV = (() => {
+  const TABLES = [{ shape: "mushroom", seed: 11 }, { shape: "circle", seed: 7 }, { shape: "polygon", seed: 3 }];
+  const NAMES = ["Memory rule", "Vacuum bounce", "Plain bounce"], SUBS = ["this sim", "random turn", "billiard ball"];
+  const el = $("cov"), cv = $("covc"), cx = cv.getContext("2d"), off = document.createElement("canvas");
+  off.width = off.height = 128; const ox = off.getContext("2d"), img = ox.createImageData(128, 128);
+  let w = null, on = false, ti = 0, ball = 1, id = 0, isIn = null, name = "", last = null, err = "";
+  function tables() {
+    const list = TABLES.slice(), m = view && view.recipe && view.recipe.members && view.recipe.members[0];
+    if (m && m.shape && !list.some(t => t.shape === m.shape && t.seed === m.seed)) list.push({ shape: m.shape, seed: m.seed, mine: true });
+    return list;
+  }
+  function worker() {
+    if (w) return w;
+    try {
+      const code = $("nl-common").textContent + "\n" + $("nl-sim").textContent + "\n(" + covWorkerMain.toString() + ")();";
+      w = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+      w.onmessage = e => msg(e.data); w.onerror = e => { err = "The race could not run here: " + (e.message || "worker error"); draw(); };
+    } catch (e) { w = null; err = "This browser blocks the background worker the race needs."; }
+    return w;
+  }
+  function race() {
+    const t = tables()[ti % tables().length]; isIn = null; last = null; err = ""; id++;
+    name = t.mine ? "this field's table" : ""; draw();
+    const wk = worker(); if (wk) wk.postMessage({ t: "start", id, shape: t.shape, seed: t.seed, ball });
+  }
+  function msg(d) {
+    if (d.id !== id) return;
+    if (d.t === "covTable") { isIn = d.isIn; const t = tables()[ti % tables().length]; name = d.name + (t.mine ? " (this field's)" : ""); }
+    else if (d.t === "cov") { last = d; draw(); }
+  }
+  function size() { const r = cv.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp)); cx.setTransform(dp, 0, 0, dp, 0, 0); return r; }
+  const k = n => n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
+  function wrap(text, x, y, maxW, lh) { const words = text.split(" "); let line = ""; for (const wd of words) { const t = line ? line + " " + wd : wd; if (cx.measureText(t).width > maxW && line) { cx.fillText(line, x, y); y += lh; line = wd; } else line = t; } if (line) cx.fillText(line, x, y); return y + lh; }
+  function draw() {
+    if (!on) return;
+    const r = size(), Wc = r.width, Hc = r.height, mono = getComputedStyle(document.body).getPropertyValue("--mono") || "monospace", glow = getComputedStyle(document.body).getPropertyValue("--glow").trim() || "#7cf";
+    cx.fillStyle = "#0b0c11"; cx.fillRect(0, 0, Wc, Hc); cx.textBaseline = "alphabetic";
+    cx.fillStyle = "#eee"; cx.font = "600 15px " + mono; cx.fillText("Coverage race · " + (name || "…"), 16, 28);
+    cx.font = "12px " + mono; cx.fillStyle = "#9a9aa6";
+    let head = "Same table, same start. Red = floor not reached yet." + (last ? " Step " + last.step.toLocaleString() + "." : "");
+    if (err) head = err;
+    else if (last && last.done) {
+      const order = [0, 1, 2].filter(i => last.t99[i]).sort((a, b) => last.t99[a] - last.t99[b]);
+      head = order.length ? NAMES[order[0]] + " covered 99% first: " + [0, 1, 2].map(i => NAMES[i].split(" ")[0].toLowerCase() + " " + (last.t99[i] ? k(last.t99[i]) : "never")).join(" · ") + " steps." : "Nobody reached 99% in " + k(last.step) + " steps.";
+      cx.fillStyle = "#ddd";
+    }
+    const top = wrap(head, 16, 48, Wc - 32, 16) + 4;
+    const land = Wc > Hc * 1.1, gap = 14, P = [];
+    if (land) { const s = Math.max(40, Math.min((Wc - 4 * gap) / 3, Hc - top - 64)), x0 = (Wc - 3 * s - 2 * gap) / 2; for (let i = 0; i < 3; i++) P.push({ x: x0 + i * (s + gap), y: top, s, lx: x0 + i * (s + gap), ly: top + s + 18 }); }
+    else { const rowH = (Hc - top - 4) / 3, s = Math.max(40, Math.min(rowH - 10, Wc * 0.56)); for (let i = 0; i < 3; i++) { const y = top + i * rowH; P.push({ x: 16, y, s, lx: 16 + s + 14, ly: y + Math.min(s * 0.32, 40) }); } }
+    const win = last && last.done ? [0, 1, 2].filter(i => last.t99[i]).sort((a, b) => last.t99[a] - last.t99[b])[0] : -1;
+    for (let i = 0; i < 3; i++) {
+      const p = P[i], d = img.data, mp = last && last.maps[i];
+      let mean = 1; if (mp && isIn) { let t = 0, n = 0; for (let c = 0; c < 128 * 128; c++) if (isIn[c] && mp[c]) { t += mp[c]; n++; } mean = n ? t / n : 1; }
+      for (let c = 0; c < 128 * 128; c++) {
+        const o = c * 4;
+        if (!isIn || !isIn[c]) { d[o] = 11; d[o + 1] = 12; d[o + 2] = 17; d[o + 3] = 255; continue; }
+        const v = mp ? mp[c] : 0;
+        if (!v) { d[o] = 232; d[o + 1] = 56; d[o + 2] = 42; } else { const g = 50 + 170 * Math.min(1, v / (2 * mean)); /* shade against this ball's own average, so even coverage reads as flat grey */ d[o] = d[o + 1] = d[o + 2] = g; }
+        d[o + 3] = 255;
+      }
+      ox.putImageData(img, 0, 0); cx.imageSmoothingEnabled = false; cx.drawImage(off, p.x, p.y, p.s, p.s);
+      if (last) { const [bx, by] = last.balls[i]; cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(p.x + bx * p.s, p.y + by * p.s, Math.max(2.5, p.s / 70), 0, 6.283); cx.fill(); }
+      let y = p.ly; cx.fillStyle = i === win ? glow : "#eee"; cx.font = "600 13px " + mono; cx.fillText(NAMES[i] + (i === win ? " ✓" : ""), p.lx, y);
+      y += 16; cx.fillStyle = "#8a8a96"; cx.font = "11px " + mono; cx.fillText(SUBS[i], p.lx, y);
+      if (!land || p.s > 120) { y += 30; cx.fillStyle = "#eee"; cx.font = "600 26px " + mono; cx.fillText(last ? Math.floor(last.cov[i] * 1000) / 10 + "%" : "–", p.lx, y); y += 18; cx.font = "11px " + mono; cx.fillStyle = "#9a9aa6"; cx.fillText(last && last.t99[i] ? "99% at " + k(last.t99[i]) + " steps" : "covered", p.lx, y); }
+    }
+  }
+  function open() {
+    if (on) return; on = true; window.__covOn = true; el.hidden = false; simSend({ t: "run", v: false }); race();
+  }
+  function close() {
+    if (!on) return; on = false; window.__covOn = false; el.hidden = true; id++;
+    if (w) { try { w.terminate(); } catch (e) {} w = null; }
+    simSend({ t: "run", v: set.running });
+  }
+  $("covAgain").addEventListener("click", () => { ball++; race(); });
+  $("covNext").addEventListener("click", () => { ti = (ti + 1) % tables().length; ball = 1; race(); });
+  $("covX").addEventListener("click", close);
+  window.addEventListener("resize", () => on && draw());
+  return { open, close, state: () => ({ on, name, err, last: last && { step: last.step, done: last.done, cov: last.cov, t99: last.t99 } }) };
+})();
+$("mCov").addEventListener("click", () => { sheet(false); COV.open(); });
+window.__cov = () => COV.state();
 $("mVis").addEventListener("click", () => { location.href = "/vis"; });
 $("mPulse").addEventListener("click", () => { sheet(false); setPulse(!PULSE.on); });
 $("mIll").addEventListener("click", () => { sheet(false); setIllusion(!ILL.on); });
@@ -7218,6 +7356,7 @@ function autoQuality(now) {
   else if (view.gl && view.space === "3d" && set.memView && set.ndStride < 3) { set.ndStride++; $("sNeedle").value = String(set.ndStride); simSend({ t: "needles", v: true, stride: set.ndStride }); GLR.ndlDirty = true; log(view.id, "memory needles thinned to keep frames smooth", ""); }
 }
 function frame(t) {
+  if (window.__covOn) { lastFrameT = 0; requestAnimationFrame(frame); return; } // the coverage race covers the screen: don't draw the field under it
   frameNo++;
   const fdt = lastFrameT ? t - lastFrameT : 16;
   if (lastFrameT && fdt < 250) GLR.frameMs = (GLR.frameMs || 16) * 0.9 + fdt * 0.1;
