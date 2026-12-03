@@ -2820,6 +2820,7 @@ function blobStep(dt, order, hues) {
     b.r += (Math.max(0.03, Math.min(0.085, 0.2 * d + 0.02)) - b.r) * kr;
     const da = depth.get(b.a.l) ?? 0, db = depth.get(b.b.l) ?? 0; b.d = Math.round((da + db) / 2 + 0.01);
     const h1 = hues[da] ?? 0, h2 = hues[db] ?? 0, dh = ((h2 - h1 + 9) % 6) - 3; b.hue = (h1 + Math.round(dh / 2) + 6) % 6;
+    if (b.learn) { b.learn.t -= dt; if (b.learn.t > 0) b.hue = b.learn.hue; else b.learn = null; }   // taught a colour by a blob in front of it
     b.cool -= dt; b.hop -= dt;
     // split: the anchors have drifted apart
     if (d > 0.36 && b.cool <= 0 && B.length < BLOB.max) {
@@ -2847,6 +2848,75 @@ function blobUniforms(gl, loc) {
   B.slice(0, 12).forEach((b, i) => { bl.set([b.x, b.y, b.r * (1 + 0.12 * pulse(b.d || 0)), b.d || 0], i * 4); bk.set([b.hue || 0, b.bo], i * 2); });
   gl.uniform4fv(loc("u_bl"), bl); gl.uniform2fv(loc("u_bk"), bk); gl.uniform1i(loc("u_nb"), Math.min(12, B.length));
 }
+// ----- the colour wheel behind: a cyclic automaton on a 128 × 128 torus, six states round the full-chroma wheel. A cell
+// steps to the next hue when enough of its neighbours already have it, which grows spirals. It must never repeat
+// itself: every state is hashed, and if one comes round again (the spirals have locked into a cycle) or the field goes
+// still, the rule changes and a patch is scrambled. The blobs write their hue into it at their rims as they move, so
+// the particle sim keeps feeding it new information. It steps on the band's eighths when the band plays.
+const CA = { n: 128, w: null, busy: false, px: null, fresh: false, tex: null, tick: -1, rule: 0, act: 0, shifts: 0, seen: 0 };
+const CA_WORKER = `
+const n = 128, RULES = [[1, 2, 1], [2, 3, 0], [2, 4, 1], [2, 5, 1], [2, 6, 1]];   // [range, threshold, Moore?]
+let a = new Uint8Array(n * n).map(() => (Math.random() * 6) | 0), b = new Uint8Array(n * n), prev = new Uint8Array(a), rule = (Math.random() * RULES.length) | 0, offs = [], seen = new Map(), shifts = 0;
+const COS = [0, 1, 2, 3, 4, 5].map(k => [Math.round(128 + 127 * Math.cos(k * Math.PI / 3)), Math.round(128 + 127 * Math.sin(k * Math.PI / 3))]);
+function mk() { const [r, , m] = RULES[rule]; offs = []; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if ((dx || dy) && (m || Math.abs(dx) + Math.abs(dy) <= r)) offs.push(dx, dy); }
+function shift(why) { rule = (rule + 1 + ((Math.random() * (RULES.length - 1)) | 0)) % RULES.length; mk(); seen.clear(); shifts++;
+  const x0 = (Math.random() * n) | 0, y0 = (Math.random() * n) | 0; for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) a[((y0 + y) % n) * n + (x0 + x) % n] = (Math.random() * 6) | 0; return why; }
+mk();
+onmessage = e => {
+  // the blobs write their hue round their rims
+  for (const [bx, by, br, hue] of e.data.feed) { const r = br * n, R2 = r * r, r2 = (r * 0.8) ** 2, cx = bx * n, cy = by * n;
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) { const d = (x - cx) ** 2 + (y - cy) ** 2; if (d <= R2 && d >= r2 && Math.random() < 0.35) a[((y % n + n) % n) * n + ((x % n + n) % n)] = hue % 6; } }
+  const t = RULES[rule][1], L = offs.length; let ch = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const c = a[y * n + x], nx = c === 5 ? 0 : c + 1; let k = 0;
+    for (let q = 0; q < L; q += 2) { if (a[((y + offs[q + 1] + n) % n) * n + ((x + offs[q] + n) % n)] === nx && ++k >= t) break; }
+    b[y * n + x] = k >= t ? (ch++, nx) : c; }
+  prev.set(a); [a, b] = [b, a]; const act = ch / (n * n); let why = null;
+  let h = 2166136261; for (let i = 0; i < a.length; i++) h = Math.imul(h ^ a[i], 16777619);
+  if (seen.has(h)) why = shift("came back to a state it had " + (seen.size - seen.get(h)) + " steps before"); else if (act < 0.004) why = shift("went still");
+  else { seen.set(h, seen.size); if (seen.size > 4096) seen.clear(); }
+  const px = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) { const c = COS[a[i]], p = COS[prev[i]]; px[i * 4] = c[0]; px[i * 4 + 1] = c[1]; px[i * 4 + 2] = p[0]; px[i * 4 + 3] = p[1]; }
+  postMessage({ px, act, why, rule, R: RULES[rule], shifts, seen: seen.size }, [px.buffer]);
+};`;
+// one step of the wheel, off the main thread: the blobs go in, the picture of it comes back
+function caAsk() {
+  if (CA.busy) return; if (!CA.w) { try { CA.w = new Worker(URL.createObjectURL(new Blob([CA_WORKER], { type: "text/javascript" }))); } catch (e) { CA.w = false; } if (!CA.w) return;
+    CA.w.onmessage = e => { const d = e.data; CA.busy = false; CA.px = d.px; CA.fresh = true; CA.act = d.act; CA.rule = d.rule; CA.shifts = d.shifts; CA.seen = d.seen;
+      if (d.why && view && d.shifts % 3 === 1) log(view.id, `illusion: the wheel ${d.why}, so its rule changed to range ${d.R[0]}, threshold ${d.R[1]}${d.R[2] ? "" : ", plus-shaped"}`); }; }
+  CA.busy = true; CA.w.postMessage({ feed: BLOB.list.map(b => [b.x, b.y, b.r, b.hue || 0]) });
+}
+function caUpload(gl) {
+  if (!CA.tex) { CA.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, CA.tex); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 128, 255, 128])); }
+  gl.bindTexture(gl.TEXTURE_2D, CA.tex); if (CA.fresh && CA.px) { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, CA.n, CA.n, 0, gl.RGBA, gl.UNSIGNED_BYTE, CA.px); CA.fresh = false; CA.t0 = performance.now(); }
+}
+// ----- what one colour does to another when it sits in front of it: a table for every ordered pair of the six hues,
+// seeded by the field, so it isn't symmetric (red may not see blue while blue sees red). The kind of outcome leans on
+// how far apart the two are on the wheel:
+//   0 covers it (the usual); 1 can't see it (can't overlap it: they push apart, and it shows through);
+//   2 pulses at the pair's own rate where they overlap (a quarter, half or whole of the beat, so 3 Hz at most);
+//   3 transmits (both colours' rows pass through the overlap: information flows); 4 moiré (the two depths' gratings,
+//   one turned a few degrees, beat against each other, and their different speeds make the bands race: parallax);
+//   5 teaches (the colour behind takes the front one's hue after a moment, and carries it off)
+const HUE_NAME = ["red", "yellow", "green", "cyan", "blue", "magenta"], RULE_NAME = ["covers", "can't see", "pulses with", "passes information to", "makes moiré with", "teaches"];
+function illRules(id) {
+  let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); let st = h >>> 0; const r = () => { st = (st + 0x6D2B79F5) | 0; let t = Math.imul(st ^ st >>> 15, 1 | st); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, R = new Int32Array(36), M = new Float32Array(36);
+  const W = [[[3, .7], [0, .3]], [[2, .5], [5, .25], [0, .25]], [[1, .45], [2, .3], [4, .25]], [[4, .55], [1, .25], [2, .2]]];
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { const d = Math.min(Math.abs(a - b), 6 - Math.abs(a - b)); let x = r(), k = 0; for (const [o, w] of W[d]) { if ((x -= w) <= 0) { k = o; break; } k = o; } R[a * 6 + b] = k; M[a * 6 + b] = [0.25, 0.5, 1][(r() * 3) | 0]; }
+  return { id, R, M, told: new Set() };
+}
+function illRule(front, back) { const T = ILL.rules; return T ? T.R[front * 6 + back] : 0; }
+function illTell(f, b, k, extra) { const T = ILL.rules; if (!T || !view) return; const key = f * 6 + b; if (T.told.has(key) || T.told.size > 12) return; T.told.add(key); log(view.id, `illusion: ${HUE_NAME[f]} ${RULE_NAME[k]} ${HUE_NAME[b]}${extra || ""}`); }
+// the overlaps acted out on the blobs: front over back by depth
+function illOverlaps(dt) {
+  const B = BLOB.list;
+  for (const p of B) for (const q of B) {
+    if (p === q || (p.d || 0) <= (q.d || 0)) continue; const dx = p.x - q.x, dy = p.y - q.y, dd = Math.hypot(dx, dy), lim = (p.r + q.r) * 0.75;
+    if (dd >= lim) { if (q.ov && q.ov.by === p) q.ov = null; continue; }
+    const k = illRule(p.hue || 0, q.hue || 0); if (k) illTell(p.hue || 0, q.hue || 0, k, k === 2 ? ` (${(ILL.rules.M[(p.hue || 0) * 6 + (q.hue || 0)] * (ILL.ck ? 4 / ILL.ck.BAR : 2)).toFixed(2)} Hz)` : "");
+    if (k === 1) { const push = Math.min(0.02, dt * 0.35 * (1 - dd / lim)), ux = dd > 1e-4 ? dx / dd : 1, uy = dd > 1e-4 ? dy / dd : 0; p.x += ux * push; p.y += uy * push; q.x -= ux * push * 0.4; q.y -= uy * push * 0.4; }
+    else if (k === 5 && q.hue !== p.hue) { if (!q.ov || q.ov.by !== p) q.ov = { by: p, t: 0 }; q.ov.t += dt; if (q.ov.t > 1.2) { q.learn = { hue: p.hue, t: 8 }; q.ov = null; } }
+  }
+}
 // lines one pixel thick, three pixels apart, at the screen's own resolution
 const ILL_PITCH = 3;
 const pcHue = pc => Math.floor(((pc * 7) % 12) / 2);   // a pitch class's place in the six hues, round the circle of fifths
@@ -2854,15 +2924,21 @@ const ILL_FS = `#version 300 es
 precision highp float; in vec2 v_q; out vec4 o;
 uniform int u_n; uniform vec3 u_off; uniform vec3 u_dir; uniform float u_rot; uniform vec2 u_res;
 uniform vec3 u_pulse;   // each depth's pulse, on the shared clock
+uniform sampler2D u_ca; uniform float u_caT;   // the wheel's automaton: this step's hue direction and the last's, and how far between
+uniform int u_rule[36]; uniform float u_hzm[36]; uniform float u_clk;   // what each hue does over each other hue; pulse rates; the clock in beats
 ${ILL_GLSL}
+vec3 wheel(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }   // full chroma
 const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
 int hueRow(float r) { return int(mod(r + u_rot, 6.0)); }
 void main() {
   vec2 px = gl_FragCoord.xy, R = u_res; float on;
   // the back array, where no blob is
   float L = lineAt(px.y, R.y, u_off.x, u_dir.x, on);
-  vec3 col = on > 0.5 ? HUES[hueRow(L)] * 0.55 : vec3(0.025, 0.028, 0.04);
+  // the back array takes its colour from the wheel's automaton at full chroma, blended between its last two steps
+  vec4 ca = texture(u_ca, vec2(px.x / R.x, 1.0 - px.y / R.y)); vec2 hv = mix(ca.ba, ca.rg, u_caT) * 2.0 - 1.0; vec3 wh = wheel(atan(hv.y, hv.x) / 6.2831853 + 1.0);
+  vec3 col = on > 0.5 ? wh * 0.62 : wh * 0.05 + vec3(0.012, 0.014, 0.02);
   float yc = (floor(px.y / u_lp) + 0.5) * u_lp; ivec3 ld; vec3 f3 = blobField(vec2(px.x / R.x, 1.0 - yc / R.y), ld);
+  int bh = -1; float bm = 0.0, boff = u_off.x, bdir = u_dir.x;   // the nearest blob behind: its hue, mass and grating
   for (int i = 0; i < 3; i++) {
     if (i >= u_n) break;
     int lead = ld[i]; float mass = edge(f3[i]);
@@ -2870,10 +2946,21 @@ void main() {
     // inside a blob, its depth's lines run through it, shifted by how fast the blob itself is moving; only the lines
     // of the blob's hue pass, the rest go grey, so the grey takes that hue (Munker-White)
     vec2 kb = u_bk[lead]; float off = (i == 0 ? u_off.x : i == 1 ? u_off.y : u_off.z) + kb.y, dir = i == 0 ? u_dir.x : i == 1 ? u_dir.y : u_dir.z, onb;
-    float Lb = lineAt(px.y, R.y, off, dir, onb); int row = hueRow(Lb);
-    float pz = i == 0 ? u_pulse.x : i == 1 ? u_pulse.y : u_pulse.z;
-    vec3 inside = (onb > 0.5 && row == int(kb.x) ? HUES[row] * 0.95 : vec3(0.4)) * (0.82 + 0.18 * pz);
-    col = mix(col, inside, mass);
+    float Lb = lineAt(px.y, R.y, off, dir, onb); int row = hueRow(Lb), hue = int(kb.x);
+    float pz = (0.82 + 0.18 * (i == 0 ? u_pulse.x : i == 1 ? u_pulse.y : u_pulse.z));
+    vec3 inside = (onb > 0.5 && row == hue ? HUES[row] * 0.95 : vec3(0.4)) * pz;
+    // where it sits over another blob, the pair's rule decides what happens
+    int rule = bh >= 0 ? u_rule[hue * 6 + bh] : 0; float ov = mass * bm, w = mass;
+    if (rule == 1) w = mass * (1.0 - bm);   // can't see it, so can't cover it
+    else if (rule == 2) inside *= 1.0 + 0.22 * ov * sin(6.2831853 * u_clk * u_hzm[hue * 6 + bh]);
+    else if (rule == 3) inside = mix(inside, (onb > 0.5 && (row == hue || row == bh) ? HUES[row] * 0.95 : vec3(0.4)) * pz, ov);
+    else if (rule == 4) {
+      // moiré: this depth's grating turned 3.5 degrees and 4% wider, over the one behind at its own speed
+      vec2 c = px - R * 0.5; float on2, onp; lineAt((c.y * 0.99813 + c.x * 0.06105) * 1.04 + R.y * 0.5, R.y, off, dir, on2); lineAt(px.y, R.y, boff, bdir, onp);
+      inside = mix(inside, (on2 > 0.5 ? HUES[hue] * 0.7 : vec3(0.0)) + (onp > 0.5 ? HUES[bh] * 0.7 : vec3(0.0)) + 0.04, ov);
+    }
+    col = mix(col, inside, w);
+    bh = hue; bm = mass; boff = off; bdir = dir;
   }
   o = vec4(col, 1.0);
 }`;
@@ -2909,6 +2996,11 @@ function illFrame(now) {
   const want = ck ? order.map((_, i) => pcHue(ck.chord[[1, 2, 0][order.length === 3 ? i : i + (3 - order.length)]])) : null;
   const taken = new Set(), hues = order.map((L, i) => { let k; if (want) k = (want[i] - pcHue(ck.key) + 6) % 6; else { const [r, g, b] = L.colors[0].rgb.map(v => v / 255); k = ((Math.round(Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) / (2 * Math.PI) * 6) % 6) + 6) % 6; } while (taken.has(k)) k = (k + 1) % 6; taken.add(k); return k; });
   blobStep(dt, order, hues); ILL.hues = hues; ILL.order = order;
+  if (!ILL.rules || ILL.rules.id !== view.id) ILL.rules = illRules(view.id);
+  illOverlaps(dt);
+  // the wheel steps on the band's eighths, or six times a second without it (once a second with reduced motion)
+  const tick = ck ? Math.floor(ck.beats * 2) : Math.floor(now / (RMI ? 1000 : 167)), stepMs = ck ? ck.BAR / 8 * 1000 * (RMI ? 4 : 1) : RMI ? 1000 : 167;
+  if (!view.gl && tick !== CA.tick && !(RMI && ck && tick % 4)) { CA.tick = tick; caAsk(); }
   if (now - ILL.seen > 500) { ILL.seen = now; illVoices(order); }
   if (view.gl) { $("illu").hidden = true; return; }
   const gl = illInit(); if (!gl) return;
@@ -2917,6 +3009,8 @@ function illFrame(now) {
   gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(ILL.P); const u = n => gl.getUniformLocation(ILL.P, n);
   gl.uniform1i(u("u_n"), order.length); gl.uniform1f(u("u_rot"), ck ? pcHue(ck.key) : 0);
   gl.uniform2f(u("u_res"), cv.width, cv.height); gl.uniform1f(u("u_lp"), ILL_PITCH); blobUniforms(gl, u);
+  gl.activeTexture(gl.TEXTURE0); caUpload(gl); gl.uniform1i(u("u_ca"), 0); gl.uniform1f(u("u_caT"), Math.min(1, (now - (CA.t0 || 0)) / stepMs * 1.6));
+  gl.uniform1iv(u("u_rule"), ILL.rules.R); gl.uniform1fv(u("u_hzm"), ILL.rules.M); gl.uniform1f(u("u_clk"), ck ? ck.beats : now / 500);
   // the bodies swell on the same clock as Pulse: back once a bar, middle every two beats, front every beat
   { const C = pulseClock(now), pm = [0.25, 0.5, 1].slice(3 - order.length), pz = pm.map(m => PULSE.rm ? 1 : 0.5 + 0.5 * Math.cos(C.phi * m)); while (pz.length < 3) pz.push(1); gl.uniform3f(u("u_pulse"), pz[0], pz[1], pz[2]); }
   gl.uniform3f(u("u_off"), ILL.off[0], ILL.off[1], ILL.off[2]);
@@ -6592,7 +6686,7 @@ function exposeTest() {
   window.__nullLight = {
     stats: () => ({ id: view.id, space: view.space, gl: view.gl, step: view.step, layers: view.layers.length, s: stats, W, glW: glc.width, inline: inlineMode,
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
-    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, coll: async i => { await collectionOpen(i); return { on: CO.on, name: COLL[CO.i].name, style: SK.style, gun: SK.model && SK.model.file }; }, collShow: i => { collShow(i); return COLL[CO.i].name; }, collMeme: async () => { await collMeme(); return $("viewImg").src.slice(0, 30); }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
+    setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); window.__illRule = k => { if (ILL.rules) ILL.rules.R.fill(k); }; window.__wheel = () => ({ rule: CA.rule, act: +CA.act.toFixed(3), shifts: CA.shifts, seen: CA.seen, told: ILL.rules ? [...ILL.rules.told].map(k => `${HUE_NAME[(k / 6) | 0]} ${RULE_NAME[ILL.rules.R[k]]} ${HUE_NAME[k % 6]}`) : [], learnt: BLOB.list.filter(b => b.learn).length }); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, coll: async i => { await collectionOpen(i); return { on: CO.on, name: COLL[CO.i].name, style: SK.style, gun: SK.model && SK.model.file }; }, collShow: i => { collShow(i); return COLL[CO.i].name; }, collMeme: async () => { await collMeme(); return $("viewImg").src.slice(0, 30); }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
   };
 }
