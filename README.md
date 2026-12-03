@@ -350,6 +350,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - It keeps the change if the score holds, and fades back if not.
 - **Drum kits:** dusty, punchy, boom and brushes, changing every 32 bars and tuned live the same way. The kick lands on the key's root.
 - **The Reese (when the bass plays it):** two saws whose detune breathes over two bars, so their beating slows and quickens, plus a sub an octave down. They go through a resonant low-pass that sweeps once every one or two bars, then get saturated. It plays the bass line, gliding from note to note. The kick ducks the whole bass bus, whatever the bass is.
+- **Load governor:** the band times its own audio blocks. If it uses over 45% of each block's time for two seconds, it steps down: first fewer voices (56 → 36), then fewer effects and no evolution, then 16 voices and no effects. After ten seconds under 18% it steps back up. A slow phone gets a thinner band instead of dropouts. The effects run a block at a time, and at most 8 run across all six buses at once.
 - **Also:** lofi drums, vinyl crackle and a dark master at about 7 kHz; tape wow and flutter on every pitched voice (0.55 Hz and 6.3 Hz), with the wow deeper when the field is stuck.
 - **The arpeggio:** the chord's tones, adding its seventh when the field is complex, over one to three octaves. It plays sixteenths, or triplets over a polytempo, in one of five patterns: up, down, up and down, outside in, or a walk.
 - **What the field steers:** once a second the page sends the band a summary of the sim:

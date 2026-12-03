@@ -43,6 +43,9 @@ const tonic = (K, d) => pcOf(semi(K, d, 0));
 const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${NAMES[K.set][((d % 7) + 7) % 7]}`;
 const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const MAXV = 56;
+// the load governor's steps: voices, effects across the buses, and whether the sound evolves (a phone that can't keep up
+// gets fewer of each rather than dropouts)
+const LITE_V = [56, 36, 24, 16], LITE_FX = [8, 5, 3, 0], LITE_EVO = [1, 1, 0, 0];
 // ----- the counterweight damper, for order against chaos. A model learns what the band itself plays (which choice
 // tends to follow which). Each time, the candidates are ranked by how predictable they are, and a fact checker throws out
 // any that would leave the context. Of the rest it plays the one at its rank, which leans home to 1: the second most
@@ -223,6 +226,8 @@ function chainSafe(g, bus) {
   const ok = BUS_FX[bus], slots = []; if (g && Array.isArray(g.slots)) for (const s of g.slots.slice(0, 3)) { const t = s && s.t | 0; if (!ok.includes(t)) continue; const u = [0, 1, 2, 3].map(k => { const x = s.u && s.u[k]; return typeof x === "number" && isFinite(x) ? clamp(x, 0, 1) : 0.5; }); slots.push({ t, u }); }
   const gain = g && typeof g.gain === "number" && isFinite(g.gain) ? clamp(g.gain, 0.3, 2.5) : 1; return { slots, gain };
 }
+const NONE = [];
+const FX_BUDGET = 8;   // effects across all six buses at once, so the chains can't eat a phone's CPU
 const CHAIN0 = [
   { slots: [{ t: 2, u: [0.3, 0.45, 0.35, 0] }], gain: 1 },
   { slots: [{ t: 2, u: [0.25, 0.6, 0.5, 0] }, { t: 3, u: [0, 0.62, 0.15, 0.25] }], gain: 1 },
@@ -259,7 +264,7 @@ class Band extends AudioWorkletProcessor {
     // the multiband delay: three bands, each echoing on its own beat-locked delay; the middle one's echo drives a resonant
     // filter over the live middle band, so the sound shapes its own formant
     const D = () => new Float32Array(Math.ceil(sampleRate * 2.2)); this.mb = { lo: 0, mi: 0, bl: D(), bm: D(), bh: D(), w: 0, env: 0, sl: 0, sb: 0 };
-    this.initSound();
+    this.initSound(); this.lite = 0; this.ld = { ms: 0, blocks: 0, hot: 0, cool: 0 };
     this.port.onmessage = e => this.msg(e.data);
   }
   msg(d) {
@@ -303,7 +308,7 @@ class Band extends AudioWorkletProcessor {
   drumAt(t, kind, vel) { const p = this.press(t, 4 + "kshog".indexOf(kind)); this.q.push({ t, drum: kind, vel: vel * (0.55 + 0.6 * p), dr: 0.6 + 0.8 * p }); }
   start(n) {
     if (n.drum) { if (n.drum === "k") this.duck = 0.25 + 0.2 * (1 - n.vel); this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
-    if (this.v.length >= MAXV) { let k = 0, lo = Infinity; for (let i = 0; i < this.v.length; i++) { const w = this.v[i], q = w.n < w.an ? Infinity : w.env; if (q < lo) { lo = q; k = i; } } this.v.splice(k, 1); }   // the quietest that has finished its attack gives way, so no loud note is cut off
+    if (this.v.length >= LITE_V[this.lite]) { let k = 0, lo = Infinity; for (let i = 0; i < this.v.length; i++) { const w = this.v[i], q = w.n < w.an ? Infinity : w.env; if (q < lo) { lo = q; k = i; } } this.v.splice(k, 1); }   // the quietest that has finished its attack gives way, so no loud note is cut off
     const p = (n.pan + 1) * Math.PI / 4;
     // envelopes, the FM depth and the glide all run as per-sample multipliers, so nothing costly happens per sample
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
@@ -320,7 +325,7 @@ class Band extends AudioWorkletProcessor {
     this.kitFam = Object.keys(KITS)[this.seed % 4]; this.kit = kitSafe(null, this.kitFam); this.kitSince = 0;
     this.played = []; this.evo = null; this.evoRole = -1; this.trial = null; this.trialNext = 0; this.cfit = new Float32Array(6).fill(NaN); this.kitFit = NaN;
     this.acc = this.accNew(); this.winT = 0; this.duck = 1; this.keyF = 140; this.kickF = 50; this.gs = this.gs || {}; this.ccl = 0; this.ccr = 0;
-    this.BL = new Float64Array(6); this.BR = new Float64Array(6); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
+    this.XL = Array.from({ length: 6 }, () => new Float32Array(128)); this.XR = Array.from({ length: 6 }, () => new Float32Array(128)); this.ML = new Float32Array(128); this.MR = new Float32Array(128); this.DK = new Float32Array(128); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
   }
   accNew() { return { n: 0, ss: new Float64Array(6), pk: new Float64Array(6), lo: new Float64Array(6), hi: new Float64Array(6) }; }
   // a role moves to a family: the pool's best genome for it if there is one, else the family's own
@@ -372,7 +377,7 @@ class Band extends AudioWorkletProcessor {
   // one variant a block; when all eight are in, the best wins if it beats what's playing
   evoStep() {
     const E = this.evo; if (!E) return;
-    if (E.i < E.cands.length) { for (let k = 0; k < 4 && E.i < E.cands.length; k++) { const x = this.fitPatch(E.cands[E.i], E); E.fits.push(x.f); E.rough.push(x.d); E.i++; } return; }
+    if (E.i < E.cands.length) { for (let k = 0; k < 2 && E.i < E.cands.length; k++) { const x = this.fitPatch(E.cands[E.i], E); E.fits.push(x.f); E.rough.push(x.d); E.i++; } return; }
     this.evo = null; let b = 0; for (let k = 1; k < E.fits.length; k++) if (E.fits[k] > E.fits[b]) b = k;
     const P = this.pat[E.r]; if (P.g !== E.cands[0]) return;   // the family changed meanwhile
     P.fit = E.fits[0];
@@ -382,37 +387,49 @@ class Band extends AudioWorkletProcessor {
       this.mine[`${ROLES[E.r]}:${P.fam}`] = P; }
     else P.step = Math.max(0.35, (P.step || 1) * 0.9);
   }
-  // ----- the effects, per sample, on one bus
-  runChain(C, xl, xr, dt) {
-    const sr = sampleRate;
+  // ----- the effects, a block at a time on one bus (in place): each slot's settings move once a block, its mix glides
+  // across the block, and each effect's loop runs on its own
+  runChain(C, XL, XR, n, dt) {
+    const sr = sampleRate, kw = 1 - Math.pow(1 - 0.0006, n), ku = 1 - Math.pow(1 - 0.0008, n);
     for (let q = 0; q < C.slots.length; q++) {
-      const s = C.slots[q]; s.w += (s.wT - s.w) * 0.0006; if (s.wT === 0 && s.w < 1e-4) { C.slots.splice(q--, 1); continue; }
-      const u = s.us; for (let k = 0; k < 4; k++) u[k] = s.disc.includes(k) ? s.u[k] : u[k] + (s.u[k] - u[k]) * 0.0008;
-      const S = s.st; let yl = xl, yr = xr;
+      const s = C.slots[q], w0 = s.w; s.w += (s.wT - s.w) * kw; if (s.wT === 0 && s.w < 1e-4) { C.slots.splice(q--, 1); continue; }
+      const w1 = s.w, dw = (w1 - w0) / n, u = s.us; for (let k = 0; k < 4; k++) u[k] = s.disc.includes(k) ? s.u[k] : u[k] + (s.u[k] - u[k]) * ku;
+      const S = s.st; let w = w0;
       switch (s.t) {
-        case 0: { const G = 2 + 30 * u[0], c = (1 + 1.2 * u[0]) / G; yl = Math.tanh(xl * G) * c; yr = Math.tanh(xr * G) * c; break; }
-        case 1: { const hold = 1 + Math.round(5 * u[1]); if (++S.c >= hold) { S.c = 0; const qn = 1 << (6 + Math.round(6 * u[0])); S.l = Math.round(xl * qn) / qn; S.r = Math.round(xr * qn) / qn; } yl = S.l; yr = S.r; break; }
-        case 2: { S.ph += dt * (0.1 + 2.9 * u[0] * u[0]); S.ph -= S.ph | 0; const dm = (1 + 7 * u[1]) * 0.001 * sr, i = S.i;
-          const rd = (b, ph) => { const p = i - (1 + dm * (0.5 + 0.5 * sine(ph))); const a = Math.floor(p), fr = p - a, i0 = (a + 4096) & 2047, i1 = (i0 + 1) & 2047; return b[i0] + (b[i1] - b[i0]) * fr; };
-          const dl = rd(S.bl, S.ph), dR = rd(S.br, (S.ph + 0.25) % 1); S.bl[i] = xl; S.br[i] = xr; S.i = (i + 1) & 2047;
-          yl = xl * (1 - 0.5 * u[2]) + dl * 0.8 * u[2]; yr = xr * (1 - 0.5 * u[2]) + dR * 0.8 * u[2]; break; }
-        case 3: { S.ph += dt / (BAR * 2); S.ph -= S.ph | 0; const fc = 150 * Math.pow(2, 6 * u[1] + 2 * u[3] * sine(S.ph)), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 6) / sr), qd = 1 / (0.6 + 3.4 * u[2]), mode = Math.min(2, Math.floor(u[0] * 3));
-          S.l1 += F * S.b1; const h1 = xl - S.l1 - qd * S.b1; S.b1 += F * h1; S.l2 += F * S.b2; const h2 = xr - S.l2 - qd * S.b2; S.b2 += F * h2;
-          yl = mode === 0 ? S.l1 : mode === 1 ? S.b1 : h1; yr = mode === 0 ? S.l2 : mode === 1 ? S.b2 : h2; break; }
-        case 4: { const N = S.bl.length, len = Math.min(N - 2, Math.round(FX_DELAYS[Math.min(5, Math.floor(u[0] * 6))] * BAR / 4 * sr)), ri = (S.i - len + N) % N, dl = S.bl[ri], dR = S.br[ri], tk = 0.1 + 0.8 * u[2], fb = 0.65 * u[1];
-          S.fl += (dR - S.fl) * tk; S.fr += (dl - S.fr) * tk; S.bl[S.i] = xl + S.fl * fb; S.br[S.i] = xr + S.fr * fb; S.i = (S.i + 1) % N;
-          yl = xl + dl * 0.7 * u[3]; yr = xr + dR * 0.7 * u[3]; break; }
-        case 5: { if ((S.c++ & 15) === 0) { S.ph += 16 * dt * (0.05 + 0.95 * u[0] * u[0]); S.ph -= S.ph | 0; const fc = 250 * Math.pow(2, 4 * u[1] * (0.5 + 0.5 * sine(S.ph))), tn = Math.tan(Math.PI * Math.min(fc, sr / 4) / sr); S.a = (1 - tn) / (1 + tn); }
-          let zl = xl + S.ol * 0.7 * u[2], zr = xr + S.or * 0.7 * u[2]; for (let k = 0; k < 4; k++) { const y1 = S.a * zl + S.sl[k]; S.sl[k] = zl - S.a * y1; zl = y1; const y2 = S.a * zr + S.sr[k]; S.sr[k] = zr - S.a * y2; zr = y2; }
-          S.ol = zl; S.or = zr; yl = xl + (0.5 * (xl + zl) - xl) * u[3] * 1.6; yr = xr + (0.5 * (xr + zr) - xr) * u[3] * 1.6; break; }
-        case 6: { S.ph += dt / (TREM_BEATS[Math.min(3, Math.floor(u[0] * 4))] * BAR / 4); S.ph -= S.ph | 0; const g = 1 - 0.6 * u[1] * (0.5 + 0.5 * sine(S.ph)); yl = xl * g; yr = xr * g; break; }
-        case 7: { const len = Math.min(2040, sr / (this.keyF * COMB_MUL[Math.min(5, Math.floor(u[0] * 6))])), p = S.i - len, a = Math.floor(p), fr = p - a, i0 = (a + 4096) & 2047, i1 = (i0 + 1) & 2047;
-          const cl = S.bl[i0] + (S.bl[i1] - S.bl[i0]) * fr, cr = S.br[i0] + (S.br[i1] - S.br[i0]) * fr, fb = 0.75 * u[1]; S.bl[S.i] = xl + cl * fb; S.br[S.i] = xr + cr * fb; S.i = (S.i + 1) & 2047;
-          yl = xl + cl * 0.6 * u[2]; yr = xr + cr * 0.6 * u[2]; break; }
+        case 0: { const G = 2 + 30 * u[0], c = (1 + 1.2 * u[0]) / G;
+          for (let i = 0; i < n; i++, w += dw) { const xl = XL[i], xr = XR[i]; XL[i] = xl + (Math.tanh(xl * G) * c - xl) * w; XR[i] = xr + (Math.tanh(xr * G) * c - xr) * w; } break; }
+        case 1: { const hold = 1 + Math.round(5 * u[1]), qn = 1 << (6 + Math.round(6 * u[0]));
+          for (let i = 0; i < n; i++, w += dw) { const xl = XL[i], xr = XR[i]; if (++S.c >= hold) { S.c = 0; S.l = Math.round(xl * qn) / qn; S.r = Math.round(xr * qn) / qn; } XL[i] = xl + (S.l - xl) * w; XR[i] = xr + (S.r - xr) * w; } break; }
+        case 2: { const dm = (1 + 7 * u[1]) * 0.001 * sr, dry = 1 - 0.5 * u[2], wet = 0.8 * u[2], bl = S.bl, br = S.br, p0 = S.ph;
+          S.ph += n * dt * (0.1 + 2.9 * u[0] * u[0]); S.ph -= S.ph | 0; let q0 = p0 + 0.25, q1 = S.ph + 0.25; q0 -= q0 | 0; q1 -= q1 | 0;
+          let dA = 1 + dm * (0.5 + 0.5 * sine(p0)), dB = 1 + dm * (0.5 + 0.5 * sine(q0)); const sA = (1 + dm * (0.5 + 0.5 * sine(S.ph)) - dA) / n, sB = (1 + dm * (0.5 + 0.5 * sine(q1)) - dB) / n;
+          for (let i = 0; i < n; i++, w += dw, dA += sA, dB += sB) { const xl = XL[i], xr = XR[i], j = S.i;
+            let p = j - dA, a = Math.floor(p), fr = p - a, i0 = (a + 4096) & 2047, i1 = (i0 + 1) & 2047; const dl = bl[i0] + (bl[i1] - bl[i0]) * fr;
+            p = j - dB; a = Math.floor(p); fr = p - a; i0 = (a + 4096) & 2047; i1 = (i0 + 1) & 2047; const dR = br[i0] + (br[i1] - br[i0]) * fr;
+            bl[j] = xl; br[j] = xr; S.i = (j + 1) & 2047;
+            XL[i] = xl + (xl * dry + dl * wet - xl) * w; XR[i] = xr + (xr * dry + dR * wet - xr) * w; } break; }
+        case 3: { S.ph += n * dt / (BAR * 2); S.ph -= S.ph | 0; const fc = 150 * Math.pow(2, 6 * u[1] + 2 * u[3] * sine(S.ph)), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 6) / sr), qd = 1 / (0.6 + 3.4 * u[2]), mode = Math.min(2, Math.floor(u[0] * 3));
+          for (let i = 0; i < n; i++, w += dw) { const xl = XL[i], xr = XR[i];
+            S.l1 += F * S.b1; const h1 = xl - S.l1 - qd * S.b1; S.b1 += F * h1; S.l2 += F * S.b2; const h2 = xr - S.l2 - qd * S.b2; S.b2 += F * h2;
+            const yl = mode === 0 ? S.l1 : mode === 1 ? S.b1 : h1, yr = mode === 0 ? S.l2 : mode === 1 ? S.b2 : h2; XL[i] = xl + (yl - xl) * w; XR[i] = xr + (yr - xr) * w; } break; }
+        case 4: { const bl = S.bl, br = S.br, N = bl.length, len = Math.min(N - 2, Math.round(FX_DELAYS[Math.min(5, Math.floor(u[0] * 6))] * BAR / 4 * sr)), tk = 0.1 + 0.8 * u[2], fb = 0.65 * u[1], wet = 0.7 * u[3];
+          for (let i = 0; i < n; i++, w += dw) { const xl = XL[i], xr = XR[i]; let ri = S.i - len; if (ri < 0) ri += N; const dl = bl[ri], dR = br[ri];
+            S.fl += (dR - S.fl) * tk; S.fr += (dl - S.fr) * tk; bl[S.i] = xl + S.fl * fb; br[S.i] = xr + S.fr * fb; if (++S.i >= N) S.i = 0;
+            XL[i] = xl + dl * wet * w; XR[i] = xr + dR * wet * w; } break; }
+        case 5: { S.ph += n * dt * (0.05 + 0.95 * u[0] * u[0]); S.ph -= S.ph | 0; const fc = 250 * Math.pow(2, 4 * u[1] * (0.5 + 0.5 * sine(S.ph))), tn = Math.tan(Math.PI * Math.min(fc, sr / 4) / sr), A = (1 - tn) / (1 + tn), fb = 0.7 * u[2], mx = u[3] * 1.6, sl = S.sl, sR = S.sr;
+          for (let i = 0; i < n; i++, w += dw) { const xl = XL[i], xr = XR[i]; let zl = xl + S.ol * fb, zr = xr + S.or * fb;
+            for (let k = 0; k < 4; k++) { const y1 = A * zl + sl[k]; sl[k] = zl - A * y1; zl = y1; const y2 = A * zr + sR[k]; sR[k] = zr - A * y2; zr = y2; }
+            S.ol = zl; S.or = zr; XL[i] = xl + (0.5 * (xl + zl) - xl) * mx * w; XR[i] = xr + (0.5 * (xr + zr) - xr) * mx * w; } break; }
+        case 6: { const inc = dt / (TREM_BEATS[Math.min(3, Math.floor(u[0] * 4))] * BAR / 4), dep = 0.6 * u[1];
+          for (let i = 0; i < n; i++, w += dw) { S.ph += inc; S.ph -= S.ph | 0; const g = 1 - dep * (0.5 + 0.5 * sine(S.ph)), m = 1 + (g - 1) * w; XL[i] *= m; XR[i] *= m; } break; }
+        case 7: { const len = Math.min(2040, sr / (this.keyF * COMB_MUL[Math.min(5, Math.floor(u[0] * 6))])), fb = 0.75 * u[1], wet = 0.6 * u[2], bl = S.bl, br = S.br;
+          for (let i = 0; i < n; i++, w += dw) { const xl = XL[i], xr = XR[i], p = S.i - len, a = Math.floor(p), fr = p - a, i0 = (a + 4096) & 2047, i1 = (i0 + 1) & 2047;
+            const cl = bl[i0] + (bl[i1] - bl[i0]) * fr, cr = br[i0] + (br[i1] - br[i0]) * fr; bl[S.i] = xl + cl * fb; br[S.i] = xr + cr * fb; S.i = (S.i + 1) & 2047;
+            XL[i] = xl + cl * wet * w; XR[i] = xr + cr * wet * w; } break; }
       }
-      xl += (yl - xl) * s.w; xr += (yr - xr) * s.w;
     }
-    C.gs += (C.gain - C.gs) * 0.0005; this.ccl = xl * C.gs; this.ccr = xr * C.gs;
+    const g0 = C.gs; C.gs += (C.gain - C.gs) * (1 - Math.pow(1 - 0.0005, n)); const dg = (C.gs - g0) / n; let g = g0;
+    for (let i = 0; i < n; i++, g += dg) { XL[i] *= g; XR[i] *= g; }
   }
   // two bars of listening: each bus's level share, its low/middle/high profile, its crest; the trial is judged
   busFit(b, A, tot) {
@@ -440,10 +457,16 @@ class Band extends AudioWorkletProcessor {
     const x = r();
     if (b === 4 && x < 0.3) { const ks = Object.keys(KIT_RANGE), k = ks[(r() * ks.length) | 0], [lo, hi] = KIT_RANGE[k]; this.kit[k] = clamp(this.kit[k] * Math.exp(gauss(r) * 0.18), lo, hi); undo.kit2 = true; undo.what = `a ${this.kitFam} kit with a new ${k}`; }
     else if (x < 0.55 && live.length) { const s = live[(r() * live.length) | 0], k = (r() * 4) | 0; s.u[k] = s.disc.includes(k) ? r() : clamp(s.u[k] + gauss(r) * 0.15, 0, 1); undo.what = `its ${FX[s.t]} retuned`; }
-    else if (x < 0.72 && live.length < 3) { const ok = BUS_FX[b], t = ok[(r() * ok.length) | 0]; C.slots.push(fxSlot(t, [r(), 0.2 + 0.6 * r(), 0.2 + 0.6 * r(), 0.2 + 0.5 * r()])); undo.what = `a new ${FX[t]}`; }
+    else if (x < 0.72 && live.length < 3 && this.chains.reduce((a, c) => a + c.slots.length, 0) < Math.min(FX_BUDGET, LITE_FX[this.lite])) { const ok = BUS_FX[b], t = ok[(r() * ok.length) | 0]; C.slots.push(fxSlot(t, [r(), 0.2 + 0.6 * r(), 0.2 + 0.6 * r(), 0.2 + 0.5 * r()])); undo.what = `a new ${FX[t]}`; }
     else if (x < 0.86 && live.length) { const s = live[(r() * live.length) | 0]; s.wT = 0; undo.what = `its ${FX[s.t]} taken out`; }
     else { C.gain = clamp(C.gain * Math.exp(gauss(r) * 0.2), 0.3, 2.5); undo.what = "a new level"; }
     return undo;
+  }
+  // stepping down: effects beyond the budget fade out, the last added first
+  liteTrim() {
+    let over = this.chains.reduce((a, c) => a + c.slots.filter(x => x.wT > 0).length, 0) - LITE_FX[this.lite];
+    for (let b = 5; b >= 0 && over > 0; b--) for (let q = this.chains[b].slots.length - 1; q >= 0 && over > 0; q--) { const x = this.chains[b].slots[q]; if (x.wT > 0) { x.wT = 0; over--; } }
+    if (this.trial) { this.revert(this.trial); this.trial = null; }
   }
   revert(T) {
     const C = this.chains[T.b], keep = new Set(T.slots.map(x => x.s));
@@ -613,17 +636,19 @@ class Band extends AudioWorkletProcessor {
       while (this.st.next < t0 + 0.5) { this.playBar(this.st.next); this.st.bar++; this.st.next += BAR; }   // BAR is the bar just played
     }
     // notes due in this block start now (at their sample); the rest wait
-    const due = []; const keep = []; for (const q of this.q) (q.t < t0 + n / sr ? due : keep).push(q); this.q = keep;
-    const starts = due.map(q => ({ q, at: Math.max(0, Math.min(n - 1, Math.round((q.t - t0) * sr))) })).sort((a, b) => a.at - b.at); let si = 0;
+    const tEnd = t0 + n / sr; let due = NONE; if (this.q.some(q => q.t < tEnd)) { due = []; const keep = []; for (const q of this.q) (q.t < tEnd ? due : keep).push(q); this.q = keep; }
+    const starts = due.length === 0 ? NONE : due.map(q => ({ q, at: Math.max(0, Math.min(n - 1, Math.round((q.t - t0) * sr))) })).sort((a, b) => a.at - b.at); let si = 0;
     const dt = 1 / sr, mT = this.on ? 0.9 : 0, dr = this.dr, rv = this.rv, rz = this.rz, W = this.wow, S = this.sim, lo = this.lofi;
     const wowD = 0.0016 + 0.004 * S.stuck;   // tape wow: deeper when the field is stuck
-    const BL = this.BL, BR = this.BR, KT = this.kit, A = this.acc, kLo = 1 - Math.exp(-2 * Math.PI * 250 / sr), kHi = 1 - Math.exp(-2 * Math.PI * 2500 / sr);
-    if (this.on) { this.evoStep(); if (t0 >= (this.evoNext || 0)) { this.evoNext = t0 + BAR / 4; if (!this.evo) this.evoStart(t0); } if (t0 - this.winT >= 2 * BAR) { this.winT = t0; this.windowEnd(); } }
+    if (this.ML.length < n) { this.XL = this.XL.map(() => new Float32Array(n)); this.XR = this.XR.map(() => new Float32Array(n)); this.ML = new Float32Array(n); this.MR = new Float32Array(n); this.DK = new Float32Array(n); }
+    const XL = this.XL, XR = this.XR, DK = this.DK; for (let b = 0; b < 6; b++) { XL[b].fill(0); XR[b].fill(0); }
+    const KT = this.kit, A = this.acc, kLo = 1 - Math.exp(-4 * Math.PI * 250 / sr), kHi = 1 - Math.exp(-4 * Math.PI * 2500 / sr);
+    const wall0 = Date.now();
+    if (this.on && LITE_EVO[this.lite]) { this.evoStep(); if (t0 >= (this.evoNext || 0)) { this.evoNext = t0 + BAR / 4; if (!this.evo) this.evoStart(t0); } if (t0 - this.winT >= 2 * BAR) { this.winT = t0; this.windowEnd(); } }
     for (let i = 0; i < n; i++) {
       while (si < starts.length && starts[si].at <= i) this.start(starts[si++].q);
       this.master += (mT - this.master) * 0.0004;
       W.a += 0.55 * dt; W.a -= W.a | 0; W.b += 6.3 * dt; W.b -= W.b | 0; const wowF = 1 + wowD * sine(W.a) + 0.0005 * sine(W.b);
-      let l = 0, r = 0; BL.fill(0); BR.fill(0);
       for (let k = this.v.length - 1; k >= 0; k--) {
         const v = this.v[k]; if (v.n > v.end || (v.n > v.an && v.env < 2e-5 && v.ck < 1e-6)) { this.v.splice(k, 1); continue; }   // gone below hearing: let it go early
         if (v.n < v.an) v.env += v.ai; else v.env *= v.dec;
@@ -640,15 +665,15 @@ class Band extends AudioWorkletProcessor {
         else if (v.type === 6) { x = 2 * ph - 1; if (v.k > v.kmin) v.k *= v.kd; }
         else if (v.type === 4) { const p2 = 2 * ph, p3 = 3 * ph; x = (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } else x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
         v.y += (x - v.y) * v.k; let s = v.y * v.env;
-        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   BL[v.bus] += s * v.gl; BR[v.bus] += s * v.gr; v.n++;   // the key's click, as hard as the press
+        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   XL[v.bus][i] += s * v.gl; XR[v.bus][i] += s * v.gr; v.n++;   // the key's click, as hard as the press
       }
       // the drums
       for (let k = this.dv.length - 1; k >= 0; k--) {
         const D = this.dv[k], a = D.a * dt; let s2 = 0;
-        if (D.kind === "k") { const f = this.kickF + (KT.kf0 - this.kickF) * Math.exp(-a / KT.kpd); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / (KT.kad * D.dr)) * 0.15 + (a < 0.003 ? (Math.random() * 2 - 1) * KT.kcl * D.vel : 0); if (a > 4 * KT.kad * D.dr + 0.05) { this.dv.splice(k, 1); continue; } BL[4] += s2 * D.vel; BR[4] += s2 * D.vel; }
+        if (D.kind === "k") { const f = this.kickF + (KT.kf0 - this.kickF) * Math.exp(-a / KT.kpd); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / (KT.kad * D.dr)) * 0.15 + (a < 0.003 ? (Math.random() * 2 - 1) * KT.kcl * D.vel : 0); if (a > 4 * KT.kad * D.dr + 0.05) { this.dv.splice(k, 1); continue; } XL[4][i] += s2 * D.vel; XR[4][i] += s2 * D.vel; }
         else { const nz = Math.random() * 2 - 1, hp = nz - D.x1; D.x1 = nz;
-          if (D.kind === "s" || D.kind === "g") { D.ph += KT.sf * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * KT.snz; s2 = (D.lp - nz * 0.3) * Math.exp(-a / (KT.sd * D.dr)) * 0.065 + sine(D.ph) * Math.exp(-a / 0.05) * KT.sb; if (a > 4 * KT.sd * D.dr + 0.03) { this.dv.splice(k, 1); continue; } BL[4] += s2 * D.vel * 1.1; BR[4] += s2 * D.vel * 0.9; }
-          else { D.lp += (hp - D.lp) * KT.hbr; s2 = D.lp * Math.exp(-a / ((D.kind === "o" ? 4 : 1) * KT.hd * D.dr)) * 0.04; if (a > (D.kind === "o" ? 16 : 5) * KT.hd * D.dr + 0.02) { this.dv.splice(k, 1); continue; } BL[4] += s2 * D.vel * 0.8; BR[4] += s2 * D.vel * 1.2; } }
+          if (D.kind === "s" || D.kind === "g") { D.ph += KT.sf * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * KT.snz; s2 = (D.lp - nz * 0.3) * Math.exp(-a / (KT.sd * D.dr)) * 0.065 + sine(D.ph) * Math.exp(-a / 0.05) * KT.sb; if (a > 4 * KT.sd * D.dr + 0.03) { this.dv.splice(k, 1); continue; } XL[4][i] += s2 * D.vel * 1.1; XR[4][i] += s2 * D.vel * 0.9; }
+          else { D.lp += (hp - D.lp) * KT.hbr; s2 = D.lp * Math.exp(-a / ((D.kind === "o" ? 4 : 1) * KT.hd * D.dr)) * 0.04; if (a > (D.kind === "o" ? 16 : 5) * KT.hd * D.dr + 0.02) { this.dv.splice(k, 1); continue; } XL[4][i] += s2 * D.vel * 0.8; XR[4][i] += s2 * D.vel * 1.2; } }
         D.a++;
       }
       // the Reese, into the bass bus
@@ -660,21 +685,30 @@ class Band extends AudioWorkletProcessor {
         rz.p1 += rz.f * (1 - det) * dt; rz.p1 -= rz.p1 | 0; rz.p2 += rz.f * (1 + det) * dt; rz.p2 -= rz.p2 | 0; rz.p3 += rz.f * 0.5 * dt; rz.p3 -= rz.p3 | 0;
         const x = (2 * rz.p1 - 1) + (2 * rz.p2 - 1), fc = rz.base * (1 - 0.35 * S.stuck) * (1 + (0.8 + 2.2 * S.cx) * (0.5 - 0.5 * Math.cos(2 * Math.PI * rz.fph))), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 7) / sr);
         rz.low += F * rz.band; const hi = x - rz.low - 0.45 * rz.band; rz.band += F * hi;
-        const out = (Math.tanh(rz.low * 1.6) * 0.04 + sine(rz.p3) * 0.022) * rz.g; BL[5] += out * (1 + 0.15 * (2 * rz.p1 - 1)); BR[5] += out * (1 + 0.15 * (2 * rz.p2 - 1));
+        const out = (Math.tanh(rz.low * 1.6) * 0.04 + sine(rz.p3) * 0.022) * rz.g; XL[5][i] += out * (1 + 0.15 * (2 * rz.p1 - 1)); XR[5][i] += out * (1 + 0.15 * (2 * rz.p2 - 1));
       }
       // the kick ducks the bass bus, whatever the bass is
-      this.duck += (1 - this.duck) * (1 - Math.exp(-dt / (BAR / 10))); BL[5] *= this.duck; BR[5] *= this.duck;
-      // each bus through its own evolving chain, measured as it goes
-      for (let b = 0; b < 6; b++) { this.runChain(this.chains[b], BL[b], BR[b], dt); const yl = this.ccl, yr = this.ccr; l += yl; r += yr;
-        const m = (yl + yr) * 0.5, e = yl * yl + yr * yr; A.ss[b] += e; const ap = Math.abs(yl) > Math.abs(yr) ? Math.abs(yl) : Math.abs(yr); if (ap > A.pk[b]) A.pk[b] = ap;
-        this.bLo[b] += (m - this.bLo[b]) * kLo; this.bHi[b] += (m - this.bHi[b]) * kHi; const hv = m - this.bHi[b]; A.lo[b] += 2 * this.bLo[b] * this.bLo[b]; A.hi[b] += 2 * hv * hv; }
-      A.n++;
+      this.duck += (1 - this.duck) * (1 - Math.exp(-dt / (BAR / 10))); DK[i] = this.duck;
+    }
+    // each bus through its own evolving chain, a block at a time, measured as it goes
+    const ML = this.ML, MR = this.MR; ML.fill(0); MR.fill(0);
+    { const xl5 = XL[5], xr5 = XR[5]; for (let i = 0; i < n; i++) { xl5[i] *= DK[i]; xr5[i] *= DK[i]; } }
+    for (let b = 0; b < 6; b++) { const xl = XL[b], xr = XR[b]; this.runChain(this.chains[b], xl, xr, n, dt); let ss = 0, pk = A.pk[b], bl = this.bLo[b], bh = this.bHi[b], sl = 0, sh = 0;
+      for (let i = 0; i < n; i++) { ML[i] += xl[i]; MR[i] += xr[i]; }
+      for (let i = 0; i < n; i += 2) { const yl = xl[i], yr = xr[i]; ss += yl * yl + yr * yr; const ap = yl > 0 ? yl : -yl, aq = yr > 0 ? yr : -yr; if (ap > pk) pk = ap; if (aq > pk) pk = aq;
+        const m = (yl + yr) * 0.5; bl += (m - bl) * kLo; bh += (m - bh) * kHi; const hv = m - bh; sl += 2 * bl * bl; sh += 2 * hv * hv; }
+      A.ss[b] += 2 * ss; A.pk[b] = pk;   // every other sample is plenty to measure by
+      A.lo[b] += 2 * sl; A.hi[b] += 2 * sh; this.bLo[b] = bl; this.bHi[b] = bh; }
+    A.n += n;
+    const mbL = this.mb.bl.length, dL = Math.min(mbL - 1, Math.round(BAR / 4 * sr)), dM = Math.min(mbL - 1, Math.round(BAR / 4 * 0.75 * sr)), dH = Math.min(mbL - 1, Math.round(BAR / 12 * sr));
+    for (let i = 0; i < n; i++) {
+      let l = ML[i], r = MR[i]; const now = t0 + i * dt;
       // the multiband delay: low, middle and high bands, each echoing on its own beat-locked time (a beat, a dotted
       // eighth, an eighth-note triplet); the middle echo's loudness sweeps a resonant filter over the live middle band
-      { const M = this.mb, x = (l + r) * 0.5, beat = BAR / 4, L = M.bl.length; M.lo += (x - M.lo) * 0.028; M.mi += (x - M.mi) * 0.3;
-        const lo = M.lo, hi = x - M.mi, mid = M.mi - M.lo, rd = (buf, sec) => buf[(M.w - Math.min(L - 1, Math.round(sec * sampleRate)) + L) % L];
-        const yl = rd(M.bl, beat), ym = rd(M.bm, beat * 0.75), yh = rd(M.bh, beat / 3);
-        M.bl[M.w] = lo * 0.5 + yl * 0.25; M.bm[M.w] = mid + ym * 0.42; M.bh[M.w] = hi + yh * 0.38; M.w = (M.w + 1) % L;
+      { const M = this.mb, x = (l + r) * 0.5, L = M.bl.length; M.lo += (x - M.lo) * 0.028; M.mi += (x - M.mi) * 0.3;
+        const lo = M.lo, hi = x - M.mi, mid = M.mi - M.lo; let a = M.w - dL; if (a < 0) a += L; let b2 = M.w - dM; if (b2 < 0) b2 += L; let c2 = M.w - dH; if (c2 < 0) c2 += L;
+        const yl = M.bl[a], ym = M.bm[b2], yh = M.bh[c2];
+        M.bl[M.w] = lo * 0.5 + yl * 0.25; M.bm[M.w] = mid + ym * 0.42; M.bh[M.w] = hi + yh * 0.38; if (++M.w >= L) M.w = 0;
         M.env += (Math.abs(ym) - M.env) * 0.0015; const fc = 350 + 2600 * Math.min(1, M.env * 14), F = 2 * Math.sin(Math.PI * Math.min(fc, sampleRate / 6) / sampleRate);
         M.sl += F * M.sb; const shp = mid - M.sl - 0.35 * M.sb; M.sb += F * shp;
         l += ym * 0.2 + yl * 0.12 + M.sb * 0.22; r += yh * 0.22 + yl * 0.12 + M.sb * 0.22; }
@@ -684,10 +718,10 @@ class Band extends AudioWorkletProcessor {
       if (dr.g > 1e-5) { const tt = now - dr.secT, p1 = 50 * tt, p2 = dr.mainsF * tt, m = (sine(p1 - Math.floor(p1)) + sine(p2 - Math.floor(p2))) * dr.g * 0.6; l += m; r += m; }
       // reverb on the sum
       rv.wet += (rv.wetT - rv.wet) * 0.00005; const inp = (l + r) * 0.5 * 0.2; let wl = 0, wr = 0;
-      for (const c of rv.cl) { const o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; c.i = (c.i + 1) % c.b.length; wl += o; }
-      for (const c of rv.cr) { const o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; c.i = (c.i + 1) % c.b.length; wr += o; }
-      for (const a of rv.al) { const o = a.b[a.i]; a.b[a.i] = wl + o * 0.5; a.i = (a.i + 1) % a.b.length; wl = o - wl; }
-      for (const a of rv.ar) { const o = a.b[a.i]; a.b[a.i] = wr + o * 0.5; a.i = (a.i + 1) % a.b.length; wr = o - wr; }
+      for (let k = 0; k < rv.cl.length; k++) { const c = rv.cl[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wl += o; }
+      for (let k = 0; k < rv.cr.length; k++) { const c = rv.cr[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wr += o; }
+      for (let k = 0; k < rv.al.length; k++) { const a = rv.al[k], o = a.b[a.i]; a.b[a.i] = wl + o * 0.5; if (++a.i >= a.b.length) a.i = 0; wl = o - wl; }
+      for (let k = 0; k < rv.ar.length; k++) { const a = rv.ar[k], o = a.b[a.i]; a.b[a.i] = wr + o * 0.5; if (++a.i >= a.b.length) a.i = 0; wr = o - wr; }
       l = (l + wl * rv.wet) * 1.7 * this.master; r = (r + wr * rv.wet) * 1.7 * this.master;
       // lofi: a dark master (about 7 kHz) and vinyl crackle
       lo.l += (l - lo.l) * 0.6; lo.r += (r - lo.r) * 0.6; l = lo.l; r = lo.r;
@@ -698,8 +732,13 @@ class Band extends AudioWorkletProcessor {
       const M = this.meter; if (pk > M.pk) M.pk = pk; if (this.lim < M.minLim) M.minLim = this.lim;
     }
     // a meter for the page every two seconds: voices, the loudest moment before the limiter, how hard it limited
+    // the governor: what share of each block's time this block took, averaged over a second (Date's milliseconds are
+    // coarse, but over hundreds of blocks they average out); over 45% it steps down, under 18% for ten seconds back up
+    const LD = this.ld; LD.ms += Date.now() - wall0; LD.blocks++;
+    if (LD.blocks * n >= sr) { const load = LD.ms / (LD.blocks * n / sr * 1000); this.load = load; LD.ms = 0; LD.blocks = 0;
+      if (load > 0.45) { LD.cool = 0; if (++LD.hot >= 2 && this.lite < 3) { this.lite++; LD.hot = 0; this.liteTrim(); } } else { LD.hot = 0; if (load < 0.18 && ++LD.cool >= 10 && this.lite > 0) { this.lite--; LD.cool = 0; } } }
     const M = this.meter; M.maxV = Math.max(M.maxV, this.v.length); M.n += n;
-    if (M.n >= sampleRate * 2) { this.port.postMessage({ t: "meter", voices: M.maxV, pk: +M.pk.toFixed(3), lim: +M.minLim.toFixed(3), q: this.q.length }); this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 }; }
+    if (M.n >= sampleRate * 2) { this.port.postMessage({ t: "meter", voices: M.maxV, pk: +M.pk.toFixed(3), lim: +M.minLim.toFixed(3), q: this.q.length, load: +(this.load || 0).toFixed(2), lite: this.lite }); this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 }; }
     return true;
   }
 }
