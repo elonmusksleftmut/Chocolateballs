@@ -2270,12 +2270,25 @@ precision highp float; uniform vec4 u_c; out vec4 o; void main() { o = u_c; }`;
 // The Illusion's grey masses are blobs of their own, not the drawing: each sits at the midpoint between two particles
 // (often on different layers) and rides along with them. They split, merge and hop to new particles, and each lets
 // through the hue midway between its two particles' layers. The lines are one pixel thick and evenly spaced.
-const ILL_GLSL = `
+// The blobs reach the shaders one of two ways: as uniforms (up to 64, for the depth view's composite, which only needs
+// the sim's blobs), or in a float texture (up to 256, for the flat view's passes, so a shape can have well over a hundred
+// blobs and read as sharp letters). Row 0 of the texture holds each blob's x, y, radius and depth; row 1 its hue and
+// line shift.
+const BLOB_TEX_N = 256;
+const illGlsl = tex => (tex ? `
+uniform highp sampler2D u_bt; uniform int u_nb; uniform float u_lp;
+#define MAXB ${BLOB_TEX_N}
+vec4 blobA(int i) { return texelFetch(u_bt, ivec2(i, 0), 0); }
+vec2 blobK(int i) { return texelFetch(u_bt, ivec2(i, 1), 0).xy; }` : `
 uniform vec4 u_bl[64]; uniform vec2 u_bk[64]; uniform int u_nb; uniform float u_lp;
+#define MAXB 64
+vec4 blobA(int i) { return u_bl[i]; }
+vec2 blobK(int i) { return u_bk[i]; }`) + ILL_GLSL;
+const ILL_GLSL = `
 // the blobs' field at each of the three depths in one pass, and which blob leads at each
 vec3 blobField(vec2 q, out ivec3 lead) {
   vec3 f = vec3(0.0), best = vec3(0.0); lead = ivec3(0); float gf = 0.0, gb = 0.0; int gl = 0, gd = 2;
-  for (int i = 0; i < 64; i++) { if (i >= u_nb) break; vec4 b = u_bl[i]; vec2 e = q - b.xy; float c = b.z * b.z / (dot(e, e) + 1e-5);
+  for (int i = 0; i < MAXB; i++) { if (i >= u_nb) break; vec4 b = blobA(i); vec2 e = q - b.xy; float c = b.z * b.z / (dot(e, e) + 1e-5);
     int d = int(b.w + 0.5);
     // a shape's blobs (depth + 4) have a field of their own that falls off much faster, so its strokes join neighbour to
     // neighbour but its holes stay open, and the sim's blobs swimming over it don't blur it
@@ -2283,7 +2296,10 @@ vec3 blobField(vec2 q, out ivec3 lead) {
     f[d] += c; if (c > best[d]) { best[d] = c; lead[d] = i; } }
   // the strongest blob, plus a share of the rest: blobs flow together where they meet, without the whole crowd of them
   // adding up into one mass
-  vec3 r = best + 0.3 * (f - best); float g = gb + 0.3 * (gf - gb);
+  vec3 r = best + 0.3 * (f - best); float g = gb + 0.12 * (gf - gb);   // a shape's blobs sit close along its strokes, so they share less
+  // a shape is in front of everything: close round it the sim's blobs are cut away, leaving a thin dark halo, so the
+  // letters keep a clean outline while the blobs swim past
+  if (g > 0.3) r = vec3(0.0);
   if (g > r[gd]) { r[gd] = g; lead[gd] = gl; }
   return r;
 }
@@ -2301,7 +2317,7 @@ uniform float u_hand; uniform vec3 u_ground;
 uniform float u_pon; uniform float u_rows; uniform vec3 u_sA; uniform vec3 u_sB; uniform vec3 u_c1; uniform vec3 u_c2;
 uniform vec3 u_o1; uniform vec3 u_o2;   // hold, void, claim for the first-order and second-order stripes
 uniform float u_ill; uniform float u_illOff; uniform float u_illRot; uniform vec2 u_illRes;
-${ILL_GLSL}
+${illGlsl(false)}
 const vec3 HUES[6] = vec3[6](vec3(0.86, 0.33, 0.30), vec3(0.86, 0.79, 0.30), vec3(0.36, 0.80, 0.40), vec3(0.30, 0.78, 0.82), vec3(0.37, 0.43, 0.90), vec3(0.82, 0.37, 0.82));
 int hueOf(vec3 c) { float h = atan(sqrt(3.0) * (c.g - c.b), 2.0 * c.r - c.g - c.b); return int(mod(floor(h / 6.2831853 * 6.0 + 0.5) + 6.0, 6.0)); }
 in vec2 v_uv; out vec4 o;
@@ -2349,7 +2365,7 @@ void main() {
     vec3 col = on > 0.5 ? HUES[int(mod(L + u_illRot, 6.0))] * 0.55 : bg * 0.6;
     // the field is read at the middle of the line pitch, so a blob's top and bottom edges fall between lines
     ivec3 ld; float yc = (floor(px.y / u_lp) + 0.5) * u_lp; vec3 f3 = blobField(vec2(px.x / R.x, 1.0 - yc / R.y), ld); float mass = edge(f3.x);
-    vec2 kb = u_bk[ld.x]; float Lb = lineAt(px.y, R.y, u_illOff + kb.y, 0.0, onb); int row = int(mod(Lb + u_illRot, 6.0));
+    vec2 kb = blobK(ld.x); float Lb = lineAt(px.y, R.y, u_illOff + kb.y, 0.0, onb); int row = int(mod(Lb + u_illRot, 6.0));
     float lum = dot(c, vec3(0.3, 0.59, 0.11));
     vec3 inside = onb > 0.5 && row == int(kb.x) ? HUES[row] * 0.95 : vec3(0.36 + 0.12 * lum);
     o = vec4(mix(col, inside, mass), 1.0);
@@ -2794,21 +2810,33 @@ const GLYPH = { text: "", list: [], at: 0 };
 function glyphPoints(text, N) {
   // the text is drawn into a box most of the frame's size, stretched taller when it's wide (up to twice), so even four
   // letters are big enough to read in blobs
-  const S = 120, c = document.createElement("canvas"); c.width = c.height = S; const x = c.getContext("2d");
-  x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic"; const fs = 60; x.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
+  const S = 128, c = document.createElement("canvas"); c.width = c.height = S; const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic"; const fs = 64, n = Array.from(text).length; x.font = `${n < 2 ? 600 : n < 3 ? 700 : 800} ${fs}px system-ui, -apple-system, sans-serif`;   // drawn bigger, short text has room for lighter strokes and wider holes
   const m = x.measureText(text), tw = Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight), th = Math.max(1, (m.actualBoundingBoxAscent || fs * 0.72) + (m.actualBoundingBoxDescent || 0));
-  const sx = S * 0.9 / tw, sy = Math.min(S * 0.8 / th, sx * 2);
+  // (a narrow one, like a single digit, keeps its own shape instead of being widened)
+  const sx = Math.min(S * 0.9 / tw, S * 0.8 / th), sy = Math.min(S * 0.8 / th, sx * 2);
   x.setTransform(sx, 0, 0, sy, S / 2 - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2 * sx, S / 2 + ((m.actualBoundingBoxAscent || fs * 0.72) - (m.actualBoundingBoxDescent || 0)) / 2 * sy);
   x.fillText(text, 0, 0);
-  const d = x.getImageData(0, 0, S, S).data, on = []; for (let y = 0; y < S; y += 2) for (let k = 0; k < S; k += 2) if (d[(y * S + k) * 4 + 3] > 140) on.push([k / S, y / S]);
-  if (!on.length) return { pts: [], r: 0 };
-  const pts = [on[(on.length / 2) | 0]], dist = new Float32Array(on.length).fill(1e9);
-  while (pts.length < Math.min(N, on.length)) { const L = pts[pts.length - 1]; let bi = 0, bd = -1; for (let i = 0; i < on.length; i++) { const e = (on[i][0] - L[0]) ** 2 + (on[i][1] - L[1]) ** 2; if (e < dist[i]) dist[i] = e; if (dist[i] > bd) { bd = dist[i]; bi = i; } } pts.push(on[bi]); }
-  // spacing on the frame (the drawing fills 84% of it), and a radius that makes neighbours just touch: with the shape's
-  // fast falloff they join into one stroke but don't fill the letters' holes
-  const P = pts.map(([a, b]) => [0.08 + a * 0.84, 0.08 + b * 0.84]), nn = P.map((p, i) => { let m = 1; P.forEach((q, j) => { if (j !== i) m = Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1])); }); return m; }).sort((a, b) => a - b);
-  const sp = nn[Math.min(nn.length - 1, (nn.length * 0.75) | 0)] || 0.05;
-  return { pts: P, r: Math.min(0.06, 0.56 * sp) };
+  // how far each inked pixel is from the edge of the ink (a two-pass chamfer distance, 3 across and 4 diagonally)
+  const d = x.getImageData(0, 0, S, S).data, D = new Float32Array(S * S), BIG = 1e6;
+  for (let i = 0; i < S * S; i++) D[i] = d[i * 4 + 3] > 127 ? BIG : 0;
+  for (let y = 0; y < S; y++) for (let k = 0; k < S; k++) { const i = y * S + k; if (!D[i]) continue; let v = D[i];
+    if (k > 0) v = Math.min(v, D[i - 1] + 3); else v = Math.min(v, 3); if (y > 0) { v = Math.min(v, D[i - S] + 3); if (k > 0) v = Math.min(v, D[i - S - 1] + 4); if (k < S - 1) v = Math.min(v, D[i - S + 1] + 4); } else v = Math.min(v, 3); D[i] = v; }
+  for (let y = S - 1; y >= 0; y--) for (let k = S - 1; k >= 0; k--) { const i = y * S + k; if (!D[i]) continue; let v = D[i];
+    if (k < S - 1) v = Math.min(v, D[i + 1] + 3); if (y < S - 1) { v = Math.min(v, D[i + S] + 3); if (k < S - 1) v = Math.min(v, D[i + S + 1] + 4); if (k > 0) v = Math.min(v, D[i + S - 1] + 4); } D[i] = v; }
+  // the strokes' middle lines: inked pixels at least as far from the edge as all eight neighbours
+  const ridge = [];
+  for (let y = 1; y < S - 1; y++) for (let k = 1; k < S - 1; k++) { const i = y * S + k, v = D[i]; if (v < 4.5) continue;
+    if (v >= D[i - 1] && v >= D[i + 1] && v >= D[i - S] && v >= D[i + S] && v >= D[i - S - 1] && v >= D[i - S + 1] && v >= D[i + S - 1] && v >= D[i + S + 1]) ridge.push([k, y, v / 3]); }
+  if (!ridge.length) return { pts: [] };
+  // blobs along the middle lines, spread farthest point first; each blob's radius is its distance to the ink's edge,
+  // so the blobs fill each stroke to its edges and no further, and the letters' holes stay open
+  const pts = [ridge[(ridge.length / 2) | 0]], dist = new Float32Array(ridge.length).fill(1e9);
+  while (pts.length < Math.min(N, ridge.length)) { const L = pts[pts.length - 1]; let bi = 0, bd = -1; for (let i = 0; i < ridge.length; i++) { const e = (ridge[i][0] - L[0]) ** 2 + (ridge[i][1] - L[1]) ** 2; if (e < dist[i]) dist[i] = e; if (dist[i] > bd) { bd = dist[i]; bi = i; } }
+    // enough once every spot on the middle lines is within 0.45 of a radius of a blob: closer adds blobs, not shape
+    if (bd < 2 || Math.sqrt(bd) < 0.45 * ridge[bi][2] * 0.85) break; pts.push(ridge[bi]); }
+  const sc = 0.84 / S;
+  return { pts: pts.map(([k, y, r]) => [0.08 + (k + 0.5) * sc, 0.08 + (y + 0.5) * sc, Math.max(0.006, Math.min(0.06, r * sc * 0.85))]) };
 }
 function glyphWant() {
   const t = (set.illText || "").trim(); if (t) return Array.from(t).slice(0, 4).join("").toUpperCase();
@@ -2817,11 +2845,11 @@ function glyphWant() {
 function glyphStep(dt, hueKey) {
   const want = glyphWant(), G = GLYPH.list;
   if (want !== GLYPH.text) {
-    GLYPH.text = want; const n = want ? Math.min(46, 16 + 10 * want.length) : 0, { pts, r } = want ? glyphPoints(want, n) : { pts: [], r: 0 };
+    GLYPH.text = want; const n = want ? Math.min(132, 36 + 24 * want.length) : 0, { pts } = want ? glyphPoints(want, n) : { pts: [] };
     const free = pts.map((p, i) => i); for (const b of G) b.go = null;
     // each blob to the nearest free spot; spots left over get new blobs, born where the sim's blobs are
-    for (const b of G) { if (!free.length) break; let bi = 0, bd = 1e9; free.forEach((pi, k) => { const e = (pts[pi][0] - b.x) ** 2 + (pts[pi][1] - b.y) ** 2; if (e < bd) { bd = e; bi = k; } }); b.go = pts[free[bi]]; b.rT = r; free.splice(bi, 1); }
-    for (const pi of free) { const src = BLOB.list[(Math.random() * Math.max(1, BLOB.list.length)) | 0] || { x: 0.5, y: 0.5 }; G.push({ x: src.x, y: src.y, r: 0, rT: r, go: pts[pi], ph: Math.random() * 6.28, w: 0.7 + Math.random() * 0.8 }); }
+    for (const b of G) { if (!free.length) break; let bi = 0, bd = 1e9; free.forEach((pi, k) => { const e = (pts[pi][0] - b.x) ** 2 + (pts[pi][1] - b.y) ** 2; if (e < bd) { bd = e; bi = k; } }); b.go = pts[free[bi]]; b.rT = b.go[2]; free.splice(bi, 1); }
+    for (const pi of free) { const src = BLOB.list[(Math.random() * Math.max(1, BLOB.list.length)) | 0] || { x: 0.5, y: 0.5 }; G.push({ x: src.x, y: src.y, r: 0, rT: pts[pi][2], go: pts[pi], ph: Math.random() * 6.28, w: 0.7 + Math.random() * 0.8 }); }
     for (const b of G) if (!b.go) b.rT = 0;
   }
   const k = 1 - Math.exp(-dt / 0.7), kr = 1 - Math.exp(-dt / 0.5), t = performance.now() / 1000;
@@ -2896,8 +2924,8 @@ function blobStep(dt, order, hues) {
   for (const b of B) b.bo = Math.max(-6, Math.min(6, b.bo * relax + dt * (vm > 1e-4 ? Math.max(0.3, Math.min(3, b.v / vm)) - 1 : 0) * 3));
   const ck = SFX.clock(); glyphStep(dt, ck && ck.key != null ? Math.floor(((ck.key * 7) % 12) / 2) : (B[0] ? B[0].hue || 0 : 0));
 }
-function blobUniforms(gl, loc) {
-  const B = BLOB.list.concat(GLYPH.list), bl = new Float32Array(256), bk = new Float32Array(128), lv = GEARV.lv, lm = lv ? Math.max(1e-4, ...lv) : 0;
+function blobData(max) {
+  const B = BLOB.list.concat(GLYPH.list), bl = new Float32Array(max * 4), bk = new Float32Array(max * 2), lv = GEARV.lv, lm = lv ? Math.max(1e-4, ...lv) : 0;
   // each sim blob is an instrument (lead, keys, arp, layers, drums, bass in turn): it swells and shrinks with how loud
   // that instrument is now
   // (while a shape is up they're kept a bit smaller, so they swim round it rather than smother it)
@@ -2905,8 +2933,19 @@ function blobUniforms(gl, loc) {
   const inst = (b, i) => i >= nS ? 1 : shape * (lv ? 0.75 + 0.5 * Math.sqrt((lv[i % 6] || 0) / lm) : 1);
   // with the band, each depth's blobs swell on its own count of the bar (7, 8 or 10), a polyrhythm you can see
   const ck = ILL.ck, per = ILL.per || [7, 8, 10], pulse = d => { if (!ck || RMI) return 0; const ph = (ck.beats / 4 * per[Math.min(per.length - 1, d)]) % 1; return Math.exp(-ph * 5); };
-  B.slice(0, 64).forEach((b, i) => { bl.set([b.x, b.y, b.r * inst(b, i) * (1 + 0.12 * pulse(b.d || 0)), (b.d || 0) + (i >= nS ? 4 : 0)], i * 4); bk.set([b.hue || 0, b.bo || 0], i * 2); });
-  gl.uniform4fv(loc("u_bl"), bl); gl.uniform2fv(loc("u_bk"), bk); gl.uniform1i(loc("u_nb"), Math.min(64, B.length));
+  B.slice(0, max).forEach((b, i) => { bl.set([b.x, b.y, b.r * inst(b, i) * (1 + 0.12 * pulse(b.d || 0)), (b.d || 0) + (i >= nS ? 4 : 0)], i * 4); bk.set([b.hue || 0, b.bo || 0], i * 2); });
+  return { bl, bk, n: Math.min(max, B.length) };
+}
+function blobUniforms(gl, loc) { const D = blobData(64); gl.uniform4fv(loc("u_bl"), D.bl); gl.uniform2fv(loc("u_bk"), D.bk); gl.uniform1i(loc("u_nb"), D.n); }
+// the flat view's blobs into their float texture (texture unit 4); returns how many there are
+function blobTex(gl) {
+  const D = blobData(BLOB_TEX_N), N = BLOB_TEX_N, px = ILL.bpx || (ILL.bpx = new Float32Array(N * 2 * 4));
+  for (let i = 0; i < N; i++) { px.set(D.bl.subarray(i * 4, i * 4 + 4), i * 4); px[(N + i) * 4] = D.bk[i * 2]; px[(N + i) * 4 + 1] = D.bk[i * 2 + 1]; }
+  gl.activeTexture(gl.TEXTURE4);
+  if (!ILL.bt) { ILL.bt = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, ILL.bt); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, N, 2, 0, gl.RGBA, gl.FLOAT, px); }
+  else { gl.bindTexture(gl.TEXTURE_2D, ILL.bt); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, 2, gl.RGBA, gl.FLOAT, px); }
+  gl.activeTexture(gl.TEXTURE0); return D.n;
 }
 // ----- the colour wheel behind: a cyclic automaton on a 128 × 128 torus, six states round the full-chroma wheel. A cell
 // steps to the next hue when enough of its neighbours already have it, which grows spirals. It must never repeat
@@ -3025,7 +3064,7 @@ uniform vec3 u_pulse;   // each depth's pulse, on the shared clock
 uniform sampler2D u_ca; uniform float u_caT;   // the wheel's automaton: this step's hue direction and the last's, and how far between
 uniform sampler2D u_rt; uniform float u_clk;   // the rule table (pair across, the blob's own row colour down) and the clock in beats
 uniform sampler2D u_bf; uniform sampler2D u_bld; uniform float u_fh;   // the blobs' field, worked out once per line row at half width
-${ILL_GLSL}
+${illGlsl(true)}
 // what a blob of one hue does to a row (or a blob) of another, where its own row of a given colour crosses
 int outc(int front, int back, int own, out float hz) { vec4 t = texelFetch(u_rt, ivec2(front * 6 + back, own), 0); int m = int(t.g * 255.0 + 0.5); hz = m == 0 ? 0.25 : m == 1 ? 0.5 : 1.0; return int(t.r * 255.0 + 0.5); }
 vec3 wheel(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }   // full chroma
@@ -3049,7 +3088,7 @@ void main() {
     if (mass <= 0.0) continue;
     // inside a blob, its depth's lines run through it, shifted by how fast the blob itself is moving; only the lines
     // of the blob's hue pass, the rest go grey, so the grey takes that hue (Munker-White)
-    vec2 kb = u_bk[lead]; float off = (i == 0 ? u_off.x : i == 1 ? u_off.y : u_off.z) + kb.y, dir = i == 0 ? u_dir.x : i == 1 ? u_dir.y : u_dir.z, onb;
+    vec2 kb = blobK(lead); float off = (i == 0 ? u_off.x : i == 1 ? u_off.y : u_off.z) + kb.y, dir = i == 0 ? u_dir.x : i == 1 ? u_dir.y : u_dir.z, onb;
     float Lb = lineAt(px.y, R.y, off, dir, onb); int row = hueRow(Lb), hue = int(kb.x);
     float pz = (0.82 + 0.18 * (i == 0 ? u_pulse.x : i == 1 ? u_pulse.y : u_pulse.z));
     vec3 inside = (onb > 0.5 && row == hue ? HUES[row] * 0.95 : vec3(0.4)) * pz;
@@ -3085,7 +3124,7 @@ void main() {
 const ILL_FIELD_FS = `#version 300 es
 precision highp float; in vec2 v_q; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
 uniform vec2 u_res; uniform vec2 u_fs;
-${ILL_GLSL}
+${illGlsl(true)}
 void main() {
   vec2 q = vec2(gl_FragCoord.x / u_fs.x, 1.0 - gl_FragCoord.y * u_lp / u_res.y); ivec3 ld; vec3 f = blobField(q, ld);
   o0 = vec4(f / (1.0 + f), 1.0); o1 = vec4(vec3(ld) / 255.0, 1.0);
@@ -3144,13 +3183,13 @@ function illFrame(now) {
     if (fw !== ILL.fw || fh !== ILL.fh) { ILL.fw = fw; ILL.fh = fh; for (const t of [ILL.ft, ILL.lt]) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, ILL.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ILL.ft, 0); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, ILL.lt, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, ILL.fb); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.viewport(0, 0, fw, fh); gl.useProgram(ILL.PF);
-    const uf = n => gl.getUniformLocation(ILL.PF, n); gl.uniform2f(uf("u_res"), cv.width, cv.height); gl.uniform2f(uf("u_fs"), fw, fh); gl.uniform1f(uf("u_lp"), ILL_PITCH); blobUniforms(gl, uf);
+    const uf = n => gl.getUniformLocation(ILL.PF, n); gl.uniform2f(uf("u_res"), cv.width, cv.height); gl.uniform2f(uf("u_fs"), fw, fh); gl.uniform1f(uf("u_lp"), ILL_PITCH); ILL.nb = blobTex(gl); gl.uniform1i(uf("u_bt"), 4); gl.uniform1i(uf("u_nb"), ILL.nb);
     gl.bindVertexArray(ILL.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(ILL.P); const u = n => gl.getUniformLocation(ILL.P, n);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ILL.ft); gl.uniform1i(u("u_bf"), 2); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, ILL.lt); gl.uniform1i(u("u_bld"), 3); gl.activeTexture(gl.TEXTURE0);
   gl.uniform1f(u("u_fh"), ILL.fh);
   gl.uniform1i(u("u_n"), order.length); gl.uniform1f(u("u_rot"), ck ? pcHue(ck.key) : 0);
-  gl.uniform2f(u("u_res"), cv.width, cv.height); gl.uniform1f(u("u_lp"), ILL_PITCH); blobUniforms(gl, u);
+  gl.uniform2f(u("u_res"), cv.width, cv.height); gl.uniform1f(u("u_lp"), ILL_PITCH); gl.uniform1i(u("u_bt"), 4); gl.uniform1i(u("u_nb"), ILL.nb);
   gl.activeTexture(gl.TEXTURE0); caUpload(gl); gl.uniform1i(u("u_ca"), 0); gl.uniform1f(u("u_caT"), Math.min(1, (now - (CA.t0 || 0)) / stepMs * 1.6));
   gl.activeTexture(gl.TEXTURE1); illTable(gl); gl.uniform1i(u("u_rt"), 1); gl.activeTexture(gl.TEXTURE0); gl.uniform1f(u("u_clk"), ck ? ck.beats : now / 500);
   // the bodies swell on the same clock as Pulse: back once a bar, middle every two beats, front every beat
