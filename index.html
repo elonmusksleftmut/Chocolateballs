@@ -5681,7 +5681,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar:" + seedId, String(d.n)); } catch (er) {} } else if (d.t === "meter") meter = d; };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar:" + seedId, String(d.n)); } catch (er) {} } else if (d.t === "meter") meter = d; };
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
       while (pending.length) node.port.postMessage(pending.shift());
     }).catch(() => { node = null; });

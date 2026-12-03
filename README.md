@@ -352,6 +352,29 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   - **Locked tempos:** each eight-bar section is locked to one of the tempos that divide both the 50 Hz mains and A = 420 into whole cycles a beat: 150, 120, 100 or 84 BPM. It changes with the section, so the band doesn't sit at one speed.
   - **Polytempo:** most sections add one, as short bright ticks high up, on their own grid from the section's start so both land together on its downbeat: 150 over 120 (5:4), 105 over 120 (8:7), 100 or 120 over 150 (2:3, 4:5), 105 over 84 (5:4).
   - **The mains beat:** a sub layer plays 50 Hz against 50 Hz plus the beat rate (at 150 BPM, 52.5 Hz, which is A1). Their sum swells at exactly the tempo, timed from the section's start so it peaks on the downbeats. Phone speakers mostly can't reproduce it; headphones and bigger speakers can.
+- **Drums and bass:**
+  - **The drums** are synthesised on the audio thread: a kick (a falling sine with a click), a snare (filtered noise over a 185 Hz body) and closed and open hats.
+  - **Their patterns:** a pattern a bar from eight (straight, ghost notes, half-time, running hats, offbeat, a fill, poly hats on the polytempo's grid, sparse), chosen through the damper below. The fact checker keeps the fill to a section's last bar, half-time to quick tempos, and poly hats to sections with a polytempo.
+  - **The bass** walks root, root up an octave, the fifth, and a step into the next bar.
+- **The self-formant delay:** the sound is split into low, middle and high bands, and each echoes on its own beat-locked time: a beat, a dotted eighth, and an eighth-note triplet. The middle band's echo is on the left and the high band's on the right. The middle echo's loudness sweeps a resonant filter over the live middle band, so the sound shapes its own formant with its echo.
+- **The counterweight damper (order against chaos):** the call's melody (the first two statements of each section's motif) is chosen a note at a time.
+  1. **Candidates:** the twelve notes start ordered by fifths (the nearer round the circle, the likelier), scrambled a little.
+  2. **Ranking:** a model learns what the band itself plays (which note tends to follow which) and ranks them by how predictable they are.
+  3. **The fact checker** throws out anything that leaves the context: on a strong beat only a chord tone; anything off the key must step back into it by a semitone next (looking one note ahead); no leap past a sixth; no repeated note.
+  4. **The rule:** of what's left, it plays the note at its rank, which leans home to the second most predictable.
+  5. **The counterweight:** a chaos meter, the surprise of what it plays (in bits, among what the context allows, smoothed). While it's calm the rank creeps up, pushing variation; when it runs off past the target, the rank is pulled back hard.
+  
+  It keeps two readings: the edge (how far up the ranks variation got before it ran off) and the self-chaos (how surprising the home rule becomes as the model keeps learning its own output). Both go out with every bar in the band's log.
+  
+  **A simulation** of 2,000 notes in C major, chords cycling I-vi-IV-V, with the same fact checker:
+
+  | Rule | Repeated 8-note phrases | Chaos (bits) | Off the key |
+  |---|---|---|---|
+  | Always the most predictable | 99% (a loop) | about 0.3 | 0% |
+  | **Always the second most predictable** | **51%** | 1.4–1.8 | 2% |
+  | The counterweight (target 1.8 bits) | 5% | held at 1.7–2.0 | 1% |
+
+  So the second-most-predictable rule doesn't run off into chaos: it settles into a pattern of its own, because the model learns its choices and they become the predictable ones. The counterweight keeps it from settling: chaos stays at the target and phrases rarely repeat. The same damper picks the drum pattern each bar.
 - **It remembers:** the bar it reached is saved for each field, and next time it carries on from that section instead of starting the same tune again. Each section writes a new motif. Every time the plan of keys comes round, the whole journey moves up a fourth, so it keeps going somewhere new. In a test, it reloaded and carried on at bar 16.
 - **On the audio thread:** the band, both its composing and its synthesis, runs in an AudioWorklet (`band-worklet.js`, served at `/band-worklet.js`). The page only sends it what the field does: a pluck when a layer draws, discoveries, bans, rule changes, and which voices the picture has covered. So a busy page (top speed, the most particles) or a hidden one (screen off, another tab, where the page's timers slow to a crawl) can't make it stumble.
   - **Voices:** a pool of 40 voices; when it's full, the oldest gives way. Each voice is an oscillator (sine, triangle or square, with FM where the voice calls for it) through a one-pole filter. Envelopes, FM depth and glide run as per-sample multipliers, and sine comes from a table, so nothing costly happens per sample.

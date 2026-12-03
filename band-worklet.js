@@ -36,6 +36,41 @@ const tonic = (K, d) => pcOf(semi(K, d, 0));
 const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${NAMES[K.set][((d % 7) + 7) % 7]}`;
 const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const MAXV = 40;
+// ----- the counterweight damper, for order against chaos. A model learns what the band itself plays (which choice
+// tends to follow which). Each time, the candidates are ranked by how predictable they are, and a fact checker throws out
+// any that would leave the context. Of the rest it plays the one at its rank, which leans home to 1: the second most
+// predictable thing. A chaos meter (the surprise of what it plays, in bits, smoothed) is the counterweight: while it's
+// calm the rank creeps up, pushing variation; when it runs off past the target, the rank is pulled back hard. Two things
+// come out of it: the edge (how far up the ranks variation got before it ran off) and the self-chaos (how surprising the
+// home rule, always the second most predictable, becomes as the model keeps learning its own output).
+class Damper {
+  constructor(n, prior, target) { this.n = n; this.T = new Float32Array(n * n); for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) this.T[a * n + b] = prior(a, b); this.rank = 1; this.chaos = 0; this.target = target; this.edge = 1; this.self = 0; }
+  choose(prev, ok, rnd) {
+    const n = this.n, row = prev * n;
+    const order = [...Array(n).keys()].sort((a, b) => (this.T[row + b] - this.T[row + a]) || (rnd() - 0.5)), legal = order.filter(ok), L = legal.length ? legal : order;
+    // surprise is measured among what the context allows, not against choices the fact checker already ruled out
+    let tot = 0; for (const c of L) tot += this.T[row + c];
+    const r = Math.min(L.length - 1, Math.max(0, Math.round(this.rank))), pick = L[r], sur = -Math.log2(this.T[row + pick] / tot);
+    this.chaos = this.chaos * 0.85 + sur * 0.15; if (r === 1) this.self = this.self * 0.9 + sur * 0.1;
+    for (let i = 0; i < n; i++) this.T[row + i] *= 0.98; this.T[row + pick] += 1;   // it learns what it played, and slowly forgets
+    if (this.chaos < this.target) this.rank += 0.25; else { this.edge = this.edge * 0.8 + this.rank * 0.2; this.rank -= 0.6; }
+    this.rank += (1 - this.rank) * 0.05; this.rank = Math.max(0, Math.min(n - 1, this.rank));
+    return pick;
+  }
+}
+// the twelve notes' first guess: by fifths (the nearer round the circle, the likelier), scrambled a little
+const FIFTHS = pc => (pc * 7) % 12, circ = (a, b) => { const d = Math.abs(FIFTHS(a) - FIFTHS(b)) % 12; return Math.min(d, 12 - d); };
+// drum patterns on sixteen steps: k kick, s snare, h hat, o open hat, g ghost snare
+const DRUMS = [
+  ["straight", { k: [0, 8], s: [4, 12], h: [0, 2, 4, 6, 8, 10, 12, 14] }],
+  ["ghosts", { k: [0, 8, 10], s: [4, 12], g: [7, 15], h: [0, 2, 4, 6, 8, 10, 12, 14] }],
+  ["half-time", { k: [0], s: [8], h: [0, 2, 4, 6, 8, 10, 12, 14] }],
+  ["running hats", { k: [0, 8], s: [4, 12], h: [...Array(16).keys()] }],
+  ["offbeat", { k: [0, 6, 10], s: [4, 12], o: [2, 6, 10, 14] }],
+  ["fill", { k: [0, 8], s: [4, 12, 13, 14, 15], h: [0, 2, 4, 6, 8, 10] }],
+  ["poly hats", { k: [0, 8], s: [4, 12], poly: true }],
+  ["sparse", { k: [0], s: [12], h: [4, 8] }],
+];
 // a sine table, read with linear interpolation: far cheaper than Math.sin per voice per sample
 const SN = 4096, SIN = new Float32Array(SN + 1); for (let i = 0; i <= SN; i++) SIN[i] = Math.sin(2 * Math.PI * i / SN);
 const sine = ph => { const x = ph * SN, i = x | 0; return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - i); };
@@ -50,6 +85,11 @@ class Band extends AudioWorkletProcessor {
     const S = sampleRate / 44100, mk = n => ({ b: new Float32Array(Math.round(n * S)), i: 0, f: 0 });
     this.rv = { cl: [1116, 1188, 1277, 1356].map(mk), cr: [1139, 1211, 1300, 1379].map(mk), al: [556, 441].map(mk), ar: [579, 464].map(mk), wet: 0.32, wetT: 0.32 };
     this.lim = 1; this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 };
+    const pr = mulberry32(77); this.mel = new Damper(12, (a, b) => 1 + (6 - circ(a, b)) * 0.35 + pr() * 0.4, 1.8); this.drum = new Damper(8, (a, b) => 1 + (b === 0 ? 1.5 : 0) + pr() * 0.3, 1.5); this.dvar = 0; this.lastMel = null;
+    this.dv = [];
+    // the multiband delay: three bands, each echoing on its own beat-locked delay; the middle one's echo drives a resonant
+    // filter over the live middle band, so the sound shapes its own formant
+    const D = () => new Float32Array(Math.ceil(sampleRate * 2.2)); this.mb = { lo: 0, mi: 0, bl: D(), bm: D(), bh: D(), w: 0, env: 0, sl: 0, sb: 0 };
     this.port.onmessage = e => this.msg(e.data);
   }
   msg(d) {
@@ -69,7 +109,9 @@ class Band extends AudioWorkletProcessor {
   tone(t, f, o) {
     o = o || {}; this.q.push({ t, f, type: o.type || 0, a: o.a || 0.004, d: o.d || 1, g: o.g || 0.05, fm: o.fm || 0, fmi: o.fmi || 1.2, lp: o.lp || 5000, glide: o.glide || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)) });
   }
+  drumAt(t, kind, vel) { this.q.push({ t, drum: kind, vel }); }
   start(n) {
+    if (n.drum) { this.dv.push({ kind: n.drum, vel: n.vel, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
     if (this.v.length >= MAXV) { let k = 0; for (let i = 1; i < this.v.length; i++) if (this.v[i].n > this.v[k].n) k = i; this.v.splice(k, 1); }   // the oldest gives way
     const p = (n.pan + 1) * Math.PI / 4;
     // envelopes, the FM depth and the glide all run as per-sample multipliers, so nothing costly happens per sample
@@ -78,6 +120,21 @@ class Band extends AudioWorkletProcessor {
       gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), gl: Math.cos(p), gr: Math.sin(p), end: Math.round((n.a + n.d + 0.05) * sr) });
   }
   // ----- the composition (as on the page before, now here)
+  // the motif's rhythm, its notes chosen one at a time through the damper. The fact checker: a strong beat must be a tone of
+  // the chord; anything off the key must step back into it by a semitone next (looking one ahead); no leap past a sixth;
+  // no repeating the last note
+  damperLine(K, d, M, top) {
+    const inKey = new Set(K.S.map(x => (K.pc + x) % 12)), chord = [0, 2, 4].map(k => pcOf(semi(K, d, k))), out = [], rnd = this.st.rnd;
+    let pn = this.lastMel != null && Math.abs(this.lastMel - top) < 14 ? this.lastMel : top, prev = pcOf(pn);
+    const place = (c, from) => { let x = c + 12 * Math.round((from - c) / 12); while (x > top + 14) x -= 12; while (x < top - 7) x += 12; return x; };
+    for (const m of M) {
+      const strong = m.t % 8 === 0, owe = !inKey.has(prev);
+      const ok = c => { if (c === prev) return false; if (Math.abs(place(c, pn) - pn) > 9) return false; if (owe) return inKey.has(c) && Math.min((c - prev + 12) % 12, (prev - c + 12) % 12) === 1;
+        if (strong) return chord.includes(c); return inKey.has(c) || inKey.has((c + 1) % 12) || inKey.has((c + 11) % 12); };
+      const c = this.mel.choose(prev, ok, rnd), x = place(c, pn); out.push(x); pn = x; prev = c;
+    }
+    this.lastMel = pn; return out;
+  }
   newMotif(rnd) {
     const src = this.recent.length >= 4 ? this.recent.slice(-8) : Array.from({ length: 8 }, () => Math.floor(rnd() * 12));
     const MOVE = [-2, -1, 1, 2, 3, -3, 1, -1, 2, -2, 4, 0], slots = [2, 3, 4, 6, 7, 8, 10, 11, 12, 14];
@@ -116,7 +173,8 @@ class Band extends AudioWorkletProcessor {
     if (call) {
       d = K.home + CALLS[(b >> 1) % 4]; const top = near(semi(K, d, 0), 24), ks = M.map(m => m.k + (b === 6 ? 1 : 0));
       notes = b === 4 ? ks.map(k => top + k) : ks.map(k => semi(K, d, k) + top - semi(K, d, 0));
-      how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif"; st.call = { d, notes, b };
+      how = b === 4 ? "the motif counted in semitones" : b === 6 ? "the motif a step higher" : b === 2 ? "the motif, thirds stacked on its strong notes" : "the motif";
+      if (b === 0 || b === 2) { notes = this.damperLine(K, d, M, top); how = `the damper: rank ${this.mel.rank.toFixed(1)}, chaos ${this.mel.chaos.toFixed(2)} bits`; } st.call = { d, notes, b };
     } else {
       const c = st.call, pcs = c.notes.map(pcOf), sp = this.shape(pcs, anc), rule = Math.abs(sp.wind) >= 2 ? "mirror" : sp.diag >= 0.5 ? "turn" : "shift";
       const ap = this.turned(pcs, anc, rule), end = ap[ap.length - 1];
@@ -126,7 +184,13 @@ class Band extends AudioWorkletProcessor {
     }
     const B = { t, K, d, notes, lines: [], call, n: st.bar, chord: [0, 2, 4].map(k => pcOf(semi(K, d, k))), SX };
     st.bars.push(B); while (st.bars.length > 3) st.bars.shift(); st.cur = B;
-    this.port.postMessage({ t: "bar", t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    // the drums: a pattern a bar, chosen through the damper too (a fill only at a section's end, half-time only when it's
+    // quick, poly hats only when there's a polytempo running)
+    const dk = this.drum.choose(this.dvar, v => (v !== 5 || b === 7) && (v !== 2 || st.bpm >= 120) && (v !== 6 || !!st.poly) && (v !== 7 || b === 0), st.rnd); this.dvar = dk;
+    const DP = DRUMS[dk][1]; st.drumName = DRUMS[dk][0];
+    for (const [kind, steps] of Object.entries(DP)) if (Array.isArray(steps)) for (const p of steps) this.drumAt(t + p * SX, kind, kind === "g" ? 0.35 : kind === "h" ? (p % 4 === 0 ? 0.9 : 0.6) : 1);
+    if (DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
+    this.port.postMessage({ t: "bar", t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
     if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { type: 2, d: 0.06, g: 0.012, lp: 3800, pan: 0.6 }); st.polyNext += iv; } }
@@ -146,7 +210,9 @@ class Band extends AudioWorkletProcessor {
     let ns = V.map(s => semi(K, d, s)); const mean = ns.reduce((a, x) => a + x, 0) / ns.length;
     const sh = [-24, -12, 0, 12, 24].sort((x, y) => Math.abs(mean + x - st.vm) - Math.abs(mean + y - st.vm))[0]; ns = ns.map(n => n + sh); st.vm = 0.7 * (mean + sh) + 0.3 * 12;
     const bass = near(semi(K, d, 0), -6);
-    this.tone(t, fq(bass), { type: 1, d: BAR * 0.5, g: 0.075, lp: 520 }); this.tone(t + 8 * SX, fq(bass + 12), { type: 1, d: BAR * 0.3, g: 0.035, lp: 700 });
+    // the bass: root, root up an octave, the fifth, and a step into the next bar
+    const fifth = bass + semi(K, d, 4) - semi(K, d, 0);
+    [[0, bass, 3, 0.085], [6, bass + 12, 2, 0.05], [8, fifth, 3, 0.07], [11, bass, 1, 0.04], [14, bass + (st.rnd() < 0.5 ? -1 : 2), 2, 0.055]].forEach(([p, nn, len, g]) => this.tone(t + p * SX, fq(nn), { type: 1, a: 0.004, d: len * SX * 1.4, g, lp: 640 }));
     for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.014, fq(ns[j]), { type: 1, a: 0.01, d: Math.max(0.4, (16 - pos) * SX), g: 0.02, lp: 2400, pan: (j - 1.5) * 0.25 }); });
   }
   // a layer's light: the next note of its line, on the bar's next sixteenth, at most two a sixteenth
@@ -200,6 +266,24 @@ class Band extends AudioWorkletProcessor {
         const ph = v.ph, x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
         v.y += (x - v.y) * v.k; const s = v.y * v.env; l += s * v.gl; r += s * v.gr; v.n++;
       }
+      // the drums
+      for (let k = this.dv.length - 1; k >= 0; k--) {
+        const D = this.dv[k], a = D.a * dt; let s2 = 0;
+        if (D.kind === "k") { const f = 46 + 115 * Math.exp(-a / 0.035); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / 0.24) * 0.26 + (a < 0.003 ? (Math.random() * 2 - 1) * 0.06 : 0); if (a > 0.9) { this.dv.splice(k, 1); continue; } l += s2 * D.vel; r += s2 * D.vel; }
+        else { const nz = Math.random() * 2 - 1, hp = nz - D.x1; D.x1 = nz;
+          if (D.kind === "s" || D.kind === "g") { D.ph += 185 * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * 0.35; s2 = (D.lp - nz * 0.3) * Math.exp(-a / 0.12) * 0.11 + sine(D.ph) * Math.exp(-a / 0.05) * 0.07; if (a > 0.5) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 1.1; r += s2 * D.vel * 0.9; }
+          else { s2 = hp * Math.exp(-a / (D.kind === "o" ? 0.12 : 0.028)) * 0.035; if (a > 0.4) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 0.8; r += s2 * D.vel * 1.2; } }
+        D.a++;
+      }
+      // the multiband delay: low, middle and high bands, each echoing on its own beat-locked time (a beat, a dotted
+      // eighth, an eighth-note triplet); the middle echo's loudness sweeps a resonant filter over the live middle band
+      { const M = this.mb, x = (l + r) * 0.5, beat = BAR / 4, L = M.bl.length; M.lo += (x - M.lo) * 0.028; M.mi += (x - M.mi) * 0.3;
+        const lo = M.lo, hi = x - M.mi, mid = M.mi - M.lo, rd = (buf, sec) => buf[(M.w - Math.min(L - 1, Math.round(sec * sampleRate)) + L) % L];
+        const yl = rd(M.bl, beat), ym = rd(M.bm, beat * 0.75), yh = rd(M.bh, beat / 3);
+        M.bl[M.w] = lo * 0.5 + yl * 0.25; M.bm[M.w] = mid + ym * 0.42; M.bh[M.w] = hi + yh * 0.38; M.w = (M.w + 1) % L;
+        M.env += (Math.abs(ym) - M.env) * 0.0015; const fc = 350 + 2600 * Math.min(1, M.env * 14), F = 2 * Math.sin(Math.PI * Math.min(fc, sampleRate / 6) / sampleRate);
+        M.sl += F * M.sb; const shp = mid - M.sl - 0.35 * M.sb; M.sb += F * shp;
+        l += ym * 0.2 + yl * 0.12 + M.sb * 0.22; r += yh * 0.22 + yl * 0.12 + M.sb * 0.22; }
       // the drone
       dr.g += ((this.on ? 0.018 : 0) - dr.g) * 0.0002; let dsum = 0;
       // mains against mains-plus-the-beat: their sum swells and fades at exactly the tempo, peaking on the downbeat
@@ -212,7 +296,7 @@ class Band extends AudioWorkletProcessor {
       for (const c of rv.cr) { const o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; c.i = (c.i + 1) % c.b.length; wr += o; }
       for (const a of rv.al) { const o = a.b[a.i]; a.b[a.i] = wl + o * 0.5; a.i = (a.i + 1) % a.b.length; wl = o - wl; }
       for (const a of rv.ar) { const o = a.b[a.i]; a.b[a.i] = wr + o * 0.5; a.i = (a.i + 1) % a.b.length; wr = o - wr; }
-      l = (l + wl * rv.wet) * 2.4 * this.master; r = (r + wr * rv.wet) * 2.4 * this.master;
+      l = (l + wl * rv.wet) * 2.1 * this.master; r = (r + wr * rv.wet) * 2.1 * this.master;
       // the limiter: fast down, slow up, then a soft knee so nothing clips
       const pk = Math.max(Math.abs(l), Math.abs(r)), want = pk > 0.8 ? 0.8 / pk : 1; this.lim = want < this.lim ? want : this.lim + (1 - this.lim) * 0.0002;
       l *= this.lim; r *= this.lim; L[i] = Math.tanh(l * 1.1) * 0.92; if (R !== L) R[i] = Math.tanh(r * 1.1) * 0.92;
