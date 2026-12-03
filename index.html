@@ -270,6 +270,10 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .sbrow audio{width:100%;height:32px}
 .sbbtns{display:flex;gap:6px;margin-top:6px}
 .sbbtns button,.sbbtns a{font:600 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:7px 10px;cursor:pointer;text-decoration:none}
+.sbchart{display:grid;gap:3px;margin:4px 0 6px;font:500 11px/1.4 var(--mono)}
+.sbchart div{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}
+.sbchart i{font-style:normal;color:rgba(220,225,240,.5);min-width:52px}
+.sbchart span{background:rgba(255,255,255,.06);border-radius:6px;padding:1px 5px}
 .sbnow{font-size:12px;color:rgba(220,225,240,.8);margin:8px 0 0}
 </style>
 
@@ -398,7 +402,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <button class="nowline" id="nowLine" type="button">The field is writing a song · tap to listen</button>
   <div class="sbook" id="sbook" hidden role="dialog" aria-modal="true" aria-label="Songbook">
     <div class="sbbox">
-      <div class="sbhead"><div><h2>Songbook</h2><p id="sbSum"></p></div><button id="sbX" type="button" class="panelclose" aria-label="Close the songbook" style="position:static">✕</button></div>
+      <div class="sbhead"><div><h2>Songbook</h2><p id="sbSum"></p><div class="sbbtns"><button id="sbAll" type="button" hidden>Play all</button></div></div><button id="sbX" type="button" class="panelclose" aria-label="Close the songbook" style="position:static">✕</button></div>
       <p class="sbnow" id="sbNow"></p>
       <div class="sblist" id="sbList"></div>
     </div>
@@ -3361,6 +3365,49 @@ const TORUS = (() => {
 // ----- the songbook: what the page is for. The field writes songs (the band plays its motion, its memory's heat and its
 // walk on the torus); while the sound is on each song is recorded from its first bar, and when it ends it is kept on
 // this device with a cover painted from the field as it was then. Nothing runs out: the longer it plays, the more songs
+// ----- a song as a standard MIDI file: a track per instrument (drums on channel 10), the pedals as the sustain (CC64)
+// and soft (CC67) pedals on the keys, the parts as markers and each bar's chord as a text event. The band is tuned to
+// A = 420, so notes are rounded to the nearest key from there
+const SONGMIDI = (() => {
+  const ROLE = { 0: ["Lead", 0, 81], 1: ["Keys", 1, 0], 2: ["Arp", 2, 11], 3: ["Layer A", 3, 88], 4: ["Layer B", 4, 88], 5: ["Layer C", 5, 88], 6: ["Layer D", 6, 88], 7: ["Tick", 7, 115], 8: ["Bass", 8, 38], 9: ["Gears", 10, 14], "-1": ["Events", 11, 98], "-2": ["Drums", 9, -1] };
+  const DRUM = [36, 38, 42, 46, 37];
+  const vlq = n => { const o = [n & 127]; while ((n = Math.floor(n / 128)) > 0) o.unshift((n & 127) | 128); return o; };
+  const txt = (type, str) => { const b = [...new TextEncoder().encode(str)]; return [0xff, type, ...vlq(b.length), ...b]; };
+  function chunk(ev) {   // ev: [tick, order, bytes]; at the same tick note-offs and pedal-ups go first
+    ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const out = []; let last = 0;
+    for (const [t, , by] of ev) { out.push(...vlq(t - last), ...by); last = t; }
+    out.push(0, 0xff, 0x2f, 0); return [0x4d, 0x54, 0x72, 0x6b, (out.length >>> 24) & 255, (out.length >>> 16) & 255, (out.length >>> 8) & 255, out.length & 255, ...out];
+  }
+  function build(c, title) {
+    const PPQ = 480, beat = (c.BAR || 2.4) / 4, t0 = c.t0, tk = s => Math.max(0, Math.round((s - t0) / beat * PPQ));
+    const tracks = {}, get = r => tracks[r] || (tracks[r] = { notes: [], ev: [] });
+    for (const [role, t, f, d, vel, lift] of c.notes) {
+      if (t < t0 - 0.02) continue; const R0 = ROLE[role]; if (!R0) continue; const T = get(role);
+      const n = role === -2 ? DRUM[f] || 38 : Math.max(0, Math.min(127, Math.round(69 + 12 * Math.log2(f / 420))));
+      const dur = role === -2 ? 0.08 : lift > t ? lift - t : Math.max(0.06, Math.min(4, d * 0.45));
+      T.notes.push({ s: tk(t), e: Math.max(tk(t) + 1, tk(t + dur)), n, v: Math.max(1, Math.min(127, Math.round(vel * 127))) });
+    }
+    // the pedals: down at a bar's start, up just before the next bar's chord
+    const K = get(1);
+    c.barList.forEach((b, i) => { const s0 = tk(b.t0), s1 = i + 1 < c.barList.length ? tk(c.barList[i + 1].t0) : s0 + 4 * PPQ;
+      if (b.pedal === "sustain") { K.ev.push([s0, 1, [0xb1, 64, 127]], [Math.max(s0 + 1, s1 - 4), 0, [0xb1, 64, 0]]); }
+      if (b.pedal === "mute") { K.ev.push([s0, 1, [0xb1, 67, 127]], [Math.max(s0 + 1, s1 - 1), 0, [0xb1, 67, 0]]); } });
+    const conductor = [[0, 0, txt(3, title)], [0, 0, [0xff, 0x51, 3, ...(n => [(n >> 16) & 255, (n >> 8) & 255, n & 255])(Math.round(beat * 1e6))]], [0, 0, [0xff, 0x58, 4, 4, 2, 24, 8]], [0, 0, txt(1, "Made by the field on hexfield.org, tuned to A = 420")]];
+    c.barList.forEach((b, i) => { const s0 = tk(b.t0); if (b.part && (i === 0 || c.barList[i - 1].part !== b.part)) conductor.push([s0, 1, txt(6, b.part)]); if (b.chord) conductor.push([s0, 2, txt(1, b.chord)]); });
+    const chunks = [chunk(conductor)];
+    for (const role of Object.keys(tracks).sort((a, b) => ROLE[a][1] - ROLE[b][1])) {
+      const T = tracks[role], [name, ch, prog] = ROLE[role], ev = T.ev.slice(); ev.push([0, 0, txt(3, name)]); if (prog >= 0) ev.push([0, 0, [0xc0 | ch, prog]]);
+      // one key can't sound twice at once on a channel: a note ends where the same key is struck again
+      T.notes.sort((a, b) => a.s - b.s); const last = {}; for (const x of T.notes) { const p = last[x.n]; if (p && p.e > x.s) p.e = Math.max(p.s + 1, x.s); last[x.n] = x; }
+      for (const x of T.notes) { ev.push([x.s, 2, [0x90 | ch, x.n, x.v]], [x.e, 0, [0x80 | ch, x.n, 0]]); }
+      if (ch === 1) for (const e of ev) if (e[2][0] === 0xb1) e[2][0] = 0xb0 | ch;
+      chunks.push(chunk(ev));
+    }
+    const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, chunks.length, (PPQ >> 8) & 255, PPQ & 255];
+    return new Blob([new Uint8Array(head), ...chunks.map(a => new Uint8Array(a))], { type: "audio/midi" });
+  }
+  return { build };
+})();
 const SONGBOOK = (() => {
   const KEEP = 24, ST = { cur: null, rec: null, meta: [], count: 0, loaded: false, now: null };
   const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -3374,10 +3421,19 @@ const SONGBOOK = (() => {
   // a new song's first bar: start recording when it actually sounds (bars are scheduled a little ahead)
   function begin(d) {
     const stream = SFX.stream(), mime = mimeOf(); if (!stream || !window.MediaRecorder) return;
-    const cur = { k: d.song.k, len: d.song.len, key: d.log ? d.log.key : "", bpm: d.bpm, parts: [], chordMax: 0, pedals: new Set(), bars: 0, t0: d.t0, chunks: [], mime };
+    const cur = { k: d.song.k, len: d.song.len, key: d.log ? d.log.key : "", bpm: d.bpm, BAR: d.BAR, parts: [], chordMax: 0, pedals: new Set(), bars: 0, t0: d.t0, chunks: [], mime, notes: [], barList: [], finds: [], old: null };
     ST.cur = cur; const ac = SFX.ctx(), wait = ac ? Math.max(0, (d.t0 - ac.currentTime) * 1000) : 0;
     setTimeout(() => { if (ST.cur !== cur) return; try { const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : undefined); mr.ondataavailable = e => { if (e.data && e.data.size) cur.chunks.push(e.data); }; mr.start(1000); cur.mr = mr; cur.at = performance.now(); } catch (e) { ST.cur = null; } }, wait);
   }
+  function notes(d) { const c = ST.cur; if (!c || c.notes.length > 80000) return; for (const e of d.ev) if (e[1] >= c.t0 - 0.02) c.notes.push(e); }
+  // what the field found while the song was being written; the biggest find names the song
+  const SIZE = { vast: 4, large: 3, medium: 2, small: 1 };
+  function seen(s) { const c = ST.cur; if (!c || !s.cfound) return; const texts = s.cfound.map(f => f.text);
+    if (!c.old) { c.old = new Set(texts); return; } for (const t of texts) if (!c.old.has(t)) { c.old.add(t); c.finds.push(t); } }
+  function titleOf(c) { if (!c.finds.length) return ""; let best = c.finds[0], bs = -1;
+    for (const t of c.finds) { const sz = SIZE[t.split(" ")[0]] || 0; if (sz > bs) { bs = sz; best = t; } }
+    const t = best.replace(/^(vast|large|medium|small) /, "").replace(/ at the vanishing point$/, " at the Vanishing Point");
+    return t.replace(/(^|[ -])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Of|And|In|The|At|To)\b/g, w => w.toLowerCase()).replace(/^./, x => x.toUpperCase()); }
   function drop() { const c = ST.cur; ST.cur = null; if (c && c.mr && c.mr.state !== "inactive") { c.mr.ondataavailable = null; c.mr.stop(); } }
   function finish(cutShort) {
     const c = ST.cur; ST.cur = null; if (!c || !c.mr || c.bars < 8) { if (c && c.mr && c.mr.state !== "inactive") c.mr.stop(); return; }
@@ -3385,11 +3441,14 @@ const SONGBOOK = (() => {
     c.mr.onstop = async () => {
       await load(); const blob = new Blob(c.chunks, { type: c.mr.mimeType || c.mime || "audio/webm" }); ST.count++;
       const id = Date.now().toString(36), parts = c.parts.filter((p, i, a) => p !== a[i - 1]);
-      const m = { id, n: ST.count, title: `Song ${ST.count} · ${c.key}`, when: Date.now(), secs, bpm: c.bpm, bars: c.bars, len: c.len, form: parts, chordMax: c.chordMax, pedals: [...c.pedals], cut: !!cutShort, type: blob.type, size: blob.size, field: view ? view.id : "" };
+      const name = titleOf(c), chart = []; for (const b of c.barList) { const L = chart[chart.length - 1]; if (L && L.part === b.part && L.chords.length < 8) L.chords.push(b.chord); else chart.push({ part: b.part, chords: [b.chord] }); }
+      let midi = null; try { midi = SONGMIDI.build(c, name || `Song ${ST.count}`); } catch (e) {}
+      if (midi) await idb.set("songmidi:" + id, midi);
+      const m = { id, n: ST.count, name, chart, notes: c.notes.length, title: `${name ? `“${name}” · ` : ""}Song ${ST.count} · ${c.key}`, when: Date.now(), secs, bpm: c.bpm, bars: c.bars, len: c.len, form: parts, chordMax: c.chordMax, pedals: [...c.pedals], cut: !!cutShort, type: blob.type, size: blob.size, field: view ? view.id : "" };
       await idb.set("songaudio:" + id, blob); if (img) await idb.set("songcover:" + id, img);
-      ST.meta.unshift(m); for (const old of ST.meta.splice(KEEP)) { idb.del("songaudio:" + old.id); idb.del("songcover:" + old.id); }
+      ST.meta.unshift(m); for (const old of ST.meta.splice(KEEP)) { idb.del("songaudio:" + old.id); idb.del("songcover:" + old.id); idb.del("songmidi:" + old.id); }
       await idb.set("songbook", ST.meta); await idb.set("songsWritten", ST.count);
-      if (view) log(view.id, `song ${ST.count} kept in the songbook: ${c.key}, ${c.bars} bars, ${mmss(secs)}${cutShort ? " (cut short by Next)" : ""}`);
+      if (view) log(view.id, `song ${ST.count}${name ? ` (“${name}”)` : ""} kept in the songbook: ${c.key}, ${c.bars} bars, ${mmss(secs)}${cutShort ? " (cut short by Next)" : ""}`);
       line(); if (!$("sbook").hidden) render();
     };
     c.mr.stop();
@@ -3398,7 +3457,7 @@ const SONGBOOK = (() => {
     const g = d.song; ST.now = d;
     if (ST.cur && g.k !== ST.cur.k) finish(ST.cur.bars < ST.cur.len - 1);
     if (!ST.cur && g.bar === 0 && SFX.on()) begin(d);
-    const c = ST.cur; if (c && g.k === c.k) { c.bars = g.bar + 1; if (d.part) c.parts.push(d.part); c.chordMax = Math.max(c.chordMax, d.chordN || 0); if (d.pedal && d.pedal !== "off") c.pedals.add(d.pedal); }
+    const c = ST.cur; if (c && g.k === c.k) { if (!c.barList.length || c.barList[c.barList.length - 1].bar !== g.bar) c.barList.push({ bar: g.bar, t0: d.t0, chord: d.chordName || "", part: d.part || "", pedal: d.pedal || "off" }); c.bars = g.bar + 1; if (d.part) c.parts.push(d.part); c.chordMax = Math.max(c.chordMax, d.chordN || 0); if (d.pedal && d.pedal !== "off") c.pedals.add(d.pedal); }
     line();
   }
   // the sound went off mid-song: that recording can't be finished, so it's dropped
@@ -3412,27 +3471,36 @@ const SONGBOOK = (() => {
   async function render() {
     await load(); const L = $("sbList"); L.textContent = "";
     $("sbSum").textContent = `${ST.count} song${ST.count === 1 ? "" : "s"} written here so far. Every song the field writes while the sound is on is recorded and kept when it ends; the newest ${KEEP} stay on this device. There is no end: it keeps writing new ones for as long as it runs.`;
-    $("sbNow").innerHTML = nowText().html;
+    $("sbNow").innerHTML = nowText().html; $("sbAll").hidden = ST.meta.length < 2;
     if (!ST.meta.length) { const p = document.createElement("p"); p.className = "sbnow"; p.textContent = SFX.on() ? "The first song is being written now; it lands here when it ends." : "Nothing kept yet. Turn the sound on (tap the line at the bottom) and the first song lands here when it ends."; L.appendChild(p); return; }
     for (const m of ST.meta) {
       const row = document.createElement("div"); row.className = "sbrow";
       const img = document.createElement("img"); img.alt = ""; idb.get("songcover:" + m.id).then(u => { if (u) img.src = u; });
       const box = document.createElement("div");
       box.innerHTML = `<h3>${esc(m.title)}</h3><p>${mmss(m.secs)} · ${m.bpm | 0} bpm · ${m.bars} bars · ${esc(m.form.join(" → "))} · up to ${m.chordMax}-note chords${m.pedals.length ? " · " + esc(m.pedals.join(" and ")) + " pedal" : ""}${m.cut ? " · cut short" : ""} · ${new Date(m.when).toLocaleString()}</p>`;
-      const au = document.createElement("audio"); au.controls = true; au.preload = "metadata"; box.appendChild(au);
+      if (m.chart && m.chart.length) { const ch = document.createElement("div"); ch.className = "sbchart";
+        ch.innerHTML = m.chart.map(L => `<div><i>${esc(L.part)}</i>${L.chords.map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join(""); ch.hidden = true; box.appendChild(ch); m._chart = ch; }
+      const au = document.createElement("audio"); au.controls = true; au.preload = "metadata"; au.dataset.id = m.id; box.appendChild(au);
       // a recorded webm carries no length in its header; seeking to the end once makes the browser find it
       au.addEventListener("loadedmetadata", () => { if (au.duration !== Infinity) return; const fix = () => { au.removeEventListener("timeupdate", fix); au.currentTime = 0; }; au.addEventListener("timeupdate", fix); au.currentTime = 1e7; });
       const bt = document.createElement("div"); bt.className = "sbbtns";
       const dl = document.createElement("a"); dl.textContent = "Save"; dl.href = "#";
       const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete";
-      bt.append(dl, del); box.appendChild(bt); row.append(img, box); L.appendChild(row);
+      const md = document.createElement("a"); md.textContent = "MIDI"; md.href = "#"; md.hidden = true;
+      idb.get("songmidi:" + m.id).then(b => { if (!b) return; md.href = URL.createObjectURL(b); md.download = `hexfield-song-${m.n}.mid`; md.hidden = false; });
+      const cb = document.createElement("button"); cb.type = "button"; cb.textContent = "Chords"; cb.hidden = !m._chart; cb.addEventListener("click", () => { m._chart.hidden = !m._chart.hidden; });
+      bt.append(dl, md, cb, del); box.appendChild(bt); row.append(img, box); L.appendChild(row);
       idb.get("songaudio:" + m.id).then(b => { if (!b) return; const u = URL.createObjectURL(b); au.src = u; dl.href = u; dl.download = `hexfield-song-${m.n}.${/mp4/.test(b.type) ? "m4a" : /ogg/.test(b.type) ? "ogg" : "webm"}`; });
       del.addEventListener("click", async () => { ST.meta = ST.meta.filter(x => x.id !== m.id); await idb.del("songaudio:" + m.id); await idb.del("songcover:" + m.id); await idb.set("songbook", ST.meta); render(); });
     }
   }
   function open() { $("sbook").hidden = false; render(); }
+  // play every kept song, oldest first, one after another
+  function playAll() { const as = [...$("sbList").querySelectorAll("audio")].reverse(); if (!as.length) return;
+    as.forEach((a, i) => { a.onended = () => { const nx = as[i + 1]; if (nx) { nx.scrollIntoView({ block: "nearest" }); nx.play().catch(() => {}); } }; });
+    as[0].scrollIntoView({ block: "nearest" }); as[0].play().catch(() => {}); }
   function close() { $("sbook").hidden = true; for (const a of $("sbList").querySelectorAll("audio")) a.pause(); }
-  return { bar, open, close, line, state: () => ({ cur: ST.cur && { k: ST.cur.k, bars: ST.cur.bars, rec: !!ST.cur.mr }, count: ST.count, meta: ST.meta.slice() }), finishNow: () => finish(true) };
+  return { bar, notes, seen, playAll, open, close, line, state: () => ({ cur: ST.cur && { k: ST.cur.k, bars: ST.cur.bars, rec: !!ST.cur.mr }, count: ST.count, meta: ST.meta.slice() }), finishNow: () => finish(true) };
 })();
 const SONGMEM = (() => {
   const c = document.createElement("canvas"); c.width = 16; c.height = 7; const x = c.getContext("2d", { willReadFrequently: true });
@@ -6248,7 +6316,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "notes") SONGBOOK.notes(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
@@ -6300,7 +6368,7 @@ const SFX = (() => {
     send({ t: "sim", s: { cx: +cx.toFixed(3), live, div: +(s.diversity ?? 0.5).toFixed(3), stuck: +Math.min(1, s.forcedRecent || 0).toFixed(3), kind: Math.max(0, kind) } });
   }
   function stats(id, s) {
-    if (!s || !s.members) return;
+    if (!s || !s.members) return; SONGBOOK.seen(s);
     if (on) simState(s);
     const cur = { id, cdisc: s.cdisc || 0, m: s.members.map(m => ({ d: m.discoveries, b: m.bans + m.crossBans, e: m.evo || 0, k: m.found && m.found[0] ? m.found[0].kind : 0 })) };
     if (on && s.diversity != null) send({ t: "div", v: s.diversity });
@@ -6432,6 +6500,7 @@ function dockSync() {
 $("mTrack").addEventListener("click", () => { sheet(false); if (VIS.el) { songStop(); dockSync(); return; } SFX.ctx(); const f = $("songFile"); f.value = ""; f.click(); });
 $("dSong").addEventListener("click", () => SONGBOOK.open());
 $("sbX").addEventListener("click", () => SONGBOOK.close());
+$("sbAll").addEventListener("click", () => SONGBOOK.playAll());
 $("sbook").addEventListener("click", e => { if (e.target.id === "sbook") SONGBOOK.close(); });
 $("nowLine").addEventListener("click", () => { if (!SFX.on()) { setSound(true); dockSync(); SONGBOOK.line(); } else SONGBOOK.open(); });
 $("songFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) songStart(f); });

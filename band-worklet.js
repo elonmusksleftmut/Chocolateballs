@@ -72,6 +72,19 @@ const FORM = {
 // n notes takes the first n. Thirds: root, fifth, third, seventh, ninth, fifth, thirteenth, root, third, eleventh (the
 // eleventh comes last because it rubs against the third). Fourths: the same seven tones stacked by fourths, for builds
 const LADDERS = [[0, 4, 9, 13, 15, 18, 19, 21, 23, 24], [0, 3, 7, 10, 13, 16, 18, 21, 24, 26], [0, 4, 7, 9, 13, 15, 18, 20, 22, 25]];
+// the chord's name, from its own stacked thirds in this scale: quality from the third, fifth and seventh, the top
+// extension from how many notes it has (6: the ninth, 7 or more: the thirteenth, 10: the eleventh too)
+function chordName(K, d, n) {
+  const r = tonic(K, d), iv = k => (((semi(K, d, k) - semi(K, d, 0)) % 12) + 12) % 12, q3 = iv(2), q5 = iv(4), q7 = iv(6), ext = n >= 7 ? "13" : "9";
+  let nm;
+  if (q3 === 4 && q5 === 7) nm = q7 === 11 ? "maj" + ext : q7 === 10 ? ext : "6/9";
+  else if (q3 === 3 && q5 === 7) nm = q7 === 10 ? "m" + ext : q7 === 11 ? "m(maj" + ext + ")" : "m6/9";
+  else if (q3 === 3 && q5 === 6) nm = q7 === 10 ? "ø" + ext : "°" + ext;
+  else if (q3 === 4 && q5 === 8) nm = "+" + (q7 === 11 ? "maj" : "") + ext;
+  else if (q5 === 7 && (q3 === 2 || q3 === 5)) nm = (q7 === 11 ? "maj" : "") + ext + "sus" + (q3 === 2 ? "2" : "4");
+  else nm = `(${[q3, q5, q7].join("·")})`;   // an invented scale's chord that has no usual name: its intervals in semitones
+  return NOTE[r] + nm + (n >= 10 ? "(11)" : "");
+}
 const CHORD_N = { intro: 6, groove: 7, verse: 8, build: 9, full: 10, break: 6, outro: 6 };
 // how the chord is struck: positions in sixteenths, and which notes ("a" all, "t" the top half, "l" the bottom half)
 const STRIKES = [[[0, "a"], [10, "t"]], [[0, "a"], [6, "t"], [12, "t"]], [[0, "a"], [8, "a"]], [[0, "a"], [3, "t"], [11, "l"]]];
@@ -155,6 +168,9 @@ const ARP = [(k, n) => k, (k, n) => n - 1 - k, (k, n) => { const m = Math.max(1,
 // a sine table, read with linear interpolation: far cheaper than Math.sin per voice per sample
 const SN = 4096, SIN = new Float32Array(SN + 1); for (let i = 0; i <= SN; i++) SIN[i] = Math.sin(2 * Math.PI * i / SN);
 const sine = ph => { const x = ph * SN, i = x | 0; return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - i); };
+// the plain shapes, for a note's two detuned fundamentals (the middle one is drawn inline, as before)
+const wave = (ty, ph) => { if (ty === 0) return sine(ph); if (ty === 1) return 1 - 4 * Math.abs(ph - 0.5); if (ty === 2) return ph < 0.5 ? 0.8 : -0.8;
+  if (ty === 4) { const p2 = 2 * ph, p3 = 3 * ph; return (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } return 2 * ph - 1; };
 // ===================== the sound: every instrument a genome, in families, evolving live =====================
 // Each instrument (a role) plays one family at a time (soft keys, organ, pad, pluck, sub bass, Reese and so on) and moves
 // on to another every 16 to 22 bars, the least recently heard first, so nothing (the Reese included) is there all the
@@ -333,7 +349,7 @@ class Band extends AudioWorkletProcessor {
     // the multiband delay: three bands, each echoing on its own beat-locked delay; the middle one's echo drives a resonant
     // filter over the live middle band, so the sound shapes its own formant
     const D = () => new Float32Array(Math.ceil(sampleRate * 2.2)); this.mb = { lo: 0, mi: 0, bl: D(), bm: D(), bh: D(), w: 0, env: 0, sl: 0, sb: 0 };
-    this.initSound(); this.lite = 0; this.ld = { ms: 0, blocks: 0, hot: 0, cool: 0 }; this.lv = new Float64Array(6); this.lvN = 0;
+    this.initSound(); this.cap = []; this.lite = 0; this.ld = { ms: 0, blocks: 0, hot: 0, cool: 0 }; this.lv = new Float64Array(6); this.lvN = 0;
     this.port.onmessage = e => this.msg(e.data);
   }
   msg(d) {
@@ -369,16 +385,22 @@ class Band extends AudioWorkletProcessor {
   // shorter and quieter; hard comes in at once with a click, brighter, and rings on
   tone(t, f, o) {
     o = o || {}; const vel = o.vel != null ? o.vel : this.press(t, o.layer || 0);
+    this.cap.length < 3000 && this.cap.push([o.role != null ? o.role : -1, t, f, o.d || 1, vel, o.lift || 0]);
+    // how surprising this note is after the last one in its part, read backwards through the melody's own transition
+    // table (bits); the least surprising, most probable notes sit close and nearly in tune, the surprising ones spread
+    let sp = 0.3; if (o.role != null && o.role !== R_TICK) { const pc = ((Math.round(12 * Math.log2(f / 420)) % 12) + 12) % 12, pr = this.lastPc[o.role];
+      if (pr != null) { const T = this.mel.T, row = pr * 12; let tot = 0; for (let k = 0; k < 12; k++) tot += T[row + k]; sp = Math.max(0, Math.min(1, (-Math.log2(Math.max(1e-6, T[row + pc] / tot)) - 2) / 3.5)); }
+      this.lastPc[o.role] = pc; }   // every note goes to the page too, for the song's MIDI
     if (o.role != null) { const g = this.pat[o.role].g;
-      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), lp: Math.min(16000, g.lp * f * (0.45 + 0.9 * vel) * (o.lpm || 1)), lift: o.lift || 0, glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit });
+      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), lp: Math.min(16000, g.lp * f * (0.45 + 0.9 * vel) * (o.lpm || 1)), lift: o.lift || 0, sp, glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit });
       return; }
-    this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * (o.hit != null ? o.hit : 1) });
+    this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), sp, hit: vel * vel * (o.hit != null ? o.hit : 1) });
   }
   // the shared habits arrive: each row of the global table is scaled to this band's own row and blended in, so what every
   // band has learnt nudges which choice counts as the most predictable here
   brain(d) { for (const [D, G] of [[this.mel, d.mel], [this.drum, d.drum]]) { if (!G || G.length !== D.T.length) continue; const n = D.n;
     for (let a = 0; a < n; a++) { let st = 0, sg = 0; for (let b = 0; b < n; b++) { st += D.T[a * n + b]; sg += G[a * n + b]; } if (sg <= 0) continue; for (let b = 0; b < n; b++) D.T[a * n + b] = 0.7 * D.T[a * n + b] + 0.3 * G[a * n + b] * st / sg; } } }
-  drumAt(t, kind, vel) { const p = this.press(t, 4 + "kshog".indexOf(kind)); this.q.push({ t, drum: kind, vel: vel * (0.55 + 0.6 * p), dr: 0.6 + 0.8 * p }); }
+  drumAt(t, kind, vel) { const p = this.press(t, 4 + "kshog".indexOf(kind)); this.cap.length < 3000 && this.cap.push([-2, t, "kshog".indexOf(kind), 0, Math.min(1, vel * (0.55 + 0.6 * p)), 0]); this.q.push({ t, drum: kind, vel: vel * (0.55 + 0.6 * p), dr: 0.6 + 0.8 * p }); }
   start(n) {
     if (n.drum) { if (n.drum === "k") this.duck = 0.25 + 0.2 * (1 - n.vel); this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
     if (this.v.length >= LITE_V[this.lite]) { let k = 0, lo = Infinity; for (let i = 0; i < this.v.length; i++) { const w = this.v[i], q = w.n < w.an ? Infinity : w.env; if (q < lo) { lo = q; k = i; } } this.v.splice(k, 1); }   // the quietest that has finished its attack gives way, so no loud note is cut off
@@ -387,7 +409,14 @@ class Band extends AudioWorkletProcessor {
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
     let P7 = null, tb = null, ia = null; if (n.type === 7) { P7 = this.pat[n.role]; let m = 0; while (m < 3 && (NH >> m) * n.f > sr * 0.45) m++; tb = P7.T.mips[m]; ia = P7.T.ia; this.heard(n.role, n.f, n.t, n.t + n.a + n.d * 0.45); }
     this.v.push({ bus: n.type === 7 ? ROLE_BUS[n.role] : 4, tb, ir1: ia ? ia[0][0] : 0, ia1: ia ? ia[0][1] : 0, ir2: ia ? ia[1][0] : 0, ia2: ia ? ia[1][1] : 0, q1: 0, q2: 0, iad: Math.exp(-1 / (0.35 * (n.a + n.d) * sr)), f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
-      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr), cut: -1, damp: 1 });
+      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr), cut: -1, damp: 1, tri: 0, ma: 1, mb: 1, pa: 0, pb: 0, ya: 0, yb: 0, al: 0, ar: 0, bl: 0, br: 0, sc: 0, so: 0 });
+    // three fundamentals: the note itself in the middle and two copies detuned either side, each at its own place in the
+    // stereo field and its own depth in the reverb. A surprising note is detuned further (3 to 17 cents), spread wider
+    // and sent further back; a struggling machine plays only the middle one
+    if (n.type !== 5 && this.lite < 2) { const V = this.v[this.v.length - 1], sp = n.sp != null ? n.sp : 0.3, c = 3 + 14 * sp, w = 0.18 + 0.55 * sp, cl = x => Math.max(-1, Math.min(1, x));
+      const pa = (cl(n.pan - w) + 1) * Math.PI / 4, pb = (cl(n.pan + w) + 1) * Math.PI / 4;
+      V.tri = 1; V.ma = Math.pow(2, -c / 1200); V.mb = Math.pow(2, c / 1200); V.pa = Math.random(); V.pb = Math.random();
+      V.gl *= 0.6; V.gr *= 0.6; V.al = 0.5 * Math.cos(pa); V.ar = 0.5 * Math.sin(pa); V.bl = 0.5 * Math.cos(pb); V.br = 0.5 * Math.sin(pb); V.sc = 0.04 + 0.2 * sp; V.so = 0.1 + 0.45 * sp; }
     // a lifted pedal: from that sample on the note dies away in a tenth of a second instead of ringing on
     if (n.lift > n.t) { const V = this.v[this.v.length - 1]; V.cut = Math.max(an, Math.round((n.lift - n.t) * sr)); V.damp = Math.exp(-6.9 / (0.1 * sr)); V.end = Math.min(V.end, V.cut + Math.round(0.15 * sr)); }
   }
@@ -408,7 +437,7 @@ class Band extends AudioWorkletProcessor {
     this.gears = cutGears(this.seed || 1); this.gearsSent = false;
     this.played = []; this.evo = null; this.evoRole = -1; this.trial = null; this.trialNext = 0; this.cfit = new Float32Array(6).fill(NaN); this.kitFit = NaN;
     this.acc = this.accNew(); this.winT = 0; this.duck = 1; this.keyF = 140; this.kickF = 50; this.gs = this.gs || {}; this.ccl = 0; this.ccr = 0;
-    this.XL = Array.from({ length: 6 }, () => new Float32Array(128)); this.XR = Array.from({ length: 6 }, () => new Float32Array(128)); this.ML = new Float32Array(128); this.MR = new Float32Array(128); this.DK = new Float32Array(128); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
+    this.XL = Array.from({ length: 6 }, () => new Float32Array(128)); this.XR = Array.from({ length: 6 }, () => new Float32Array(128)); this.ML = new Float32Array(128); this.MR = new Float32Array(128); this.SL = new Float32Array(128); this.SR = new Float32Array(128); this.lastPc = {}; this.DK = new Float32Array(128); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
   }
   accNew() { return { n: 0, ss: new Float64Array(6), pk: new Float64Array(6), lo: new Float64Array(6), hi: new Float64Array(6) }; }
   // a role moves to a family: the pool's best genome for it if there is one, else the family's own
@@ -666,6 +695,7 @@ class Band extends AudioWorkletProcessor {
     // bar before a change, fewer when the machine is struggling
     const pd = PEDAL[st.part || "verse"] === "mute" && st.part === "verse" && b >= 4 ? "off" : PEDAL[st.part || "verse"]; st.pedal = pd;
     const nC = Math.min([10, 9, 7, 6][this.lite], CHORD_N[st.part || "verse"] + (b === 7 && st.part !== "outro" ? 1 : 0));
+    if (!this.triSaid) { this.triSaid = true; this.say("every note is three fundamentals now, slightly detuned and each placed in the reverb: the most probable notes (the least surprising after the one before) sit close and in tune, surprising ones spread wide and far back"); }
     { if (pd !== st.pedalSaid) { if (st.pedalSaid !== undefined) this.say(pd === "sustain" ? "the sustain pedal goes down: each chord rings until the next one, then the dampers fall" : pd === "mute" ? "the mute pedal goes down: felt on the strings, short dark chords" : "both pedals up: the chords are plain and dry"); st.pedalSaid = pd; } }
     const F0 = FORM[st.part || "verse"], F = st.part === "outro" && b >= 4 ? { ...F0, dr: 0, bass: b < 6 ? 1 : 0, arp: 0.2 } : F0;
     const fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : st.part === "outro" && b === 7 ? 0 : F.lead, dropOut = st.part === "build" && b === 7, reg = LEAD_REG[st.part] ?? 24;
@@ -705,7 +735,7 @@ class Band extends AudioWorkletProcessor {
     // the drop: the full part lands on a kick and an open hat together
     if (st.part === "full" && b === 0) this.drumAt(t, "o", 1);
     if (F.dr >= 2 && DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
-    this.port.postMessage({ t: "bar", part: st.part, pedal: st.pedal, chordN: nC, song: { k: sg.k, bar: sb, len: sg.len, scale: K.name, pc: K.pc, pent: K.pent, steps: stepsOf(sg.S), P: [...K.P] }, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${K.name}${K.pent ? " (pentatonic)" : ""}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    this.port.postMessage({ t: "bar", part: st.part, pedal: st.pedal, chordN: nC, chordName: chordName(K, d, nC), song: { k: sg.k, bar: sb, len: sg.len, scale: K.name, pc: K.pc, pent: K.pent, steps: stepsOf(sg.S), P: [...K.P] }, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${K.name}${K.pent ? " (pentatonic)" : ""}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
     if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { role: R_TICK, d: 0.12, g: 0.03, pan: 0.6, layer: 9 }); st.polyNext += iv; } }
@@ -740,7 +770,7 @@ class Band extends AudioWorkletProcessor {
     const S = this.sim, walk = S.live > 20 || S.cx > 0.6, line = walk ? [[0, bass], [6, bass + 12], [8, fifth], [11, bass], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]] : S.stuck > 0.5 ? [[0, bass], [8, bass]] : [[0, bass], [8, fifth], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]];
     // the Reese only when it's the bass's family; otherwise the line is played as notes of whatever the bass is now
     if (!F.bass) { /* no bass in this part */ }
-    else if (FAM[this.pat[R_BASS].fam].reese) { for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 }); this.rz.rq.sort((x, y) => x.t - y.t); }
+    else if (FAM[this.pat[R_BASS].fam].reese) { line.forEach(([p, nn], k) => this.cap.length < 3000 && this.cap.push([R_BASS, t + p * SX, fq(nn), ((k + 1 < line.length ? line[k + 1][0] : 16) - p) * SX * 2.5, 0.8, 0])); for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 }); this.rz.rq.sort((x, y) => x.t - y.t); }
     else line.forEach(([p, nn], k) => { const q = k + 1 < line.length ? line[k + 1][0] : 16; this.tone(t + p * SX, fq(nn), { role: R_BASS, d: (q - p) * SX * 1.1, g: 0.11, layer: 7 }); });
     // struck as a quick roll from the bottom; each note's gain falls as the chord grows, so ten notes are no louder than four
     { const SP = pedal === "sustain" ? [[0, "a"]].concat(b % 2 ? [[8, "t"]] : []) : STRIKES[(sec + b) % STRIKES.length], gN = 0.1 * F.keys * Math.sqrt(4 / ns.length), half = ns.length >> 1, lift = t + BAR - 0.01;
@@ -767,6 +797,7 @@ class Band extends AudioWorkletProcessor {
       this.port.postMessage({ t: "gears", n: st.bar, t0: t, BAR, eng: [1, engW ? 1 : 0, engD ? 1 : 0], gears: this.gearsSent ? null : G.map(g => ({ T: g.T, pegs: g.pegs, name: g.name })) }); this.gearsSent = true;
     }
     // every eight bars the band hands what it has learnt to the page, to be pooled with every other band
+    if (this.cap.length) { this.port.postMessage({ t: "notes", n: st.bar, ev: this.cap }); this.cap = []; }
     if (b === 7) this.port.postMessage({ t: "learnt", mel: Array.from(this.mel.T), drum: Array.from(this.drum.T), bar: st.bar, sounds: this.soundsOut() });
   }
   // a layer's light: the next note of its line, on the bar's next sixteenth, at most two a sixteenth
@@ -810,8 +841,8 @@ class Band extends AudioWorkletProcessor {
     const starts = due.length === 0 ? NONE : due.map(q => ({ q, at: Math.max(0, Math.min(n - 1, Math.round((q.t - t0) * sr))) })).sort((a, b) => a.at - b.at); let si = 0;
     const dt = 1 / sr, mT = this.on ? 0.9 : 0, dr = this.dr, rv = this.rv, rz = this.rz, W = this.wow, S = this.sim, lo = this.lofi;
     const wowD = 0.0016 + 0.004 * S.stuck;   // tape wow: deeper when the field is stuck
-    if (this.ML.length < n) { this.XL = this.XL.map(() => new Float32Array(n)); this.XR = this.XR.map(() => new Float32Array(n)); this.ML = new Float32Array(n); this.MR = new Float32Array(n); this.DK = new Float32Array(n); }
-    const XL = this.XL, XR = this.XR, DK = this.DK; for (let b = 0; b < 6; b++) { XL[b].fill(0); XR[b].fill(0); }
+    if (this.ML.length < n) { this.XL = this.XL.map(() => new Float32Array(n)); this.XR = this.XR.map(() => new Float32Array(n)); this.ML = new Float32Array(n); this.MR = new Float32Array(n); this.SL = new Float32Array(n); this.SR = new Float32Array(n); this.DK = new Float32Array(n); }
+    const XL = this.XL, XR = this.XR, DK = this.DK, SL = this.SL, SR = this.SR; for (let b = 0; b < 6; b++) { XL[b].fill(0); XR[b].fill(0); } SL.fill(0); SR.fill(0);
     const KT = this.kit, A = this.acc, kLo = 1 - Math.exp(-4 * Math.PI * 250 / sr), kHi = 1 - Math.exp(-4 * Math.PI * 2500 / sr);
     const wall0 = Date.now();
     if (this.on && LITE_EVO[this.lite]) { this.evoStep(); if (t0 >= (this.evoNext || 0)) { this.evoNext = t0 + BAR / 4; if (!this.evo) this.evoStart(t0); } if (t0 - this.winT >= 2 * BAR) { this.winT = t0; this.windowEnd(); } }
@@ -835,7 +866,13 @@ class Band extends AudioWorkletProcessor {
         else if (v.type === 6) { x = 2 * ph - 1; if (v.k > v.kmin) v.k *= v.kd; }
         else if (v.type === 4) { const p2 = 2 * ph, p3 = 3 * ph; x = (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } else x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
         v.y += (x - v.y) * v.k; let s = v.y * v.env;
-        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   XL[v.bus][i] += s * v.gl; XR[v.bus][i] += s * v.gr; v.n++;   // the key's click, as hard as the press
+        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   XL[v.bus][i] += s * v.gl; XR[v.bus][i] += s * v.gr;   // the key's click, as hard as the press
+        if (v.tri) { v.pa += f * v.ma * dt; v.pa -= v.pa | 0; v.pb += f * v.mb * dt; v.pb -= v.pb | 0; let xa, xb;
+          if (v.type === 7) { const tb = v.tb; let q = v.pa * TL, j = q | 0; xa = tb[j] + (tb[j + 1] - tb[j]) * (q - j); q = v.pb * TL; j = q | 0; xb = tb[j] + (tb[j + 1] - tb[j]) * (q - j); }
+          else { xa = wave(v.type, v.pa); xb = wave(v.type, v.pb); }
+          v.ya += (xa - v.ya) * v.k; v.yb += (xb - v.yb) * v.k; const sa = v.ya * v.env, sb = v.yb * v.env, al = sa * v.al + sb * v.bl, ar = sa * v.ar + sb * v.br;
+          XL[v.bus][i] += al; XR[v.bus][i] += ar; SL[i] += s * v.gl * v.sc + al * v.so; SR[i] += s * v.gr * v.sc + ar * v.so; }
+        v.n++;
       }
       // the drums
       for (let k = this.dv.length - 1; k >= 0; k--) {
@@ -887,9 +924,10 @@ class Band extends AudioWorkletProcessor {
       if (dr.pend && now >= dr.pend.at) { dr.secT = dr.pend.at; dr.mainsF = dr.pend.F; dr.pend = null; }
       if (dr.g > 1e-5) { const tt = now - dr.secT, p1 = 50 * tt, p2 = dr.mainsF * tt, m = (sine(p1 - Math.floor(p1)) + sine(p2 - Math.floor(p2))) * dr.g * 0.6; l += m; r += m; }
       // reverb on the sum
-      rv.wet += (rv.wetT - rv.wet) * 0.00005; const inp = (l + r) * 0.5 * 0.2; let wl = 0, wr = 0;
-      for (let k = 0; k < rv.cl.length; k++) { const c = rv.cl[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wl += o; }
-      for (let k = 0; k < rv.cr.length; k++) { const c = rv.cr[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wr += o; }
+      // each note's three fundamentals come in on their own sends, left and right, so they sit at their places in the room
+      rv.wet += (rv.wetT - rv.wet) * 0.00005; const inp = (l + r) * 0.5 * 0.2, inL = inp + SL[i] * 0.3 * this.master, inR = inp + SR[i] * 0.3 * this.master; let wl = 0, wr = 0;
+      for (let k = 0; k < rv.cl.length; k++) { const c = rv.cl[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inL + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wl += o; }
+      for (let k = 0; k < rv.cr.length; k++) { const c = rv.cr[k], o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inR + c.f * 0.84; if (++c.i >= c.b.length) c.i = 0; wr += o; }
       for (let k = 0; k < rv.al.length; k++) { const a = rv.al[k], o = a.b[a.i]; a.b[a.i] = wl + o * 0.5; if (++a.i >= a.b.length) a.i = 0; wl = o - wl; }
       for (let k = 0; k < rv.ar.length; k++) { const a = rv.ar[k], o = a.b[a.i]; a.b[a.i] = wr + o * 0.5; if (++a.i >= a.b.length) a.i = 0; wr = o - wr; }
       l = (l + wl * rv.wet) * 1.7 * this.master; r = (r + wr * rv.wet) * 1.7 * this.master;
