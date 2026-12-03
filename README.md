@@ -11,7 +11,7 @@ The field fills the screen, nothing scrolls, and there are four buttons. The sim
 - **Song:** pick a track from your device and the field moves to it. Press again to stop the song.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field, Change view (isometric or one-point), Pulse, Illusion, Channels, Visualiser, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Save picture, New field (which also gives a whole new band), Change view (isometric or one-point), Pulse, Illusion, Gears, Channels, Visualiser, Arcade, and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 
@@ -438,6 +438,30 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Recording:** with sound on, recordings include it.
 - **Off by default, every visit.** It only plays when you press Sound (or `A`); nothing turns it on by itself.
 
+### The gears
+
+The band keeps time with a gear train, which you can watch: **Gears** in More draws it over the field.
+
+- **The master** has 5,040 teeth: seven bars of 720 ticks each. 5,040 divides by every number from 1 to 10, so any rhythm of 2 to 10 even hits a bar fits it exactly. Each bar's segment has its own pegs: a seeded, evenly spread pattern of 2 to 9 hits in sixteen, each peg with a height. The arp plays the pegs whose height is under the bar's density, so it thins out and fills in with the song.
+- **The wheel** meshes with the master. It has one of 240, 144, 560, 1,008, 630, 840 or 360 teeth (all divisors of 5,040, so it comes back round in step), with one to three pegs. It plays chord tones on the left.
+- **The drifter** has 137 teeth. 137 is prime, so it never meshes: it comes back round 137 bars apart, and the whole train lines up again only every 959 bars (137 × 7). It plays scale steps that walk on the right, quietly.
+- **The sim works the clutches:** the wheel engages when the field is busy (more than 8 live structures, or a lot of change), and the drifter when there's some change and the field isn't stuck. So the sim decides which gears are turning.
+- **The view:** the master ring with its 112 sixteenths, bar numbers and pegs, the reader at the top, the two satellites, an arc for where the train is in its 959 bars, and "bar x of 7 · turn y of 137 · z of 959 bars". Round it, the band's six instruments are drawn as nodes sized by how loud each is, each labelled with its current family.
+- **The gears belong to the field:** they're cut from the field's seed, so each field has its own pegs and wheel.
+- **Cost:** with the gears, the band still runs at 16.5 times realtime in the test harness.
+
+### The song on the canvas
+
+The band doesn't keep its own memory of what it played seven bars ago: the canvas does.
+
+- **The memory is a picture:** a 16 × 7 canvas. Each row is one bar of the gears' seven, each cell a sixteenth, and each cell's colour is the pitch class played there, round the circle of fifths. The band sends each bar's notes with the bar, and the page paints them into the row.
+- **It's read back from the pixels:** when the gears reach a bar, the page decodes that bar's row (from colour back to pitch class) and sends it to the band, which plays it as a quiet canon of what it played seven bars ago, snapped into the current key.
+- **It's drawn in the gears view** as a ring of coloured sixteenths inside the master, so where the song has been is visible round the dial. It's saved with the page (in local storage), so the canon carries on after a reload.
+
+### New field
+
+**New field** in More now really makes a new one: on a shared field it leaves it and starts a new field of your own (before, it did nothing there), and on your own it skips to a fresh one. Either way the band is reseeded entirely: a new seed, new sounds for every role from their families, new gears, and the log says "a new field: a new band". What the band learnt across fields (the shared sound pool) is kept.
+
 ## The hand
 
 The rendering learns its hand from the moments complexity emerges.
@@ -502,8 +526,14 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
   - **merge:** when two blobs at one depth run into each other, they merge into one, keeping an anchor from each, so the new blob has a new rule;
   - **hop:** every 5 to 13 seconds, a blob moves one anchor to the nearest particle on another layer, which changes its hue and depth.
   
-  A new blob pairs a particle with the nearest one on another layer, so blobs start all over the picture. There are 5 to 10 at a time. They're drawn as metaballs: the strongest blob's field plus 30% of the others', so blobs flow together where they meet, each part keeping its own rule, without a crowd of them adding up into one mass. Their edges are crisp, and their tops and bottoms fall between lines.
+  A new blob pairs a particle with the nearest one on another layer, so blobs start all over the picture. There are 10 to 16 at a time. They're drawn as metaballs: the strongest blob's field plus 30% of the others', so blobs flow together where they meet, each part keeping its own rule, without a crowd of them adding up into one mass. Their edges are crisp, and their tops and bottoms fall between lines.
+  - **Each blob is an instrument:** with sound on, the blobs take the band's six instruments in turn (lead, keys, arp, layers, drums, bass), and each swells and shrinks with how loud its instrument is right now.
   - **In 3D,** every particle projects into one ball in the middle, so there the blobs follow their particles relative to the cloud's own middle and spread, stretched to fill the frame.
+- **A shape made of blobs:** besides the blobs riding the sim, a second set of up to 46 blobs gathers into a shape: whatever you type under **Illusion shows** in Everything else (up to 4 letters or digits), or, when that's empty, which bar of the gears' seven the song is on, in the key's colour.
+  - The text is drawn into a box most of the frame's size (stretched taller when it's wide, up to twice). Its strokes are sampled farthest point first, so the blobs spread evenly, and each blob is sized from how far it is from its neighbours.
+  - The shape's blobs have a field of their own that falls off much faster than the others' (the square of theirs). So the strokes join neighbour to neighbour, the holes in letters stay open, and the sim's blobs swimming over the shape don't blur it. The sim's blobs shrink to 60% while a shape is up.
+  - Each blob glides to its own spot, wobbling (held still with reduced motion). When the shape changes, each blob goes to the nearest spot on the new one; new blobs are born out of the sim's blobs, and spare ones shrink away. The wheel's automaton writes round their rims too, so its spirals wrap the shape.
+  - Four letters in 46 blobs read as chunky lettering: short words and single digits read best.
 - **Lines:** behind the blobs, each depth has its own array of horizontal lines cycling through six hues (red, yellow, green, cyan, blue, magenta). The lines are one pixel of the screen thick and evenly spaced, three pixels apart, and they move in whole pixels so they stay sharp.
 - **The wheel behind (flat view):** the back array takes its colour from a full-chroma colour wheel that runs a sim of its own. It's a cyclic cellular automaton on a 128 × 128 torus with six states round the wheel: a cell steps to the next hue when enough of its neighbours already have it, which grows spirals, fronts and worms. The picture blends each cell's hue between its last two steps, and the gaps between lines carry a faint wash of it.
   - **It never repeats itself:** every state is hashed. If one comes round again (the patterns have locked into a cycle) or the field goes still, the rule changes and a patch is scrambled. There are five rules, mixing range 1 or 2, thresholds of 2 to 6, and square or plus-shaped neighbourhoods. The log says why each change happened.

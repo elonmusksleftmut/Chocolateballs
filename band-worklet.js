@@ -82,6 +82,26 @@ const DRUMS = [
   ["sparse", { k: [0], s: [12], h: [4, 8] }],
 ];
 // arpeggio patterns: up, down, up and down, from the outside in, and a walk that steps one either way
+// ----- the gears: a gear train under the band. The master has 5040 teeth (7!) and turns once every 7 bars, 720 teeth
+// a bar, so every usual cut of the bar (halves, thirds, quarters, fifths, sixths, eighths, ninths, tenths, twelfths,
+// sixteenths) lands on a tooth. A gear meshed with it whose teeth divide 5040 turns a whole number of times every 7
+// bars: 240 is three a bar, 144 five a bar, 1008 five every seven bars, 560 nine every seven. One gear has 137 teeth:
+// 137 is prime, so its pegs never sit still against the beat (a dotted eighth that slips two teeth a turn) and the
+// whole train comes back to where it started only after 137 turns of the master: 959 bars. Pegs on the teeth play
+// notes as they pass the mesh. The master's pegs are the arpeggio's rhythm, seven bars of it; the others play the
+// gears' own voice. How alive and how complex the field is engages and disengages the gears like clutches.
+const MASTER = 5040, PERBAR = 720, DRIFT = 137, WHEELS = [240, 144, 560, 1008, 630, 840, 360];
+function cutGears(seed) {
+  const r = mulberry32((seed * 2246822519 + 7) >>> 0), pegs = [];
+  for (let j = 0; j < 7; j++) { const k = 5 + ((r() * 6) | 0), rot = (r() * 16) | 0;
+    for (let i = 0; i < 16; i++) if ((((i + rot) % 16) * k) % 16 < k) { const at = j * PERBAR + i * 45; if (!pegs.some(p => p.at === at)) pegs.push({ at, h: i % 4 === 0 ? 0 : r() }); } }
+  pegs.sort((a, b) => a.at - b.at);
+  const wt = WHEELS[(r() * WHEELS.length) | 0], wn = 1 + ((r() * 3) | 0), wheel = Array.from({ length: wn }, (_, i) => Math.round(i * wt / wn));
+  const drift = [0];
+  return [{ T: MASTER, pegs: pegs.map(p => p.at), h: pegs.map(p => p.h), name: "master" }, { T: wt, pegs: wheel, name: "wheel" }, { T: DRIFT, pegs: drift, name: "drift" }];
+}
+// the ticks in [p0, p0 + len) where a peg of a gear with T teeth passes the mesh
+function pegHits(T, pegs, p0, len, out) { for (let q = 0; q < pegs.length; q++) { let p = p0 + ((((pegs[q] - p0) % T) + T) % T); for (; p < p0 + len; p += T) out.push([p, q]); } return out; }
 const ARP = [(k, n) => k, (k, n) => n - 1 - k, (k, n) => { const m = Math.max(1, 2 * n - 2); const x = k % m; return x < n ? x : m - x; },
   (k, n) => (k % 2 ? n - 1 - (k >> 1) : k >> 1), (k, n, r, w) => w + (r() < 0.5 ? -1 : 1)];
 // a sine table, read with linear interpolation: far cheaper than Math.sin per voice per sample
@@ -107,9 +127,9 @@ const sine = ph => { const x = ph * SN, i = x | 0; return SIN[i] + (SIN[i + 1] -
 // drive) as the field asks for. Otherwise it goes back. The drums' kit (how the kick, snare and hats are made) evolves
 // the same way, in its own families. The best sounds, chains and kits go to the shared pool, so every band learns them.
 const NH = 16, TL = 2048;
-const ROLES = ["lead", "keys", "arp", "layer0", "layer1", "layer2", "layer3", "tick", "bass"];
-const R_LEAD = 0, R_KEYS = 1, R_ARP = 2, R_TICK = 7, R_BASS = 8;
-const ROLE_BUS = [0, 1, 2, 3, 3, 3, 3, 3, 5];
+const ROLES = ["lead", "keys", "arp", "layer0", "layer1", "layer2", "layer3", "tick", "bass", "gears"];
+const R_LEAD = 0, R_KEYS = 1, R_ARP = 2, R_TICK = 7, R_BASS = 8, R_GEARS = 9;
+const ROLE_BUS = [0, 1, 2, 3, 3, 3, 3, 3, 5, 2];
 const roleName = r => ROLES[r].replace(/layer(\d)/, (m, d) => "layer " + (+d + 1));
 const BUSES = ["lead", "keys", "arp", "layers", "drums", "bass"];
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -147,6 +167,7 @@ const ROLE_FAMS = [
   ["hollow", "flute", "wood", "soft keys", "pluck", "lofi EP"],
   ["wood", "sine blip", "square pluck"],
   ["sub", "reese", "pluck bass", "mono square", "round bass"],
+  ["wood", "pluck", "soft keys", "sine blip", "square pluck"],
 ];
 // a genome from anywhere (the pool is written by everyone) is made safe before it's used
 function patchSafe(g, fam) {
@@ -264,12 +285,12 @@ class Band extends AudioWorkletProcessor {
     // the multiband delay: three bands, each echoing on its own beat-locked delay; the middle one's echo drives a resonant
     // filter over the live middle band, so the sound shapes its own formant
     const D = () => new Float32Array(Math.ceil(sampleRate * 2.2)); this.mb = { lo: 0, mi: 0, bl: D(), bm: D(), bh: D(), w: 0, env: 0, sl: 0, sb: 0 };
-    this.initSound(); this.lite = 0; this.ld = { ms: 0, blocks: 0, hot: 0, cool: 0 };
+    this.initSound(); this.lite = 0; this.ld = { ms: 0, blocks: 0, hot: 0, cool: 0 }; this.lv = new Float64Array(6); this.lvN = 0;
     this.port.onmessage = e => this.msg(e.data);
   }
   msg(d) {
     if (d.t === "on") this.on = d.v;
-    else if (d.t === "seed") { if (d.h !== this.seed) { this.seed = d.h; this.T = d.h % 12; this.st = null; } }
+    else if (d.t === "seed") { if (d.h !== this.seed) this.reseed(d.h); }
     else if (d.t === "layers") this.layers = d.n;
     else if (d.t === "resume") this.resumeAt = Math.max(0, d.bar | 0);
     else if (d.t === "gate") this.gates[d.i] = d.v;
@@ -278,6 +299,7 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
     else if (d.t === "div") this.sim.div = d.v;
     else if (d.t === "sim") { Object.assign(this.sim, d.s, { seen: true }); this.mel.target = 1.3 + 1.1 * this.sim.cx; this.drum.target = 1.1 + 0.9 * this.sim.cx; }
+    else if (d.t === "recall") { if (Array.isArray(d.pcs) && d.pcs.length <= 16) { (this.recall || (this.recall = {}))[d.n | 0] = d.pcs.filter(x => Array.isArray(x) && x[0] >= 0 && x[0] < 16 && x[1] >= 0 && x[1] < 12).map(x => [x[0] | 0, x[1] | 0]); for (const k in this.recall) if (+k < (d.n | 0) - 16) delete this.recall[k]; } }
     else if (d.t === "brain") { this.brain(d); this.soundsIn(d.sounds); }
     else if (d.t === "pluck") this.pluck(d);
     else if (d.t === "stat") this.stat(d);
@@ -316,6 +338,13 @@ class Band extends AudioWorkletProcessor {
     this.v.push({ bus: n.type === 7 ? ROLE_BUS[n.role] : 4, tb, ir1: ia ? ia[0][0] : 0, ia1: ia ? ia[0][1] : 0, ir2: ia ? ia[1][0] : 0, ia2: ia ? ia[1][1] : 0, q1: 0, q2: 0, iad: Math.exp(-1 / (0.35 * (n.a + n.d) * sr)), f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
       gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr) });
   }
+  // a new field: a new band. The song starts over in a new key and tempo, every instrument gets the new seed's family,
+  // the kit and chains start again and the gears are recut; what's already sounding rings out, what was queued is dropped
+  reseed(h) {
+    const first = !this.seed; this.seed = h >>> 0; this.T = this.seed % 12; this.st = null; this.q = []; this.rz.rq = [];
+    const gs = this.gs, got = this.gotPool; this.initSound(); this.gs = gs; this.gotPool = got; this.sb0 = null;
+    if (!first) this.say(`a new field: a new band (${ROLES.map((r, i) => this.pat[i].fam).filter((f, i, a) => a.indexOf(f) === i).join(", ")}; the ${this.kitFam} kit)`);
+  }
   // ----- the sound's evolution (see the top of the sound section)
   initSound() {
     this.er = mulberry32((Math.random() * 4294967296) >>> 0);
@@ -323,6 +352,7 @@ class Band extends AudioWorkletProcessor {
     ROLES.forEach((_, r) => this.setFam(r, ROLE_FAMS[r][(this.seed + r * 3) % ROLE_FAMS[r].length], 0, true));
     this.chains = CHAIN0.map((g, b) => ({ slots: g.slots.map(s => fxSlot(s.t, s.u, 1)), gain: g.gain, gs: g.gain }));
     this.kitFam = Object.keys(KITS)[this.seed % 4]; this.kit = kitSafe(null, this.kitFam); this.kitSince = 0;
+    this.gears = cutGears(this.seed || 1); this.gearsSent = false;
     this.played = []; this.evo = null; this.evoRole = -1; this.trial = null; this.trialNext = 0; this.cfit = new Float32Array(6).fill(NaN); this.kitFit = NaN;
     this.acc = this.accNew(); this.winT = 0; this.duck = 1; this.keyF = 140; this.kickF = 50; this.gs = this.gs || {}; this.ccl = 0; this.ccr = 0;
     this.XL = Array.from({ length: 6 }, () => new Float32Array(128)); this.XR = Array.from({ length: 6 }, () => new Float32Array(128)); this.ML = new Float32Array(128); this.MR = new Float32Array(128); this.DK = new Float32Array(128); this.bLo = new Float64Array(6); this.bHi = new Float64Array(6);
@@ -562,7 +592,7 @@ class Band extends AudioWorkletProcessor {
     const DP = DRUMS[dk][1]; st.drumName = DRUMS[dk][0];
     for (const [kind, steps] of Object.entries(DP)) if (Array.isArray(steps)) for (const p of steps) this.drumAt(t + p * SX, kind, kind === "g" ? 0.35 : kind === "h" ? (p % 4 === 0 ? 0.9 : 0.6) : 1);
     if (DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
-    this.port.postMessage({ t: "bar", t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    this.port.postMessage({ t: "bar", fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${KEYN[K.set]}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     this.soundBar(st.bar);
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
@@ -572,6 +602,11 @@ class Band extends AudioWorkletProcessor {
       const AUTO = [[0, 4, 8, 12], [2, 6, 10, 14], [0, 3, 6, 11], [1, 5, 9, 13]], nl = Math.min(3, this.layers);
       for (let i = 0; i < nl; i++) { if (this.gates[i] === false) continue; const line = this.lineFor(i, B), tb = TIMBRE[i % 4]; AUTO[i].forEach((pos, k) => this.tone(t + pos * SX, fq(line[k % line.length]), { role: 3 + (i % 4), d: tb.d, g: tb.g * 0.75 * (this.levels[i] ?? 1), pan: (i - 1) * 0.5, layer: i })); }
     }
+    // the canon: what the lead played seven bars ago comes back off the canvas (the band keeps no copy), its notes
+    // pulled into this bar's key, soft and in the middle, on the gears' voice
+    const rc = this.recall && this.recall[st.bar]; if (rc) { delete this.recall[st.bar]; const inK = new Set(K.S.map(x => (K.pc + x) % 12)); let last = near(semi(K, d, 0), 19);
+      for (const [slot, pc] of rc) { let q = pc; if (!inK.has(q)) q = inK.has(pcOf(q + 1)) ? pcOf(q + 1) : pcOf(q - 1); const nn = last + ((((q - last) % 12) + 18) % 12) - 6; last = nn;
+        this.tone(t + slot * SX, fq(nn), { role: R_GEARS, d: SX * 3, g: 0.03, pan: 0, vel: 0.5, layer: 13 }); } }
     M.forEach((m, i) => {
       const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
       this.tone(at, fq(n), { role: R_LEAD, d: Math.max(0.3, m.len * SX * 1.5), g: 0.1, pan, layer: 5 });
@@ -593,12 +628,23 @@ class Band extends AudioWorkletProcessor {
     else line.forEach(([p, nn], k) => { const q = k + 1 < line.length ? line[k + 1][0] : 16; this.tone(t + p * SX, fq(nn), { role: R_BASS, d: (q - p) * SX * 1.1, g: 0.11, layer: 7 }); });
     for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { role: R_KEYS, d: Math.max(0.6, (16 - pos) * SX * 1.3), g: 0.1, pan: (j - 1.5) * 0.3, layer: 8 }); });
     // the arpeggio: the chord's tones (with its seventh when the field is complex) over one to three octaves, in a
-    // pattern set by the kind of structure the field finds most, as dense as the field is alive; triplets over a polytempo
+    // pattern set by the kind of structure the field finds most. Its rhythm is the master gear's pegs passing in this
+    // bar (the master turns once every seven bars); the fewer the field's live structures, the fewer pegs engage
     { const k7 = S.cx > 0.5 ? [0, 2, 4, 6] : [0, 2, 4], base = near(semi(K, d, 0), 26) - semi(K, d, 0), oct = 1 + Math.round(2 * Math.min(1, S.cx)), tones = [];
       for (let o = 0; o < oct; o++) for (const k of k7) tones.push(base + semi(K, d, k) + 12 * o);
-      const n = tones.length, rate = st.poly && S.kind % 2 ? 12 : 16, dens = 0.35 + 0.6 * Math.min(1, S.live / 30), pat = ARP[S.kind % ARP.length]; let w = 0;
-      for (let k = 0; k < rate; k++) { if (st.rnd() > dens && k % 4) continue; const idx = pat(k, n, st.rnd, w); w = idx;
-        this.tone(t + k * BAR / rate, fq(tones[((idx % n) + n) % n]), { role: R_ARP, d: BAR / rate * 2.5, g: 0.08, pan: 0.55 * Math.sin(2 * Math.PI * k / rate), layer: 10 }); } }
+      const n = tones.length, dens = 0.3 + 0.7 * Math.min(1, S.live / 30), pat = ARP[S.kind % ARP.length], G = this.gears, P0 = st.bar * PERBAR, tk = BAR / PERBAR;
+      const mh = pegHits(G[0].T, G[0].pegs, P0, PERBAR, []); let w = 0, c = 0;
+      for (const [p, q] of mh) { if (G[0].h[q] > dens) continue; const idx = pat(c, n, st.rnd, w); w = idx; const ph = (p - P0) / PERBAR;
+        this.tone(t + (p - P0) * tk, fq(tones[((idx % n) + n) % n]), { role: R_ARP, d: SX * 2.5, g: 0.08, pan: 0.55 * Math.sin(2 * Math.PI * ph), layer: 10 }); c++; }
+      // the wheel (a polyrhythm locked to the seven bars) when the field is alive, the drifter (137 teeth) when it's complex
+      const engW = S.live > 8 || S.cx > 0.4, engD = S.cx > 0.25 && S.stuck < 0.6;
+      if (engW) { let k = 0; for (const [p] of pegHits(G[1].T, G[1].pegs, P0, PERBAR, [])) { const rev = Math.floor(p / G[1].T);
+        this.tone(t + (p - P0) * tk, this.here([0, 2, 4][(rev + k++) % 3] + 7, 24), { role: R_GEARS, d: BAR / 3, g: 0.05, pan: -0.5, layer: 11 }); } }
+      if (engD) for (const [p, q] of pegHits(G[2].T, G[2].pegs, P0, PERBAR, [])) { const rev = Math.floor(p / G[2].T), mesh = mh.some(([m]) => Math.abs(m - p) < 20);
+        this.tone(t + (p - P0) * tk, this.here((rev + 3 * q) % 7, 19), { role: R_GEARS, d: SX * 3, g: mesh ? 0.05 : 0.026, pan: 0.5, vel: mesh ? 0.95 : 0.45, layer: 12 }); }
+      // the page draws the train from this
+      this.port.postMessage({ t: "gears", n: st.bar, t0: t, BAR, eng: [1, engW ? 1 : 0, engD ? 1 : 0], gears: this.gearsSent ? null : G.map(g => ({ T: g.T, pegs: g.pegs, name: g.name })) }); this.gearsSent = true;
+    }
     // every eight bars the band hands what it has learnt to the page, to be pooled with every other band
     if (b === 7) this.port.postMessage({ t: "learnt", mel: Array.from(this.mel.T), drum: Array.from(this.drum.T), bar: st.bar, sounds: this.soundsOut() });
   }
@@ -697,9 +743,9 @@ class Band extends AudioWorkletProcessor {
       for (let i = 0; i < n; i++) { ML[i] += xl[i]; MR[i] += xr[i]; }
       for (let i = 0; i < n; i += 2) { const yl = xl[i], yr = xr[i]; ss += yl * yl + yr * yr; const ap = yl > 0 ? yl : -yl, aq = yr > 0 ? yr : -yr; if (ap > pk) pk = ap; if (aq > pk) pk = aq;
         const m = (yl + yr) * 0.5; bl += (m - bl) * kLo; bh += (m - bh) * kHi; const hv = m - bh; sl += 2 * bl * bl; sh += 2 * hv * hv; }
-      A.ss[b] += 2 * ss; A.pk[b] = pk;   // every other sample is plenty to measure by
+      A.ss[b] += 2 * ss; A.pk[b] = pk; this.lv[b] += 2 * ss;   // every other sample is plenty to measure by
       A.lo[b] += 2 * sl; A.hi[b] += 2 * sh; this.bLo[b] = bl; this.bHi[b] = bh; }
-    A.n += n;
+    A.n += n; this.lvN += n;
     const mbL = this.mb.bl.length, dL = Math.min(mbL - 1, Math.round(BAR / 4 * sr)), dM = Math.min(mbL - 1, Math.round(BAR / 4 * 0.75 * sr)), dH = Math.min(mbL - 1, Math.round(BAR / 12 * sr));
     for (let i = 0; i < n; i++) {
       let l = ML[i], r = MR[i]; const now = t0 + i * dt;
@@ -738,7 +784,7 @@ class Band extends AudioWorkletProcessor {
     if (LD.blocks * n >= sr) { const load = LD.ms / (LD.blocks * n / sr * 1000); this.load = load; LD.ms = 0; LD.blocks = 0;
       if (load > 0.45) { LD.cool = 0; if (++LD.hot >= 2 && this.lite < 3) { this.lite++; LD.hot = 0; this.liteTrim(); } } else { LD.hot = 0; if (load < 0.18 && ++LD.cool >= 10 && this.lite > 0) { this.lite--; LD.cool = 0; } } }
     const M = this.meter; M.maxV = Math.max(M.maxV, this.v.length); M.n += n;
-    if (M.n >= sampleRate * 2) { this.port.postMessage({ t: "meter", voices: M.maxV, pk: +M.pk.toFixed(3), lim: +M.minLim.toFixed(3), q: this.q.length, load: +(this.load || 0).toFixed(2), lite: this.lite }); this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 }; }
+    if (M.n >= sampleRate * 2) { this.port.postMessage({ t: "meter", voices: M.maxV, pk: +M.pk.toFixed(3), lim: +M.minLim.toFixed(3), q: this.q.length, load: +(this.load || 0).toFixed(2), lite: this.lite, lv: Array.from(this.lv, x => +Math.sqrt(x / Math.max(1, this.lvN)).toFixed(4)) }); this.lv.fill(0); this.lvN = 0; this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 }; }
     return true;
   }
 }

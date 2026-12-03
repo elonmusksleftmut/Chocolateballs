@@ -267,6 +267,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <canvas id="illu" hidden></canvas>
       <canvas id="memo" class="memo" width="128" height="128" hidden></canvas>
       <canvas id="heads"></canvas>
+      <canvas id="gearc" hidden></canvas>
       <div class="busy" id="busy" hidden>Working</div>
       <div class="viewer" id="viewer" hidden>
         <img id="viewImg" alt="Field picture">
@@ -362,6 +363,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mView" type="button">Change view</button>
       <button id="mPulse" type="button" aria-pressed="false">Pulse</button>
       <button id="mIll" type="button" aria-pressed="false">Illusion</button>
+      <button id="mGears" type="button" aria-pressed="false">Gears</button>
       <button id="mTv" type="button">Channels</button>
       <button id="mVis" type="button">Visualiser</button>
       <button id="mArcade" type="button">Arcade</button>
@@ -444,6 +446,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
         <button id="bSound" type="button" aria-pressed="false">Sound</button>
       </div>
       <div class="ctl">
+        <label class="sel" for="tIll">Illusion shows <input type="text" id="tIll" maxlength="4" placeholder="the bar" autocomplete="off"></label>
         <label class="toggle"><input type="checkbox" id="cRule" checked> No-repeat rules</label>
         <label class="toggle"><input type="checkbox" id="cEvo" checked> Evolving rules</label>
         <label for="rSpeed">Speed <input type="range" id="rSpeed" min="0" max="10" step="1" value="6"><output id="oSpeed">8×</output></label>
@@ -2268,15 +2271,21 @@ precision highp float; uniform vec4 u_c; out vec4 o; void main() { o = u_c; }`;
 // (often on different layers) and rides along with them. They split, merge and hop to new particles, and each lets
 // through the hue midway between its two particles' layers. The lines are one pixel thick and evenly spaced.
 const ILL_GLSL = `
-uniform vec4 u_bl[12]; uniform vec2 u_bk[12]; uniform int u_nb; uniform float u_lp;
+uniform vec4 u_bl[64]; uniform vec2 u_bk[64]; uniform int u_nb; uniform float u_lp;
 // the blobs' field at each of the three depths in one pass, and which blob leads at each
 vec3 blobField(vec2 q, out ivec3 lead) {
-  vec3 f = vec3(0.0), best = vec3(0.0); lead = ivec3(0);
-  for (int i = 0; i < 12; i++) { if (i >= u_nb) break; vec4 b = u_bl[i]; vec2 e = q - b.xy; float c = b.z * b.z / (dot(e, e) + 1e-5);
-    int d = int(b.w + 0.5); f[d] += c; if (c > best[d]) { best[d] = c; lead[d] = i; } }
+  vec3 f = vec3(0.0), best = vec3(0.0); lead = ivec3(0); float gf = 0.0, gb = 0.0; int gl = 0, gd = 2;
+  for (int i = 0; i < 64; i++) { if (i >= u_nb) break; vec4 b = u_bl[i]; vec2 e = q - b.xy; float c = b.z * b.z / (dot(e, e) + 1e-5);
+    int d = int(b.w + 0.5);
+    // a shape's blobs (depth + 4) have a field of their own that falls off much faster, so its strokes join neighbour to
+    // neighbour but its holes stay open, and the sim's blobs swimming over it don't blur it
+    if (d > 3) { c *= c; gf += c; gd = d - 4; if (c > gb) { gb = c; gl = i; } continue; }
+    f[d] += c; if (c > best[d]) { best[d] = c; lead[d] = i; } }
   // the strongest blob, plus a share of the rest: blobs flow together where they meet, without the whole crowd of them
   // adding up into one mass
-  return best + 0.3 * (f - best);
+  vec3 r = best + 0.3 * (f - best); float g = gb + 0.3 * (gf - gb);
+  if (g > r[gd]) { r[gd] = g; lead[gd] = gl; }
+  return r;
 }
 // which line a pixel row is on: lines are one pixel thick and u_lp pixels apart. dir 0 drifts up, 1 down, 2 streams out
 // from eye level both ways. The offset counts lines and moves in whole pixels, so the lines stay sharp and evenly spaced.
@@ -2775,7 +2784,52 @@ const ILL = { on: false, gl: null, P: null, off: [0, 0, 0], t: 0, seen: 0 };
 // half keeping one anchor and finding a new partner near it; when two blobs at one depth run into each other they merge,
 // keeping one anchor from each, so the new blob has a new rule; and now and then a blob hops one anchor to the nearest
 // particle on another layer.
-const BLOB = { list: [], max: 10 };
+// ----- the shape the blobs make. Besides the blobs riding the sim, Illusion has a second set that gathers into a shape:
+// whatever you type under "Illusion shows" (up to 4 characters), or else where the song is: which bar of the gears'
+// seven it's on, in the key's colour. Each blob has its own spot on the shape's strokes (spread evenly, farthest point
+// first) and glides there, wobbling, so the shape is made of the same living metaballs as the rest; the colour wheel
+// behind writes round their rims too, so the automaton's spirals wrap the shape. When the shape changes each blob goes
+// to the nearest spot on the new one; new blobs are born out of the sim's blobs, spare ones shrink away.
+const GLYPH = { text: "", list: [], at: 0 };
+function glyphPoints(text, N) {
+  // the text is drawn into a box most of the frame's size, stretched taller when it's wide (up to twice), so even four
+  // letters are big enough to read in blobs
+  const S = 120, c = document.createElement("canvas"); c.width = c.height = S; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic"; const fs = 60; x.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
+  const m = x.measureText(text), tw = Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight), th = Math.max(1, (m.actualBoundingBoxAscent || fs * 0.72) + (m.actualBoundingBoxDescent || 0));
+  const sx = S * 0.9 / tw, sy = Math.min(S * 0.8 / th, sx * 2);
+  x.setTransform(sx, 0, 0, sy, S / 2 - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2 * sx, S / 2 + ((m.actualBoundingBoxAscent || fs * 0.72) - (m.actualBoundingBoxDescent || 0)) / 2 * sy);
+  x.fillText(text, 0, 0);
+  const d = x.getImageData(0, 0, S, S).data, on = []; for (let y = 0; y < S; y += 2) for (let k = 0; k < S; k += 2) if (d[(y * S + k) * 4 + 3] > 140) on.push([k / S, y / S]);
+  if (!on.length) return { pts: [], r: 0 };
+  const pts = [on[(on.length / 2) | 0]], dist = new Float32Array(on.length).fill(1e9);
+  while (pts.length < Math.min(N, on.length)) { const L = pts[pts.length - 1]; let bi = 0, bd = -1; for (let i = 0; i < on.length; i++) { const e = (on[i][0] - L[0]) ** 2 + (on[i][1] - L[1]) ** 2; if (e < dist[i]) dist[i] = e; if (dist[i] > bd) { bd = dist[i]; bi = i; } } pts.push(on[bi]); }
+  // spacing on the frame (the drawing fills 84% of it), and a radius that makes neighbours just touch: with the shape's
+  // fast falloff they join into one stroke but don't fill the letters' holes
+  const P = pts.map(([a, b]) => [0.08 + a * 0.84, 0.08 + b * 0.84]), nn = P.map((p, i) => { let m = 1; P.forEach((q, j) => { if (j !== i) m = Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1])); }); return m; }).sort((a, b) => a - b);
+  const sp = nn[Math.min(nn.length - 1, (nn.length * 0.75) | 0)] || 0.05;
+  return { pts: P, r: Math.min(0.06, 0.56 * sp) };
+}
+function glyphWant() {
+  const t = (set.illText || "").trim(); if (t) return t.slice(0, 4).toUpperCase();
+  const ck = SFX.clock(); return ck ? String((((ck.bar | 0) % 7) + 7) % 7 + 1) : "";
+}
+function glyphStep(dt, hueKey) {
+  const want = glyphWant(), G = GLYPH.list;
+  if (want !== GLYPH.text) {
+    GLYPH.text = want; const n = want ? Math.min(46, 16 + 10 * want.length) : 0, { pts, r } = want ? glyphPoints(want, n) : { pts: [], r: 0 };
+    const free = pts.map((p, i) => i); for (const b of G) b.go = null;
+    // each blob to the nearest free spot; spots left over get new blobs, born where the sim's blobs are
+    for (const b of G) { if (!free.length) break; let bi = 0, bd = 1e9; free.forEach((pi, k) => { const e = (pts[pi][0] - b.x) ** 2 + (pts[pi][1] - b.y) ** 2; if (e < bd) { bd = e; bi = k; } }); b.go = pts[free[bi]]; b.rT = r; free.splice(bi, 1); }
+    for (const pi of free) { const src = BLOB.list[(Math.random() * Math.max(1, BLOB.list.length)) | 0] || { x: 0.5, y: 0.5 }; G.push({ x: src.x, y: src.y, r: 0, rT: r, go: pts[pi], ph: Math.random() * 6.28, w: 0.7 + Math.random() * 0.8 }); }
+    for (const b of G) if (!b.go) b.rT = 0;
+  }
+  const k = 1 - Math.exp(-dt / 0.7), kr = 1 - Math.exp(-dt / 0.5), t = performance.now() / 1000;
+  for (let i = G.length - 1; i >= 0; i--) { const b = G[i]; b.r += (b.rT - b.r) * kr; if (!b.go) { if (b.r < 0.002) G.splice(i, 1); continue; }
+    const wx = RMI ? 0 : 0.006 * Math.sin(t * b.w + b.ph), wy = RMI ? 0 : 0.006 * Math.cos(t * b.w * 1.3 + b.ph);
+    b.x += (b.go[0] + wx - b.x) * k; b.y += (b.go[1] + wy - b.y) * k; b.hue = hueKey; b.d = 2; b.bo = 0; }
+}
+const BLOB = { list: [], max: 16 };
 const RMI = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function blobHead(li, nx, ny) {
   const L = view.layers[li], hd = L && L.heads; if (!hd || hd.length < 7) return null;
@@ -2804,7 +2858,7 @@ function blobStep(dt, order, hues) {
   // a new blob pairs a particle with the nearest one on another layer, so blobs start all over the picture, not at the
   // centre where the midpoints of far-apart particles gather
   const fresh = (x, y) => { const l1 = live[(Math.random() * live.length) | 0], a = blobHead(l1, x, y), pa = a && blobAt(a), b = pa && blobHead(blobOther(l1, live), pa[0], pa[1]); return a && b ? { a, b, x: x ?? 0.5, y: y ?? 0.5, r: 0.02, v: 0, bo: 0, cool: 1.5, hop: 5 + Math.random() * 8 } : null; };
-  while (B.length < 7) { const nb = fresh(); if (!nb) break; const p = blobAt(nb.a); if (p) { nb.x = p[0]; nb.y = p[1]; } B.push(nb); }
+  while (B.length < 10) { const nb = fresh(); if (!nb) break; const p = blobAt(nb.a); if (p) { nb.x = p[0]; nb.y = p[1]; } B.push(nb); }
   const k = 1 - Math.exp(-dt / 0.35), kr = 1 - Math.exp(-dt / 0.8);
   let vm = 0;
   for (let i = B.length - 1; i >= 0; i--) {
@@ -2834,19 +2888,25 @@ function blobStep(dt, order, hues) {
   }
   // merge: two blobs at one depth run into each other
   for (let i = 0; i < B.length; i++) for (let j = B.length - 1; j > i; j--) {
-    const p = B[i], q = B[j]; if (p.d !== q.d || p.cool > 0 || q.cool > 0 || B.length <= 5) continue;
+    const p = B[i], q = B[j]; if (p.d !== q.d || p.cool > 0 || q.cool > 0 || B.length <= 8) continue;
     if (Math.hypot(p.x - q.x, p.y - q.y) < 0.35 * (p.r + q.r)) { p.b = q.b; p.r = Math.min(0.11, Math.hypot(p.r, q.r)); p.x = (p.x + q.x) / 2; p.y = (p.y + q.y) / 2; p.cool = 2.5; B.splice(j, 1); }
   }
   // each blob's lines run ahead where it moves faster than the blobs' average, and lag where slower (bounded, relaxing)
   vm = B.length ? vm / B.length : 0; const relax = Math.exp(-dt / 2);
   for (const b of B) b.bo = Math.max(-6, Math.min(6, b.bo * relax + dt * (vm > 1e-4 ? Math.max(0.3, Math.min(3, b.v / vm)) - 1 : 0) * 3));
+  const ck = SFX.clock(); glyphStep(dt, ck && ck.key != null ? Math.floor(((ck.key * 7) % 12) / 2) : (B[0] ? B[0].hue || 0 : 0));
 }
 function blobUniforms(gl, loc) {
-  const B = BLOB.list, bl = new Float32Array(48), bk = new Float32Array(24);
+  const B = BLOB.list.concat(GLYPH.list), bl = new Float32Array(256), bk = new Float32Array(128), lv = GEARV.lv, lm = lv ? Math.max(1e-4, ...lv) : 0;
+  // each sim blob is an instrument (lead, keys, arp, layers, drums, bass in turn): it swells and shrinks with how loud
+  // that instrument is now
+  // (while a shape is up they're kept a bit smaller, so they swim round it rather than smother it)
+  const nS = BLOB.list.length, shape = GLYPH.list.some(b => b.go) ? 0.6 : 1;
+  const inst = (b, i) => i >= nS ? 1 : shape * (lv ? 0.75 + 0.5 * Math.sqrt((lv[i % 6] || 0) / lm) : 1);
   // with the band, each depth's blobs swell on its own count of the bar (7, 8 or 10), a polyrhythm you can see
   const ck = ILL.ck, per = ILL.per || [7, 8, 10], pulse = d => { if (!ck || RMI) return 0; const ph = (ck.beats / 4 * per[Math.min(per.length - 1, d)]) % 1; return Math.exp(-ph * 5); };
-  B.slice(0, 12).forEach((b, i) => { bl.set([b.x, b.y, b.r * (1 + 0.12 * pulse(b.d || 0)), b.d || 0], i * 4); bk.set([b.hue || 0, b.bo], i * 2); });
-  gl.uniform4fv(loc("u_bl"), bl); gl.uniform2fv(loc("u_bk"), bk); gl.uniform1i(loc("u_nb"), Math.min(12, B.length));
+  B.slice(0, 64).forEach((b, i) => { bl.set([b.x, b.y, b.r * inst(b, i) * (1 + 0.12 * pulse(b.d || 0)), (b.d || 0) + (i >= nS ? 4 : 0)], i * 4); bk.set([b.hue || 0, b.bo || 0], i * 2); });
+  gl.uniform4fv(loc("u_bl"), bl); gl.uniform2fv(loc("u_bk"), bk); gl.uniform1i(loc("u_nb"), Math.min(64, B.length));
 }
 // ----- the colour wheel behind: a cyclic automaton on a 128 × 128 torus, six states round the full-chroma wheel. A cell
 // steps to the next hue when enough of its neighbours already have it, which grows spirals. It must never repeat
@@ -2887,8 +2947,8 @@ function caAsk() {
   if (CA.busy) return; if (!CA.w) { try { CA.w = new Worker(URL.createObjectURL(new Blob([CA_WORKER], { type: "text/javascript" }))); } catch (e) { CA.w = false; } if (!CA.w) return;
     CA.w.onmessage = e => { const d = e.data; CA.busy = false; CA.px = d.px; CA.fresh = true; CA.act = d.act; CA.rule = d.rule; CA.shifts = d.shifts; CA.seen = d.seen; illCount(d.hist);
       if (d.why && view && d.shifts % 3 === 1) log(view.id, `illusion: the wheel ${d.why}, so its rule changed to range ${d.R[0]}, threshold ${d.R[1]}${d.R[2] ? "" : ", plus-shaped"}`); }; }
-  CA.busy = true; CA.sent = BLOB.list.map(b => b.hue || 0); CA.sentAt = performance.now();
-  CA.w.postMessage({ feed: BLOB.list.map(b => { const h = b.hue || 0; let teach = 0; for (let g = 0; g < 6; g++) if (illRule(h, g) === 5) teach |= 1 << g; return [b.x, b.y, b.r, h, teach]; }) });
+  CA.busy = true; CA.sent = BLOB.list.concat(GLYPH.list).map(b => b.hue || 0); CA.sentAt = performance.now();
+  CA.w.postMessage({ feed: BLOB.list.concat(GLYPH.list).map(b => { const h = b.hue || 0; let teach = 0; for (let g = 0; g < 6; g++) if (illRule(h, g) === 5) teach |= 1 << g; return [b.x, b.y, b.r, h, teach]; }) });
 }
 function caUpload(gl) {
   if (!CA.tex) { CA.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, CA.tex); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -3095,6 +3155,91 @@ function setIllusion(v) {
     $("illu").hidden = true; for (let i = 0; i < 8; i++) SFX.level(i, 1);
     if (!PULSE.on && !view.gl) { const T = tctxMain; T.clearRect(0, 0, W, W); for (const L of view.layers) if (L.pc) { T.globalCompositeOperation = L.blend.op; T.drawImage(L.pc, 0, 0); } T.globalCompositeOperation = "source-over"; for (const L of view.layers) L.pc = null; }
   }
+}
+// ================= Gears and the song's memory =================
+// The band runs on a gear train (see band-worklet.js): a master of 5040 teeth turning once every 7 bars, a wheel whose
+// teeth divide 5040 (a polyrhythm locked to those 7 bars) and a drifter of 137 teeth that never lines up with the beat;
+// all three come back to where they started only every 959 bars. "Gears" draws the train turning on the band's clock.
+// The song's memory lives on a canvas, not in the band: a 7 × 16 picture, one row for each bar of the master's turn,
+// one cell for each sixteenth, coloured by the pitch the tune played there (round the circle of fifths). When a bar
+// comes round again, the page reads that row's pixels back, turns the colours into notes and hands them to the band,
+// which plays them as a canon seven bars on. The band keeps no copy. The picture is saved, so the memory survives a
+// reload, and it is drawn on the master gear as its rim, each bar's row in its seventh of the wheel.
+const SONGMEM = (() => {
+  const c = document.createElement("canvas"); c.width = 16; c.height = 7; const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#000"; x.fillRect(0, 0, 16, 7);
+  const rgb = pc => { const h = ((pc * 7) % 12) / 12, f = k => { const t = (k + h * 6) % 6; return Math.round(255 * Math.max(0, Math.min(1, Math.abs(t - 3) - 1))); }; return [f(0), f(4), f(2)]; };
+  const PAL = Array.from({ length: 12 }, (_, pc) => rgb(pc));
+  try { const s = localStorage.getItem("band:mem"); if (s) { const im = new Image(); im.onload = () => x.drawImage(im, 0, 0); im.src = s; } } catch (e) {}
+  let saveT = 0;
+  function write(n, mem) {
+    const row = ((n % 7) + 7) % 7; x.fillStyle = "#000"; x.fillRect(0, row, 16, 1);
+    for (const [slot, pc] of mem) { if (slot < 0 || slot > 15) continue; const [r, g, b] = PAL[pc]; x.fillStyle = `rgb(${r},${g},${b})`; x.fillRect(slot, row, 1, 1); }
+    if (Date.now() - saveT > 4000) { saveT = Date.now(); try { localStorage.setItem("band:mem", c.toDataURL("image/png")); } catch (e) {} }
+  }
+  // the row back off the pixels: each lit cell's colour to its nearest pitch on the circle
+  function read(n) {
+    const row = ((n % 7) + 7) % 7, d = x.getImageData(0, row, 16, 1).data, out = [];
+    for (let s = 0; s < 16; s++) { const r = d[s * 4], g = d[s * 4 + 1], b = d[s * 4 + 2]; if (r + g + b < 60) continue; let best = 0, bd = 1e9; PAL.forEach(([R, G, B], pc) => { const e = (R - r) ** 2 + (G - g) ** 2 + (B - b) ** 2; if (e < bd) { bd = e; best = pc; } }); out.push([s, best]); }
+    return out;
+  }
+  return { c, write, read, PAL };
+})();
+const GEARV = { on: false, raf: 0, fams: null, kit: "", lv: null };
+function setGears(v) { GEARV.on = v; $("mGears").setAttribute("aria-pressed", String(v)); $("gearc").hidden = !v; cancelAnimationFrame(GEARV.raf); if (v) GEARV.raf = requestAnimationFrame(drawGears); }
+function gearPath(x, cx, cy, r, teeth, ang, depth) {
+  const n = Math.min(teeth, 96), step = Math.PI * 2 / n; x.beginPath();
+  for (let i = 0; i < n; i++) { const a = ang + i * step; x.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); x.lineTo(cx + Math.cos(a + step * 0.25) * (r + depth), cy + Math.sin(a + step * 0.25) * (r + depth)); x.lineTo(cx + Math.cos(a + step * 0.5) * (r + depth), cy + Math.sin(a + step * 0.5) * (r + depth)); x.lineTo(cx + Math.cos(a + step * 0.75) * r, cy + Math.sin(a + step * 0.75) * r); }
+  x.closePath();
+}
+function drawGears() {
+  if (!GEARV.on) return; GEARV.raf = requestAnimationFrame(drawGears);
+  const c = $("gearc"), dpr = Math.min(2, devicePixelRatio || 1), S = Math.max(200, Math.round((c.clientWidth || 560) * dpr)); if (c.width !== S) { c.width = c.height = S; }
+  const x = c.getContext("2d"), u = S / 100, g = SFX.gears(), ck = SFX.clock(), defs = g.defs;
+  x.clearRect(0, 0, S, S); x.fillStyle = "rgba(5,6,10,0.78)"; x.fillRect(0, 0, S, S);
+  x.font = `${2.6 * u}px ui-monospace, monospace`; x.textAlign = "center"; x.fillStyle = "rgba(220,226,240,0.8)";
+  if (!defs) { x.fillText("the gears turn with the band: turn Sound on", 50 * u, 50 * u); return; }
+  let P = GEARV.P || 0, eng = GEARV.eng || [1, 0, 0], now = ck ? ck.now : 0;
+  if (ck && g.bars.length) { const B = g.bars.filter(b => b.t0 <= now).pop() || g.bars[0]; P = B.n * 720 + Math.max(0, Math.min(720, (now - B.t0) / B.BAR * 720)); eng = B.eng; GEARV.P = P; GEARV.eng = eng; }
+  const [M, Wh, Dr] = defs, cx = 40 * u, cy = 46 * u, R = 27 * u, thM = 2 * Math.PI * (P % 5040) / 5040;
+  // the memory: the song's 7 × 16 picture as the master's rim, each bar's row in its seventh, the bar playing lit
+  const row = Math.floor((P % 5040) / 720);
+  const md = SONGMEM.c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 16, 7).data;
+  for (let j = 0; j < 7; j++) for (let s = 0; s < 16; s++) {
+    const a0 = -Math.PI / 2 + 2 * Math.PI * ((j * 720 + s * 45) - (P % 5040)) / 5040, a1 = a0 + 2 * Math.PI * 45 / 5040;
+    const o = (j * 16 + s) * 4, d = [md[o], md[o + 1], md[o + 2]]; if (d[0] + d[1] + d[2] < 60) continue;
+    x.fillStyle = `rgba(${d[0]},${d[1]},${d[2]},${j === row ? 0.9 : 0.45})`; x.beginPath(); x.arc(cx, cy, R * 0.93, a0, a1); x.arc(cx, cy, R * 0.78, a1, a0, true); x.closePath(); x.fill();
+  }
+  // the master: a tooth drawn for every sixteenth, a long one for each bar, numbered 1 to 7
+  x.strokeStyle = "rgba(200,208,226,0.75)"; x.lineWidth = 0.25 * u; gearPath(x, cx, cy, R, 112, -Math.PI / 2 - thM, 1.1 * u); x.stroke();
+  for (let j = 0; j < 7; j++) { const a = -Math.PI / 2 + 2 * Math.PI * (j * 720 - (P % 5040)) / 5040; x.beginPath(); x.moveTo(cx + Math.cos(a) * R * 0.74, cy + Math.sin(a) * R * 0.74); x.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); x.stroke();
+    const am = a + Math.PI / 7; x.fillStyle = j === row ? "rgba(255,255,255,0.95)" : "rgba(200,208,226,0.55)"; x.fillText(String(j + 1), cx + Math.cos(am) * R * 0.66, cy + Math.sin(am) * R * 0.66 + u); }
+  // its pegs, and the reader at the top that plays them (the arpeggio)
+  for (let q = 0; q < M.pegs.length; q++) { const a = -Math.PI / 2 + 2 * Math.PI * (M.pegs[q] - (P % 5040)) / 5040, near = Math.abs(((M.pegs[q] - (P % 5040)) % 5040 + 5040) % 5040) < 60;
+    x.fillStyle = near ? "rgba(255,240,200,0.95)" : "rgba(220,226,240,0.6)"; x.beginPath(); x.arc(cx + Math.cos(a) * R * 1.07, cy + Math.sin(a) * R * 1.07, (near ? 0.9 : 0.55) * u, 0, 7); x.fill(); }
+  x.fillStyle = "rgba(255,240,200,0.9)"; x.beginPath(); x.moveTo(cx, cy - R - 3.4 * u); x.lineTo(cx - 1.2 * u, cy - R - 5.6 * u); x.lineTo(cx + 1.2 * u, cy - R - 5.6 * u); x.fill();
+  // the wheel and the drifter, meshed on the master's rim (they turn the other way), slid off when disengaged
+  const sat = (G, phi, r, on, label) => {
+    const off = on ? 0 : 2.2 * u, gx = cx + Math.cos(phi) * (R + r + 1.1 * u + off), gy = cy + Math.sin(phi) * (R + r + 1.1 * u + off), th = phi + Math.PI + 2 * Math.PI * (P % G.T) / G.T;
+    x.globalAlpha = on ? 1 : 0.35; x.strokeStyle = "rgba(200,208,226,0.75)"; gearPath(x, gx, gy, r, G.T, th, 0.8 * u); x.stroke();
+    for (const pg of G.pegs) { const a = th - 2 * Math.PI * pg / G.T, near = on && ((P - pg) % G.T + G.T) % G.T < G.T * 0.06; x.fillStyle = near ? "rgba(255,240,200,0.95)" : "rgba(220,226,240,0.6)"; x.beginPath(); x.arc(gx + Math.cos(a) * r * 0.75, gy + Math.sin(a) * r * 0.75, (near ? 0.9 : 0.6) * u, 0, 7); x.fill(); }
+    x.fillStyle = "rgba(200,208,226,0.8)"; x.fillText(`${G.T}`, gx, gy + 0.9 * u); x.fillText(label, Math.min(gx, 100 * u - x.measureText(label).width / 2 - u), phi < 0 ? gy - r - 2.4 * u : gy + r + 4 * u); x.globalAlpha = 1;
+  };
+  sat(Wh, -0.55, Math.max(6 * u, Math.min(10 * u, R * Math.sqrt(Wh.T / 5040) * 1.6)), !!eng[1], `wheel: ${5040 / Wh.T} turns / 7 bars`);
+  sat(Dr, 0.55, 7 * u, !!eng[2], "drifter: 137, prime");
+  // where the song is: the bar of the seven, the drifter's turn, and the whole train's 959-bar cycle as an outer arc
+  const bar = Math.floor(P / 720), turn = Math.floor(P / 5040) % 137, cyc = (P % (5040 * 137)) / (5040 * 137);
+  x.strokeStyle = "rgba(255,240,200,0.5)"; x.lineWidth = 0.6 * u; x.beginPath(); x.arc(cx, cy, R + 12 * u, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * cyc); x.stroke(); x.lineWidth = 0.25 * u;
+  x.fillStyle = "rgba(230,234,244,0.92)"; x.textAlign = "left";
+  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars`, 4 * u, 6 * u);
+  // the instruments as nodes, sized by how loud each bus is now, named with the family each plays
+  const lv = GEARV.lv || [], fam = GEARV.fams || [], names = ["lead", "keys", "arp", "layers", "drums", "bass"], who = [fam[0], fam[1], fam[2], fam[3], GEARV.kit, fam[8]], mx = Math.max(1e-4, ...lv);
+  x.textAlign = "center";
+  names.forEach((nm, i) => { const nx = (10 + i * 16) * u, ny = 88 * u, rr = (1.2 + 3.2 * Math.sqrt((lv[i] || 0) / mx)) * u;
+    x.fillStyle = `hsla(${i * 55 + 20},45%,62%,0.8)`; x.beginPath(); x.arc(nx, ny, rr, 0, 7); x.fill();
+    x.fillStyle = "rgba(220,226,240,0.85)"; x.fillText(nm, nx, ny + 7 * u); if (who[i]) { x.fillStyle = "rgba(200,208,226,0.6)"; x.fillText(who[i], nx, ny + 10 * u); } });
+  // which gear plays which: the reader to the arp, the wheel and the drifter to the gears' voice (heard on the arp bus)
+  x.strokeStyle = "rgba(255,240,200,0.25)"; x.beginPath(); x.moveTo(cx, cy - R - 4 * u); x.quadraticCurveTo(cx - 34 * u, cy, 42 * u, 84 * u); x.stroke();
 }
 // ================= Pulse =================
 // Light that pulses slowly, never faster than 2.5 times a second and always in smooth fades (fast or hard flicker can
@@ -5816,6 +5961,7 @@ const SFX = (() => {
   let meter = null, ac = null, node = null, on = false, dest = null, el = null, viaEl = false, routed = 0, prev = null, seedId = null, nLayers = -1, offTimer = 0;
   const bars = [], logs = [], lanes = [], gates = [], levels = [], pending = [];
   const evos = [];   // the sound's evolution, as the band tells it
+  let gearDefs = null; const gearBars = [];
   const send = m => { if (node) node.port.postMessage(m); else { pending.push(m); if (pending.length > 200) pending.shift(); } };
   function sync() {
     const id = view ? view.id : ""; if (id !== seedId) { seedId = id; let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); send({ t: "seed", h: h >>> 0 });
@@ -5833,7 +5979,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") meter = d; else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
@@ -5907,7 +6053,7 @@ const SFX = (() => {
   const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };
   const level = (i, v) => { v = Math.round(v * 20) / 20; if (levels[i] !== v) { levels[i] = v; send({ t: "level", i, v }); } };
   const room = a => send({ t: "room", a });
-  return { enable, segs, stats, ctx, route, clock, jump, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
+  return { enable, segs, stats, ctx, route, clock, jump, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
 })();
 window.setSound = v => setSound(v);
 function setSound(v) {
@@ -6029,7 +6175,7 @@ async function drawLikeIt() {
   return T;
 }
 $("mDraw").addEventListener("click", () => { sheet(false); drawLikeIt(); });
-$("mSkip").addEventListener("click", () => { sheet(false); if (view && view.shared) { if (!$("bComp").hidden) $("bComp").click(); else skipField("skipped by hand"); } else skipField("skipped by hand"); });
+$("mSkip").addEventListener("click", () => { sheet(false); freshField().catch(e => log("—", `could not start a field: ${e.message}`, "echo")); });
 $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home(); else iso(); });
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
 $("mTv").addEventListener("click", () => { location.href = "/tv"; });
@@ -6037,6 +6183,7 @@ $("mArcade").addEventListener("click", () => { location.href = "/arcade"; });
 $("mVis").addEventListener("click", () => { location.href = "/vis"; });
 $("mPulse").addEventListener("click", () => { sheet(false); setPulse(!PULSE.on); });
 $("mIll").addEventListener("click", () => { sheet(false); setIllusion(!ILL.on); });
+$("mGears").addEventListener("click", () => { sheet(false); setGears(!GEARV.on); });
 $("panelClose").addEventListener("click", () => panelOpen(false));
 $("dSkin").addEventListener("click", () => $("bSkinLab").click());
 $("dRec").addEventListener("click", () => {
@@ -6507,6 +6654,17 @@ async function checkpoint(final) {
   } catch (e) { log(view.id, `save failed: ${e.message}`, "echo"); sh.ckAt = Date.now() - CHECKPOINT_MS + 10000; }
   sh.saving = false;
 }
+// New field: from a shared field it leaves (handing the run back) and starts a fresh field of your own; from your own
+// field it archives this one and starts the next. Either way the band is reseeded with it: new sounds, kit, key and gears.
+async function freshField() {
+  const sh = view && view.shared;
+  if (!sh) { if (phase === "draw") return skipField("skipped by hand"); if (phase !== "fade") { await newField(); simSend({ t: "run", v: set.running }); } return; }
+  // leaving saves your part of the shared field first (a round trip or two), so say so straight away
+  log(view.id, `saving your part of "${sh.name}", then a new field…`, ""); await leaveShared(); log(view.id, `left "${sh.name}" for a new field`, "");
+  view.shared = null; simSend({ t: "watch", v: false }); sharedUI();
+  await newField(); simSend({ t: "run", v: set.running }); phase = "draw";
+  renderFields(); renderBoard();
+}
 async function leaveField() {
   const sh = view && view.shared; if (!sh) return;
   await leaveShared();
@@ -6654,6 +6812,8 @@ $("bIso").addEventListener("click", () => cam.ortho ? home() : iso());
 $("bDrift").addEventListener("click", () => setDrift(!set.drift));
 $("bStill").addEventListener("click", saveStill);
 $("cRule").addEventListener("change", e => setStrict(e.target.checked));
+$("tIll").addEventListener("input", e => { set.illText = e.target.value; try { localStorage.setItem("ill:text", set.illText); } catch (er) {} });
+try { set.illText = localStorage.getItem("ill:text") || ""; $("tIll").value = set.illText; } catch (e) {}
 $("rSpeed").addEventListener("input", e => { set.speed = SPEEDS[+e.target.value]; setText($("oSpeed"), set.speed >= 999 ? "Max" : set.speed + "×"); simSend({ t: "speed", v: set.speed }); });
 let countTimer = 0;
 $("rCount").addEventListener("input", e => {
@@ -6766,6 +6926,7 @@ function exposeTest() {
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length, evo: SFX.evo() }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); window.__illRule = k => { if (ILL.rules) { ILL.rules.R.fill(k); ILL.rules.dirty = true; } }; window.__illMeet = (k, v) => { if (ILL.rules) ILL.rules.local[k] += v; }; window.__wheel = () => ({ rule: CA.rule, act: +CA.act.toFixed(3), shifts: CA.shifts, seen: CA.seen, told: ILL.rules ? [...ILL.rules.told].filter(k => k < 36).map(k => `${HUE_NAME[(k / 6) | 0]} ${RULE_NAME[ILL.rules.R[k]]} ${HUE_NAME[k % 6]}`) : [], ex: ILL.rules ? Array.from(ILL.rules.nEx).reduce((a, x) => a + x, 0) : 0, met: ILL.rules ? +Array.from(ILL.rules.local).reduce((a, x) => a + x, 0).toFixed(1) : 0, learnt: BLOB.list.filter(b => b.learn).length }); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, coll: async i => { await collectionOpen(i); return { on: CO.on, name: COLL[CO.i].name, style: SK.style, gun: SK.model && SK.model.file }; }, collShow: i => { collShow(i); return COLL[CO.i].name; }, collMeme: async () => { await collMeme(); return $("viewImg").src.slice(0, 30); }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
+    glyph: (o) => { if (o) { if (o.noSim) { BLOB.max = 0; BLOB.list.length = 0; } } return { text: GLYPH.text, n: GLYPH.list.length, r: GLYPH.list.slice(0, 4).map(b => +b.r.toFixed(3)), pts: GLYPH.list.map(b => [+b.x.toFixed(3), +b.y.toFixed(3), +b.r.toFixed(3), b.go ? 1 : 0]), sim: BLOB.list.map(b => [+b.r.toFixed(3), b.d]) }; },
   };
 }
 })();
