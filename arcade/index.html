@@ -212,7 +212,7 @@ function drawLogo(cv, text, seed, sub) {
 // ================= the hall =================
 const UI = { screen: "menu", voice: store.get("voice", false), ac: null };
 function blip(f, d = 0.08, type = "square", g = 0.05) {
-  if (!UI.voice) return; try { if (!UI.ac) UI.ac = new (window.AudioContext || window.webkitAudioContext)(); const t = UI.ac.currentTime, o = UI.ac.createOscillator(), v = UI.ac.createGain(); o.type = type; o.frequency.value = f; v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(UI.ac.destination); o.start(t); o.stop(t + d + 0.02); } catch (e) {}
+  if (!UI.voice) return; try { if (!UI.ac) UI.ac = new (window.AudioContext || window.webkitAudioContext)(); const t = UI.ac.currentTime, o = UI.ac.createOscillator(), v = UI.ac.createGain(); o.type = type; o.frequency.value = f * 420 / 440; v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v); v.connect(UI.ac.destination); o.start(t); o.stop(t + d + 0.02); } catch (e) {}
 }
 function speak(text, pitch = 1.3, rate = 1.1) { if (!UI.voice || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.pitch = pitch; u.rate = rate; speechSynthesis.speak(u); }
 function toast(t, ms = 1800) { const o = document.querySelector(".toast"); if (o) o.remove(); const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), ms); }

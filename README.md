@@ -320,7 +320,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 
 ## Sound
 
-"Sound" (key `A`) plays the field as a band, using the original voices (plucks, bells, drone).
+"Sound" (key `A`) plays the field as a band: soft keys, plucks, a reedy square and a drone. There are no bells.
 
 - **The torus:** the twelve notes sit on a 3 × 4 grid that wraps at its edges. One way is up a major third, the other up a minor third, so one diagonal is a fifth and the other a semitone. Each section's home note is the anchor.
 - **Key:** each field has its own end note. A section is eight bars. The key goes round a circle:
@@ -348,10 +348,15 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 - **Chords in parts:** the bass plays on the one, with its octave halfway through the bar. The rest of the chord is broken across the bar in one of four patterns, voiced close, drop-2, shell, spread, in fourths or with a ninth, and voice-led from the chord before.
 - **The band:** each layer plays the bar's phrase rephrased its own way on the torus (moved, mirrored or turned round the anchor), in its own register and voice. Its light decides when it plays, on the bar's sixteenths, with a little improvising round the line. When the field stops drawing, the band stops and the drone carries on.
 - **Tuning and tempo:**
-  - **Tuning:** the band is tuned to A = 420 Hz (A2 = 105 Hz).
+  - **Tuning:** everything on the site is tuned to A = 420 Hz: the band (A2 = 105 Hz), Free Cable's themes, cues and effects, and the Arcade's blips.
   - **Locked tempos:** each eight-bar section is locked to one of the tempos that divide both the 50 Hz mains and A = 420 into whole cycles a beat: 150, 120, 100 or 84 BPM. It changes with the section, so the band doesn't sit at one speed.
   - **Polytempo:** most sections add one, as short bright ticks high up, on their own grid from the section's start so both land together on its downbeat: 150 over 120 (5:4), 105 over 120 (8:7), 100 or 120 over 150 (2:3, 4:5), 105 over 84 (5:4).
   - **The mains beat:** a sub layer plays 50 Hz against 50 Hz plus the beat rate (at 150 BPM, 52.5 Hz, which is A1). Their sum swells at exactly the tempo, timed from the section's start so it peaks on the downbeats. Phone speakers mostly can't reproduce it; headphones and bigger speakers can.
+- **How hard each key is pressed:** every note and drum hit has a press, from 0.15 to 1, and it shapes the note before the note's own volume. Everything works as ratios of the note's own lengths, so there are no fixed limits:
+  - **Hard:** the note comes in at once, with a click whose loudness is the press squared. It is brighter, rings on up to about 1.6 times its written length, and is louder.
+  - **Soft:** the attack is up to four times slower, and the note is darker, shorter (down to about half its length) and quieter.
+  - **Drums:** the press scales how loud each hit is and how long its decay rings.
+  - **Where the press comes from:** five LFOs on the bar's subdivisions: two bars, a bar, a half, a beat and an eighth. Sampled on the sixteenth grid, each alternates hard and soft at its own speed. Their depths drift over eight bars, and each layer and drum is offset from the others. So the downbeat layer leans on the ones, the bass on the offbeats, and the hats get their own groove.
 - **Drums and bass:**
   - **The drums** are synthesised on the audio thread: a kick (a falling sine with a click), a snare (filtered noise over a 185 Hz body) and closed and open hats.
   - **Their patterns:** a pattern a bar from eight (straight, ghost notes, half-time, running hats, offbeat, a fill, poly hats on the polytempo's grid, sparse), chosen through the damper below. The fact checker keeps the fill to a section's last bar, half-time to quick tempos, and poly hats to sections with a polytempo.
@@ -572,7 +577,7 @@ A cartoon television in a white room, with a tape deck on top. It dreams a live 
   - the cube final: swung lo-fi;
   - Dr. Glib: a jazzy two-five-one.
 - **Sound effects** (on Hiss or Voice): a drumroll before every answer, a rimshot, a sad trombone after a splash, an airhorn for a stage-4 clear, a ka-ching when you pay for Premium, a whoosh, and a record scratch before the ghost breaks in. There are also:
-  - applause, laughter, bells, a buzzer, a jingle and a break sting;
+  - applause, laughter, a quick plucked run up for a right answer (no bells), a buzzer, a jingle and a break sting;
   - sparks, static, an ominous hum, floating and a clock running backwards.
 - **Sometimes the channel is you:** about one turn of the dial in six (never the first), the room goes dark and aliens watch through the glass. The picture is your room as they see it: a white room, a glowing floor, a television, someone on a sofa watching it, and the reflections of their heads. A docent narrates ("Note how it watches its little screen. It believes it is the one watching."). After three lines, or when you turn the dial, the show carries on from where it was.
 - **In the corners:**
