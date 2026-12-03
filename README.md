@@ -16,28 +16,47 @@ Open `index.html` in a browser to run it solo. No build step.
 - **It doesn't run out.** A new song starts as soon as one ends, in a new key a fifth, fourth or step away, with a new scale cut from the twelve notes and a new form. So the longer it runs, the more songs you have. The newest 24 stay on the device, and the count of songs written carries across visits. A song cut short by Next is kept if it got past 8 bars, and marked as cut short. If the sound goes off mid-song, that recording is dropped.
 - **Is there a max?** The phase memory never fills: when a cell has used all its headings it opens a new layer. Layer counts used to be 16-bit, so a cell would have wrapped back to 0 after 65,535 layers. A long-running field at about 2,570 layers deep was about 4% of the way there. The count is now 32-bit (about 4.29 billion layers per cell), which no field reaches. Saves from before the change load as before: their 16-bit counts are widened as they're read.
 
-## Coverage: what the memory rule is good for
+## Supply: the tables as a supply chain
 
-**Coverage** (in More) is a test of what the sim is actually good at. Three single balls start from the same spot on the same table:
+**Supply** (in More) runs a supply chain on three tables, with the real engine's particles:
 
-- **Memory rule:** this sim's rule, where a ball won't retrace a path it has already crossed.
-- **Vacuum bounce:** a turn by a random amount at each wall, like a cheap robot vacuum.
-- **Plain bounce:** an ordinary billiard ball.
+| Table | Plays |
+|---|---|
+| circle | the chip fab |
+| octagon | the car plant |
+| mushroom | the car dealer |
 
-The first to touch 99% of the floor wins. Red is floor not reached yet. When the race ends, the grey shows how evenly each ball covered the floor, and flat grey means even. **Next table** goes Mushroom, Circle, Octagon, then this field's own table. **Again** starts from a new spot. The field pauses while the race is on screen and picks up when you close it. The race runs in its own worker built from the same engine code, and it speeds up as it goes, so a race takes well under a minute.
+**What the pieces mean:**
 
-Results from the engine, averaged over 3 starts each (steps to cover 99%, fewer is better):
+- **Balls:** a lit ball carries one unit (stock). A dim ball is empty shelf space.
+- **Rim:** cut into **doors** (coloured, and a door's length is its share of the hits) and **closed stretches** (grey). The fab's green door goes to the plant and its blue door to other buyers. The plant's green door goes to the dealer. The dealer's gold door is the market.
+- **Wall hit:** a lit ball reaching the rim. Through a door, its unit is **shipped** (or **sold** at the market door). If the other side is full or there's no buyer today, it's **refused** and bounces back. A hit on a closed stretch means **waiting**.
+- **Short:** the plant needs 2 chips per car. With no chips, no car gets made, and that is what travels down the chain.
 
-| Table | Plain | Vacuum | Memory rule |
-|---|---|---|---|
-| Circle | 185k | 128k | **105k** |
-| Octagon | **90k** | 117k | 98k |
-| Mushroom | 160k | 78k | **63k** |
+**What it tells you.** Every day the board runs a fast copy of itself forward, using the hit rates its own balls are showing. The mushroom's stem traps balls, so its doors get fewer hits than their length suggests. The header then says one of these:
 
-- **Circle and mushroom:** the memory rule is about 18% faster than the vacuum bounce, and 43% (circle) and 60% (mushroom) faster than plain. A plain ball in a circle never reaches the middle, and in the mushroom it gets stuck bouncing in the stem.
-- **Octagon:** the plain ball is about 9% faster than the memory rule here, because the shape is so regular.
-- **Evenness:** the memory rule is the most even on every table. The spread of visits (CV) is 0.20, against 0.26 to 0.75 for the others.
-- **The honest limit:** a robot with a map that sweeps in rows covers a known room in about one pass. These balls cross each cell 10 to 18 times. So the rule is only useful where nothing is planning: cheap robots, drones or searchers that each remember only where they have been.
+- the dealer's sales drop on day N unless supply is back by day K;
+- the stock in the chain covers the trouble;
+- the dealer is short now, and sales recover around day R if supply comes back today.
+
+**Buttons:**
+
+- **Fab fire:** the fab runs at 30%.
+- **Port strike:** the plant's door to the dealer shuts.
+- **Rush:** demand ×1.6, like peak season.
+- **Close.**
+
+Tap the dealer to change its area (US average, California, Texas, New York, Florida, Illinois). That scales demand by the area's GDP.
+
+In a phone test, a fab fire around day 22 got a warning on day 25: sales drop on day 50 unless the fab is back by day 41. Sales actually dropped around day 46. Then it switched to "short now, recovers about 16 days after supply returns".
+
+**Live numbers** come from FRED through the site's own server (`/data/fred`, a short list of series, cached 12 hours):
+
+- chips made (`IPG3344S`) and cars made (`IPG3361T3S`) against their own year set the fab's and the plant's rates;
+- this calendar month's share of a normal year of car-dealer sales (`MRTSSM441USN`, not seasonally adjusted, last 3 years) sets demand;
+- state GDP (`CANGSP`, `TXNGSP`, …) sets each area's budget.
+
+If the route doesn't answer, the board says so and uses normal rates.
 
 ## flow: the board as a supply chain
 
@@ -50,7 +69,7 @@ The field fills the screen, nothing scrolls, and there are four buttons. The sim
 - **Songs:** the songbook (see What it's for). Picking a track of your own for the field to move to is now **Play a track** in More.
 - **Record:** records the view. With a song playing, the song starts again from the top and the recording stops when it ends, so the video is the whole track with its audio.
 - **Skins:** the skin lab (see Skins).
-- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Next song, Play a track, Listen (the effects follow the room's rhythms through the mic), Save picture, New field (which also gives a whole new band), Change view (isometric or one-point), Pulse, Illusion, Gears, Channels, Visualiser, Arcade, Coverage (see above), and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
+- **More:** a sheet with Draw like it, Sound (the field's own band), Bake, Next song, Play a track, Listen (the effects follow the room's rhythms through the mic), Save picture, New field (which also gives a whole new band), Change view (isometric or one-point), Pulse, Illusion, Gears, Channels, Visualiser, Arcade, Supply (see above), and Everything else. Everything else opens the instrument panel with stats, layers, settings and sharing; on a phone it covers the screen and has a Close button. On a keyboard, `P` does the same.
 
 ## Your song
 

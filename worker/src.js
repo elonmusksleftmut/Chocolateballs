@@ -36,6 +36,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/")) return proxy(req, env, url);
+    if (url.pathname === "/data/fred") return fredData(url);
     // the sim and the Comp are the main page (also at /sim); the game lives at /1
     if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/sim" || url.pathname === "/sim/") return new Response(req.method === "HEAD" ? null : PAGE, { headers: PAGE_HEADERS });
     if (url.pathname === "/1" || url.pathname === "/1/") return new Response(req.method === "HEAD" ? null : GAME, { headers: PAGE_HEADERS });
@@ -258,3 +259,24 @@ async function tvImg(url) {
     return new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=86400" } });
   } catch (err) { return json({ error: "archive.org didn't answer" }, 502); }
 }
+
+// ----- live economic data for the Supply board: a few FRED series, fetched server-side (FRED has no CORS)
+// chips made, cars made, car dealer sales (not seasonally adjusted, for the year's shape and the trend),
+// car dealer inventory/sales, and GDP for the store's areas.
+const FRED_IDS = new Set(["IPG3344S", "IPG3361T3S", "MRTSSM441USN", "AISRSA", "RSXFSN", "CANGSP", "TXNGSP", "NYNGSP", "FLNGSP", "ILNGSP"]);
+async function fredData(url) {
+  const ids = (url.searchParams.get("id") || "").split(",").filter(id => FRED_IDS.has(id)).slice(0, 10);
+  if (!ids.length) return json({ error: "ask for one of: " + [...FRED_IDS].join(", ") }, 400);
+  const out = {};
+  await Promise.all(ids.map(async id => {
+    try {
+      const r = await fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + id, { cf: { cacheTtl: 43200, cacheEverything: true } });
+      out[id] = r.ok ? parseFred(await r.text()) : null;
+    } catch (e) { out[id] = null; }
+  }));
+  return new Response(JSON.stringify(out), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600" } });
+}
+function parseFred(text) {
+  return text.trim().split("\n").slice(1).map(l => l.split(",")).filter(p => p.length > 1 && p[1] !== "" && p[1] !== ".").map(p => [p[0], +p[1]]).slice(-360);
+}
+

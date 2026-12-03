@@ -40,6 +40,7 @@ body.more .app>.panel{display:block}
 .cov{position:fixed;inset:0;z-index:9;background:#0b0c11;display:flex;flex-direction:column}
 .cov canvas{flex:1;min-height:0;width:100%;display:block}
 .covbar{display:flex;gap:8px;justify-content:center;padding:8px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+.covbar button[aria-pressed=true]{background:var(--glow);color:#05060a}
 .covbar button{font:600 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:rgba(16,19,28,.92);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:14px 14px;cursor:pointer}
 .skeasy{display:grid;gap:12px}
 /* the Intergalactic Collection, in the skin lab */
@@ -401,13 +402,13 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mTrack" type="button" aria-pressed="false">Play a track</button>
       <button id="mListen" type="button" aria-pressed="false">Listen</button>
       <button id="mArcade" type="button">Arcade</button>
-      <button id="mCov" type="button">Coverage</button>
+      <button id="mCov" type="button">Supply</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
   </div>
-  <div class="cov" id="cov" hidden role="dialog" aria-modal="true" aria-label="Coverage race">
+  <div class="cov" id="cov" hidden role="dialog" aria-modal="true" aria-label="Supply board">
     <canvas id="covc"></canvas>
-    <div class="covbar"><button id="covAgain" type="button">Again</button><button id="covNext" type="button">Next table</button><button id="covX" type="button">Close</button></div>
+    <div class="covbar"><button id="supFire" type="button" aria-pressed="false">Fab fire</button><button id="supStrike" type="button" aria-pressed="false">Port strike</button><button id="supRush" type="button" aria-pressed="false">Rush</button><button id="covX" type="button">Close</button></div>
   </div>
   <button id="panelClose" type="button" class="panelclose" hidden>Close</button>
   <input type="file" id="songFile" accept="audio/*" hidden>
@@ -6640,135 +6641,318 @@ $("mView").addEventListener("click", () => { sheet(false); if (cam.ortho) home()
 $("mPanel").addEventListener("click", () => { sheet(false); panelOpen(true); });
 $("mTv").addEventListener("click", () => { location.href = "/tv"; });
 $("mArcade").addEventListener("click", () => { location.href = "/arcade"; });
-// ================= coverage race =================
-// What the sim is good for: one ball that remembers where it has been (the sim's memory rule) against a plain
-// billiard ball and a robot-vacuum-style random bounce, on the same table from the same start. Whoever touches
-// every bit of floor first wins. Runs in its own worker made from the same engine code; the field pauses meanwhile.
-function covWorkerMain() {
-  const N = 128, MAX = 400000; let R = null, tm = 0;
-  self.onmessage = e => { const m = e.data; if (m.t === "start") start(m); else if (m.t === "stop") { clearTimeout(tm); R = null; } };
-  function start(m) {
-    clearTimeout(tm);
-    const rec = { seed: m.seed, shape: m.shape, pal: NL.PALETTES[0].key, blend: "add", rule: "own", hueBase: 0, count: 1 };
-    const runs = ["memory", "random", "plain"].map(mode => { const F = new Field(rec, "2d", 0, {}); F.setCount(1); return { mode, F, visits: new Uint32Array(N * N), last: -1, covered: 0, t99: 0 }; });
-    const F0 = runs[0].F, isIn = new Uint8Array(N * N); let nIn = 0;
-    for (let c = 0; c < N * N; c++) { const x = ((c % N) + 0.5) / N, y = (Math.floor(c / N) + 0.5) / N; if (F0.sdf2(x, y) < -0.004) { isIn[c] = 1; nIn++; } }
-    const r0 = NL.mulberry32(m.ball * 31 + 7); let sx = 0.5, sy = 0.5;
-    for (let k = 0; k < 500; k++) { sx = 0.1 + r0() * 0.8; sy = 0.1 + r0() * 0.8; if (F0.sdf2(sx, sy) < -0.05) break; }
-    const a = r0() * 6.283;
-    for (const u of runs) { const P = u.F.parts[0], V = Math.hypot(P.vx, P.vy); P.x = sx; P.y = sy; P.vx = Math.cos(a) * V; P.vy = Math.sin(a) * V; P.cell = -1; }
-    R = { runs, isIn, nIn, step: 0, rnd: NL.mulberry32(m.ball + 99), name: F0.table.name, id: m.id };
-    self.postMessage({ t: "covTable", id: m.id, isIn: isIn.slice(), name: R.name });
-    tick();
-  }
-  function adv(u) {
-    strict = u.mode === "memory";
-    const F = u.F, P0 = F.parts[0], ox = P0.vx, oy = P0.vy;
-    F.tick();
-    const P = F.parts[0];
-    if (u.mode === "random" && Math.abs(P.vx - ox) + Math.abs(P.vy - oy) > 1e-9) {
-      // a bounce: turn a random amount, as long as it still heads inward
-      for (let k = 0; k < 8; k++) { const a = (R.rnd() - 0.5) * 2.1, c = Math.cos(a), s = Math.sin(a), nx = P.vx * c - P.vy * s, ny = P.vx * s + P.vy * c;
-        if (F.sdf2(P.x + nx * 0.02, P.y + ny * 0.02) < F.sdf2(P.x, P.y)) { P.vx = nx; P.vy = ny; break; } }
+// ================= supply board =================
+// The tables as a supply chain, run by the real engine's particles:
+//   circle = chip fab, octagon = car plant, mushroom = car dealer.
+//   A lit ball carries one unit (stock); a dim ball is empty shelf space.
+//   The rim is cut into doors (coloured, length = share of hits) and closed stretches (grey).
+//   A wall hit by a lit ball: through a door = shipped (or sold, at the dealer's market door);
+//   door but the other side is full / nobody's buying = refused; closed stretch = waiting.
+//   The plant needs 2 chips per car: no chips, no car (short). That is what travels down the chain.
+// Each day the board also runs a fast count-only copy of itself forward, using the hit rates the
+// real balls are showing, to say when the dealer's sales will drop and by when supply must be back.
+function supWorkerMain() {
+  const SPEC = [
+    { key: "fab", name: "Chip fab", shape: "circle", seed: 7, n: 120, doors: [[0.00, 0.50, "next"], [0.50, 0.66, "out"]] },
+    { key: "plant", name: "Car plant", shape: "polygon", seed: 3, n: 120, doors: [[0.10, 0.50, "next"]] },
+    { key: "store", name: "Dealer", shape: "mushroom", seed: 11, n: 160, doors: [[0.62, 0.97, "market"]] },
+  ];
+  const P0 = { fabRate: 40, plantRate: 14, ratio: 2, chipCap: 150, demand: 12, leadFP: 5, leadPS: 4 };
+  let S = null, tm = 0;
+  self.onmessage = e => {
+    const m = e.data;
+    if (m.t === "start") start(m);
+    else if (m.t === "set" && S) Object.assign(S.ev, m.ev || {}), Object.assign(S.live, m.live || {});
+    else if (m.t === "stop") { clearTimeout(tm); S = null; }
+  };
+  function rim(F) {
+    // perimeter fraction as a function of angle round the table's middle, from the table's own contour
+    let cx = 0, cy = 0, k = 0;
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const x = (i + 0.5) / 64, y = (j + 0.5) / 64; if (F.sdf2(x, y) < 0) { cx += x; cy += y; k++; } }
+    cx /= k; cy /= k;
+    const seg = NL.contour(F.table, 240), B = 720, len = new Float64Array(B), rad = new Float64Array(B), segBin = new Int16Array(seg.length / 4), segR = new Float64Array(seg.length / 4);
+    const binOf = (x, y) => Math.min(B - 1, Math.floor((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI) * B));
+    for (let s = 0; s < seg.length / 4; s++) {
+      const mx = (seg[s * 4] + seg[s * 4 + 2]) / 2, my = (seg[s * 4 + 1] + seg[s * 4 + 3]) / 2, b = binOf(mx, my);
+      segBin[s] = b; segR[s] = Math.hypot(mx - cx, my - cy); rad[b] = Math.max(rad[b], segR[s]);
     }
-    const c = Math.min(N - 1, Math.max(0, Math.floor(P.y * N))) * N + Math.min(N - 1, Math.max(0, Math.floor(P.x * N)));
-    if (c !== u.last) { u.last = c; if (R.isIn[c]) { if (!u.visits[c]) { u.covered++; if (!u.t99 && u.covered >= 0.99 * R.nIn) u.t99 = R.step; } u.visits[c]++; } }
+    // pegs and islands well inside the rim are walls, not doors
+    const inner = s => segR[s] < 0.45 * rad[segBin[s]];
+    let tot = 0;
+    for (let s = 0; s < seg.length / 4; s++) { if (inner(s)) continue; const l = Math.hypot(seg[s * 4 + 2] - seg[s * 4], seg[s * 4 + 3] - seg[s * 4 + 1]); len[segBin[s]] += l; tot += l; }
+    const cum = new Float64Array(B + 1); for (let b = 0; b < B; b++) cum[b + 1] = cum[b] + len[b] / tot;
+    const frac = (x, y) => {
+      const a = Math.atan2(y - cy, x - cx), f = (a + Math.PI) / (2 * Math.PI) * B, b = Math.min(B - 1, Math.floor(f));
+      if (Math.hypot(x - cx, y - cy) < 0.45 * rad[b]) return -1;
+      return cum[b] + (cum[b + 1] - cum[b]) * (f - b);
+    };
+    return { seg, segFrac: Float32Array.from(segBin, (b, s) => inner(s) ? -1 : (cum[b] + cum[b + 1]) / 2), frac };
   }
-  function tick() {
-    if (!R) return;
-    // time-lapse: speeds up as it goes, so a whole race takes well under a minute
-    const want = Math.round(40 + R.step / 400);
-    for (let n = 0; n < want && R.step < MAX; n++) { R.step++; for (const u of R.runs) adv(u); }
-    const done = R.runs.every(u => u.t99) || R.step >= MAX;
-    const maps = R.runs.map(u => { const v = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) v[i] = Math.min(255, u.visits[i]); return v; });
-    self.postMessage({ t: "cov", id: R.id, step: R.step, done, maps, cov: R.runs.map(u => u.covered / R.nIn), t99: R.runs.map(u => u.t99), balls: R.runs.map(u => [u.F.parts[0].x, u.F.parts[0].y]) }, maps.map(v => v.buffer));
-    if (done) R = null; else tm = setTimeout(tick, 33);
+  const doorOf = (T, p) => { for (let i = 0; i < T.doors.length; i++) if (p >= T.doors[i][0] && p < T.doors[i][1]) return i; return -1; };
+  function start(m) {
+    clearTimeout(tm); strict = false;
+    const T = SPEC.map(sp => {
+      const F = new Field({ seed: sp.seed, shape: sp.shape, pal: NL.PALETTES[0].key, blend: "add", rule: "own", hueBase: 0, count: sp.n }, "2d", 0, {});
+      F.setCount(sp.n);
+      const R = rim(F);
+      return { ...sp, F, R, lit: new Uint8Array(sp.n), acc: 0, hitsLit: new Float64Array(sp.doors.length + 1), litSum: 0, h: null, day: {}, hist: [] };
+    });
+    // how often a ball reaches the rim: one day = enough ticks for about 4 rim hits per ball
+    let hits = 0, ticks = 300;
+    for (let k = 0; k < ticks; k++) for (const t of T) { const vx = t.F.parts.map(p => p.vx); t.F.tick(); t.F.parts.forEach((p, i) => { if (p.vx !== vx[i] && t.F.sdf2(p.x, p.y) > -0.03) hits++; }); }
+    const perBallTick = hits / ticks / T.reduce((a, t) => a + t.n, 0), D = Math.max(20, Math.round(4 / perBallTick));
+    // start full-ish: a healthy chain
+    T[0].lit.fill(1, 0, 60); T[1].lit.fill(1, 0, 40); T[2].lit.fill(1, 0, 110);
+    S = { T, D, tick: 0, dayN: 0, chips: 100, pipe: [], ev: { fire: false, strike: false, rush: false }, live: { fab: 1, plant: 1, demand: 1, area: 1 }, sold: 0, want: 0, marks: [], fc: null, id: m.id, sales: [] };
+    for (const t of T) t.day = { made: 0, shipped: 0, refused: 0, waiting: 0, short: 0, sold: 0, out: 0 };
+    S.want = demandToday();
+    self.postMessage({ t: "supRims", id: m.id, rims: T.map(t => ({ seg: t.R.seg, segFrac: t.R.segFrac, doors: t.doors })) });
+    loop();
+  }
+  const dim = t => { let c = 0; for (let i = 0; i < t.n; i++) if (!t.lit[i]) c++; return c; };
+  const litN = t => t.n - dim(t);
+  function lightOne(t) { const free = []; for (let i = 0; i < t.n; i++) if (!t.lit[i]) free.push(i); if (!free.length) return false; t.lit[free[(Math.random() * free.length) | 0]] = 1; return true; }
+  const transit = to => S.pipe.reduce((a, p) => a + (p.to === to ? p.q : 0), 0);
+  function rates() {
+    const L = S.live, E = S.ev;
+    return { fab: P0.fabRate * L.fab * (E.fire ? 0.3 : 1), plant: P0.plantRate * L.plant, demand: P0.demand * L.demand * L.area * (E.rush ? 1.6 : 1), strike: E.strike };
+  }
+  function demandToday() { return rates().demand * (1 + 0.12 * (Math.random() * 2 - 1)); }
+  function hitDoor(ti, i, x, y) {
+    const t = S.T[ti], p = t.R.frac(x, y), d = doorOf(t, p), kind = d < 0 ? "closed" : t.doors[d][2];
+    t.hitsLit[d < 0 ? t.doors.length : d] += 1;
+    let res = "waiting";
+    if (kind === "next" && ti === 0) {
+      if (S.chips + transit("plant") + 1 <= P0.chipCap) { t.lit[i] = 0; S.pipe.push({ day: S.dayN + P0.leadFP, to: "plant", q: 1 }); res = "shipped"; } else res = "refused";
+    } else if (kind === "out") { t.lit[i] = 0; t.day.out++; res = "out"; }
+    else if (kind === "next" && ti === 1) {
+      if (S.ev.strike) res = "waiting";
+      else if (dim(S.T[2]) - transit("store") > 0) { t.lit[i] = 0; S.pipe.push({ day: S.dayN + P0.leadPS, to: "store", q: 1 }); res = "shipped"; } else res = "refused";
+    } else if (kind === "market") {
+      if (t.day.sold < S.want) { t.lit[i] = 0; t.day.sold++; res = "sold"; } else res = "refused";
+    }
+    if (res === "shipped" || res === "sold") t.day.shipped++; else if (res === "refused") t.day.refused++; else if (res === "waiting") t.day.waiting++;
+    if (S.marks.length < 400) S.marks.push(ti, x, y, res === "shipped" || res === "sold" || res === "out" ? 1 : res === "refused" ? 2 : 0);
+  }
+  function tickAll() {
+    const r = rates();
+    // making things
+    const fab = S.T[0], plant = S.T[1];
+    fab.acc += r.fab / S.D; while (fab.acc >= 1) { if (!lightOne(fab)) { fab.acc = 1; break; } fab.acc -= 1; fab.day.made++; }
+    plant.acc += r.plant / S.D;
+    while (plant.acc >= 1) {
+      if (dim(plant) === 0) { plant.acc = 1; break; }
+      if (S.chips < P0.ratio) { plant.day.short += 1; plant.acc -= 1; continue; }
+      S.chips -= P0.ratio; lightOne(plant); plant.acc -= 1; plant.day.made++;
+    }
+    // moving: the real engine, and every lit ball that reaches the rim is a wall hit
+    S.T.forEach((t, ti) => {
+      const vx = new Float64Array(t.n), vy = new Float64Array(t.n);
+      t.F.parts.forEach((p, i) => { vx[i] = p.vx; vy[i] = p.vy; });
+      t.F.tick();
+      t.F.parts.forEach((p, i) => { if ((p.vx !== vx[i] || p.vy !== vy[i]) && t.F.sdf2(p.x, p.y) > -0.03 && t.lit[i]) hitDoor(ti, i, p.x, p.y); });
+      t.litSum += litN(t);
+    });
+    S.tick++;
+    if (S.tick % S.D === 0) newDay();
+  }
+  function newDay() {
+    S.dayN++;
+    const keep = [];
+    for (const p of S.pipe) {
+      if (p.day > S.dayN) { keep.push(p); continue; }
+      if (p.to === "plant") S.chips += p.q;
+      else { if (!lightOne(S.T[2])) keep.push({ ...p, day: S.dayN + 1 }); }
+    }
+    S.pipe = keep;
+    for (const t of S.T) {
+      const litAvg = t.litSum / S.D || 1, h = Array.from(t.hitsLit, v => v / litAvg);
+      t.h = t.h ? t.h.map((v, i) => v * 0.85 + h[i] * 0.15) : h;              // hits per lit ball per day, per door
+      t.hist.push({ ...t.day, lit: litN(t) }); if (t.hist.length > 120) t.hist.shift();
+      t.litSum = 0; t.hitsLit.fill(0); t.day = { made: 0, shipped: 0, refused: 0, waiting: 0, short: 0, sold: 0, out: 0 };
+    }
+    S.sales.push(S.T[2].hist[S.T[2].hist.length - 1].sold); if (S.sales.length > 120) S.sales.shift();
+    S.want = demandToday();
+    if (S.dayN > 3) S.fc = forecast();
+  }
+  // ----- the count-only copy: same rules, expected values, the board's measured hit rates
+  function sim(days, troubleDays) {
+    const [f, p, s] = S.T, base = rates(), norm = { fab: P0.fabRate * S.live.fab, plant: P0.plantRate * S.live.plant, demand: base.demand, strike: false };
+    let lf = litN(f), lp = litN(p), ls = litN(s), chips = S.chips; const pipe = S.pipe.map(x => ({ ...x })); const out = [];
+    const hfN = f.h[0], hfO = f.h[1], hpN = p.h[0], hsM = s.h[0];
+    for (let d = 1; d <= days; d++) {
+      const r = d <= troubleDays ? base : norm;
+      for (const x of pipe) if (x.day === S.dayN + d) { if (x.to === "plant") chips += x.q; else ls = Math.min(s.n, ls + x.q); }
+      lf = Math.min(f.n, lf + r.fab);
+      const room = P0.chipCap - chips - pipe.filter(x => x.to === "plant" && x.day > S.dayN + d).reduce((a, x) => a + x.q, 0);
+      const toPlant = Math.max(0, Math.min(lf * hfN, room)), toOut = lf * hfO; lf = Math.max(0, lf - toPlant - toOut);
+      if (toPlant > 0) pipe.push({ day: S.dayN + d + P0.leadFP, to: "plant", q: toPlant });
+      const make = Math.max(0, Math.min(r.plant, chips / P0.ratio, p.n - lp)); chips -= make * P0.ratio; lp += make;
+      const free = s.n - ls - pipe.filter(x => x.to === "store" && x.day > S.dayN + d).reduce((a, x) => a + x.q, 0);
+      const ship = r.strike ? 0 : Math.max(0, Math.min(lp * hpN, free)); lp -= ship;
+      if (ship > 0) pipe.push({ day: S.dayN + d + P0.leadPS, to: "store", q: ship });
+      const sold = Math.min(ls * hsM, r.demand); ls -= sold; out.push(sold);
+    }
+    return out;
+  }
+  function dropIn(held, normal) {
+    for (let d = 2; d < held.length; d++) if (held[d] < 0.9 * normal[d] && held[d - 1] < 0.9 * normal[d - 1] && held[d - 2] < 0.9 * normal[d - 2]) return d - 2;
+    return -1;
+  }
+  function forecast() {
+    const H = 150, trouble = S.ev.fire || S.ev.strike || S.live.fab < 0.97 || S.live.plant < 0.97;
+    const normal = sim(H, 0), held = sim(H, H), d = dropIn(held, normal);
+    const week = S.sales.slice(-7), now = week.reduce((a, x) => a + x, 0) / Math.max(1, week.length), want = rates().demand;
+    if (S.sales.length >= 7 && now < 0.9 * want) {
+      // already short: when would it recover if supply came back today?
+      let rec = -1; for (let k = 0; k < H; k++) if (normal[k] >= 0.9 * want) { rec = k; break; }
+      return { trouble, short: true, now, recover: rec < 0 ? -1 : S.dayN + rec };
+    }
+    if (!trouble || d < 0) return { trouble, drop: -1 };
+    let lo = 0, hi = H;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (dropIn(sim(H, mid), normal) < 0) lo = mid; else hi = mid; }
+    return { trouble, drop: S.dayN + d, deadline: S.dayN + lo };
+  }
+  function loop() {
+    if (!S) return;
+    const per = Math.max(1, Math.round(S.D / 20));
+    for (let k = 0; k < per; k++) tickAll();
+    const pos = S.T.map(t => { const a = new Float32Array(t.n * 2); t.F.parts.forEach((p, i) => { a[i * 2] = p.x; a[i * 2 + 1] = p.y; }); return a; });
+    const lit = S.T.map(t => t.lit.slice());
+    const week = a => a.slice(-7).reduce((x, y) => x + y, 0) / Math.max(1, a.slice(-7).length);
+    const st = S.T.map(t => {
+      const h = t.hist.slice(-7), avg = k => h.length ? h.reduce((a, x) => a + x[k], 0) / h.length : 0;
+      return { lit: litN(t), n: t.n, made: avg("made"), shipped: avg("shipped"), refused: avg("refused"), waiting: avg("waiting"), short: avg("short"), sold: avg("sold") };
+    });
+    const sales = S.sales, v = sales.length >= 14 ? week(sales) - week(sales.slice(0, -7)) : 0;
+    self.postMessage({ t: "sup", id: S.id, day: S.dayN, pos, lit, marks: S.marks.splice(0), st, chips: S.chips, chipDays: S.chips / (P0.plantRate * P0.ratio), want: rates().demand, vel: v, fc: S.fc, ev: S.ev }, pos.map(a => a.buffer));
+    tm = setTimeout(loop, 50);
   }
 }
-const COV = (() => {
-  const TABLES = [{ shape: "mushroom", seed: 11 }, { shape: "circle", seed: 7 }, { shape: "polygon", seed: 3 }];
-  const NAMES = ["Memory rule", "Vacuum bounce", "Plain bounce"], SUBS = ["this sim", "random turn", "billiard ball"];
-  const el = $("cov"), cv = $("covc"), cx = cv.getContext("2d"), off = document.createElement("canvas");
-  off.width = off.height = 128; const ox = off.getContext("2d"), img = ox.createImageData(128, 128);
-  let w = null, on = false, ti = 0, ball = 1, id = 0, isIn = null, name = "", last = null, err = "";
-  function tables() {
-    const list = TABLES.slice(), m = view && view.recipe && view.recipe.members && view.recipe.members[0];
-    if (m && m.shape && !list.some(t => t.shape === m.shape && t.seed === m.seed)) list.push({ shape: m.shape, seed: m.seed, mine: true });
-    return list;
-  }
+const SUPPLY = (() => {
+  const el = $("cov"), cv = $("covc"), cx = cv.getContext("2d");
+  const AREAS = [["US average", null], ["California", "CANGSP"], ["Texas", "TXNGSP"], ["New York", "NYNGSP"], ["Florida", "FLNGSP"], ["Illinois", "ILNGSP"]];
+  const COL = { next: "#5fd38a", out: "#6aa8ff", market: "#f2c14e", closed: "#4a4d58", strike: "#e8382a" };
+  let w = null, on = false, id = 0, last = null, err = "", rims = null, marks = [], live = null, liveMsg = "Live data: checking…", area = 0, panels = [];
   function worker() {
     if (w) return w;
     try {
-      const code = $("nl-common").textContent + "\n" + $("nl-sim").textContent + "\n(" + covWorkerMain.toString() + ")();";
+      const code = $("nl-common").textContent + "\n" + $("nl-sim").textContent + "\n(" + supWorkerMain.toString() + ")();";
       w = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
-      w.onmessage = e => msg(e.data); w.onerror = e => { err = "The race could not run here: " + (e.message || "worker error"); draw(); };
-    } catch (e) { w = null; err = "This browser blocks the background worker the race needs."; }
+      w.onmessage = e => msg(e.data); w.onerror = e => { err = "The board could not run here: " + (e.message || "worker error"); draw(); };
+    } catch (e) { w = null; err = "This browser blocks the background worker the board needs."; }
     return w;
   }
-  function race() {
-    const t = tables()[ti % tables().length]; isIn = null; last = null; err = ""; id++;
-    name = t.mine ? "this field's table" : ""; draw();
-    const wk = worker(); if (wk) wk.postMessage({ t: "start", id, shape: t.shape, seed: t.seed, ball });
+  function msg(d) { if (d.id !== id) return; if (d.t === "supRims") { rims = d.rims; return; } if (d.t === "sup") { last = d; for (let i = 0; i < d.marks.length; i += 4) marks.push({ ti: d.marks[i], x: d.marks[i + 1], y: d.marks[i + 2], k: d.marks[i + 3], t: performance.now() }); if (marks.length > 600) marks.splice(0, marks.length - 600); draw(); } }
+  // ----- live numbers through the site's own server (FRED, monthly)
+  async function loadLive() {
+    try {
+      const r = await fetch("/data/fred?id=IPG3344S,IPG3361T3S,MRTSSM441USN,CANGSP,TXNGSP,NYNGSP,FLNGSP,ILNGSP", { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      live = await r.json(); applyLive();
+    } catch (e) { live = null; liveMsg = "Live data: off (the site's data route didn't answer), so normal rates"; draw(); }
   }
-  function msg(d) {
-    if (d.id !== id) return;
-    if (d.t === "covTable") { isIn = d.isIn; const t = tables()[ti % tables().length]; name = d.name + (t.mine ? " (this field's)" : ""); }
-    else if (d.t === "cov") { last = d; draw(); }
+  const ratioToYear = a => { if (!a || a.length < 13) return null; const x = a.slice(-12).map(p => p[1]); return a[a.length - 1][1] / (x.reduce((s, v) => s + v, 0) / 12); };
+  function season(a) {
+    // this calendar month's share of a normal year, from the last 3 years of not-seasonally-adjusted sales
+    if (!a || a.length < 36) return null; const m = new Date().getMonth(), byM = new Array(12).fill(0), n = new Array(12).fill(0);
+    const tail = a.slice(-36), mean = tail.reduce((s, p) => s + p[1], 0) / tail.length;
+    for (const [d, v] of tail) { const k = +d.slice(5, 7) - 1; byM[k] += v; n[k]++; }
+    return n[m] ? byM[m] / n[m] / mean : null;
+  }
+  function applyLive() {
+    if (!live) return;
+    const chips = ratioToYear(live.IPG3344S), cars = ratioToYear(live.IPG3361T3S), seas = season(live.MRTSSM441USN);
+    const gdp = AREAS.slice(1).map(a => live[a[1]] && live[a[1]].length ? live[a[1]][live[a[1]].length - 1][1] : null).filter(Boolean);
+    const avg = gdp.length ? gdp.reduce((s, v) => s + v, 0) / gdp.length : null, mine = AREAS[area][1] && live[AREAS[area][1]] && live[AREAS[area][1]].length ? live[AREAS[area][1]][live[AREAS[area][1]].length - 1][1] : null;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const L = { fab: chips ? clamp(chips, 0.6, 1.4) : 1, plant: cars ? clamp(cars, 0.6, 1.4) : 1, demand: seas ? clamp(seas, 0.6, 1.6) : 1, area: mine && avg ? clamp(mine / avg, 0.4, 2.5) : 1 };
+    const mon = new Date().toLocaleString("en", { month: "short" }), last = live.IPG3344S && live.IPG3344S.length ? live.IPG3344S[live.IPG3344S.length - 1][0].slice(0, 7) : "?";
+    liveMsg = `Live (FRED, to ${last}): chips made ${(L.fab * 100).toFixed(0)}% of their year, cars ${(L.plant * 100).toFixed(0)}%, car buying in ${mon} ${(L.demand * 100).toFixed(0)}% of a normal month · ${AREAS[area][0]}${L.area !== 1 ? " " + (L.area * 100).toFixed(0) + "% of avg GDP" : ""}`;
+    if (w) w.postMessage({ t: "set", live: L });
+    draw();
   }
   function size() { const r = cv.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp)); cx.setTransform(dp, 0, 0, dp, 0, 0); return r; }
-  const k = n => n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
   function wrap(text, x, y, maxW, lh) { const words = text.split(" "); let line = ""; for (const wd of words) { const t = line ? line + " " + wd : wd; if (cx.measureText(t).width > maxW && line) { cx.fillText(line, x, y); y += lh; line = wd; } else line = t; } if (line) cx.fillText(line, x, y); return y + lh; }
+  const f1 = v => (Math.round(v * 10) / 10).toString();
   function draw() {
     if (!on) return;
-    const r = size(), Wc = r.width, Hc = r.height, mono = getComputedStyle(document.body).getPropertyValue("--mono") || "monospace", glow = getComputedStyle(document.body).getPropertyValue("--glow").trim() || "#7cf";
-    cx.fillStyle = "#0b0c11"; cx.fillRect(0, 0, Wc, Hc); cx.textBaseline = "alphabetic";
-    cx.fillStyle = "#eee"; cx.font = "600 15px " + mono; cx.fillText("Coverage race · " + (name || "…"), 16, 28);
-    cx.font = "12px " + mono; cx.fillStyle = "#9a9aa6";
-    let head = "Same table, same start. Red = floor not reached yet." + (last ? " Step " + last.step.toLocaleString() + "." : "");
-    if (err) head = err;
-    else if (last && last.done) {
-      const order = [0, 1, 2].filter(i => last.t99[i]).sort((a, b) => last.t99[a] - last.t99[b]);
-      head = order.length ? NAMES[order[0]] + " covered 99% first: " + [0, 1, 2].map(i => NAMES[i].split(" ")[0].toLowerCase() + " " + (last.t99[i] ? k(last.t99[i]) : "never")).join(" · ") + " steps." : "Nobody reached 99% in " + k(last.step) + " steps.";
-      cx.fillStyle = "#ddd";
+    const r = size(), Wc = r.width, Hc = r.height, mono = getComputedStyle(document.body).getPropertyValue("--mono") || "monospace";
+    cx.fillStyle = "#0b0c11"; cx.fillRect(0, 0, Wc, Hc);
+    cx.fillStyle = "#eee"; cx.font = "600 15px " + mono; cx.fillText("Supply · day " + (last ? last.day : 0), 16, 26);
+    cx.font = "12px " + mono;
+    let head = err || "Starting the board…";
+    if (last && !err) {
+      const fc = last.fc, s = last.st[2];
+      if (fc && fc.short) { cx.fillStyle = "#ff8a7a"; head = `Dealer is short now: selling ${f1(fc.now)} a day of ${f1(last.want)} wanted. If supply came back today, sales recover ${fc.recover > 0 ? "around day " + fc.recover + " (in " + (fc.recover - last.day) + " days)" : "after more than 150 days"}.`; }
+      else if (fc && fc.drop > 0) { cx.fillStyle = "#ffb4a8"; head = `Dealer's sales drop on day ${fc.drop} (in ${fc.drop - last.day} days) unless supply is back by day ${fc.deadline} (in ${Math.max(0, fc.deadline - last.day)} days).`; }
+      else if (fc && fc.trouble) { cx.fillStyle = "#cfe9d6"; head = "Trouble upstream, but the stock in the chain covers it for the next 150 days at least."; }
+      else { cx.fillStyle = "#9a9aa6"; head = `Flowing: the dealer sells ${f1(s.sold)} a day of ${f1(last.want)} wanted. Sales trend ${last.vel >= 0 ? "+" : ""}${f1(last.vel)}/day per week.`; }
     }
-    const top = wrap(head, 16, 48, Wc - 32, 16) + 4;
-    const land = Wc > Hc * 1.1, gap = 14, P = [];
-    if (land) { const s = Math.max(40, Math.min((Wc - 4 * gap) / 3, Hc - top - 64)), x0 = (Wc - 3 * s - 2 * gap) / 2; for (let i = 0; i < 3; i++) P.push({ x: x0 + i * (s + gap), y: top, s, lx: x0 + i * (s + gap), ly: top + s + 18 }); }
-    else { const rowH = (Hc - top - 4) / 3, s = Math.max(40, Math.min(rowH - 10, Wc * 0.56)); for (let i = 0; i < 3; i++) { const y = top + i * rowH; P.push({ x: 16, y, s, lx: 16 + s + 14, ly: y + Math.min(s * 0.32, 40) }); } }
-    const win = last && last.done ? [0, 1, 2].filter(i => last.t99[i]).sort((a, b) => last.t99[a] - last.t99[b])[0] : -1;
+    let y = wrap(head, 16, 46, Wc - 32, 16);
+    cx.fillStyle = "#6f7180"; cx.font = "11px " + mono; y = wrap(liveMsg, 16, y, Wc - 32, 14) + 2;
+    const top = y, land = Wc > Hc * 1.1, gap = 12; panels = [];
+    if (land) { const s = Math.max(40, Math.min((Wc - 4 * gap) / 3, Hc - top - 80)), x0 = (Wc - 3 * s - 2 * gap) / 2; for (let i = 0; i < 3; i++) panels.push({ x: x0 + i * (s + gap), y: top, s, lx: x0 + i * (s + gap), ly: top + s + 16 }); }
+    else { const rowH = (Hc - top - 4) / 3, s = Math.max(40, Math.min(rowH - 8, Wc * 0.5)); for (let i = 0; i < 3; i++) { const yy = top + i * rowH; panels.push({ x: 12, y: yy, s, lx: 12 + s + 12, ly: yy + 14 }); } }
+    const now = performance.now(), names = ["Chip fab", "Car plant", "Dealer"], subs = ["circle", "octagon", "mushroom"];
     for (let i = 0; i < 3; i++) {
-      const p = P[i], d = img.data, mp = last && last.maps[i];
-      let mean = 1; if (mp && isIn) { let t = 0, n = 0; for (let c = 0; c < 128 * 128; c++) if (isIn[c] && mp[c]) { t += mp[c]; n++; } mean = n ? t / n : 1; }
-      for (let c = 0; c < 128 * 128; c++) {
-        const o = c * 4;
-        if (!isIn || !isIn[c]) { d[o] = 11; d[o + 1] = 12; d[o + 2] = 17; d[o + 3] = 255; continue; }
-        const v = mp ? mp[c] : 0;
-        if (!v) { d[o] = 232; d[o + 1] = 56; d[o + 2] = 42; } else { const g = 50 + 170 * Math.min(1, v / (2 * mean)); /* shade against this ball's own average, so even coverage reads as flat grey */ d[o] = d[o + 1] = d[o + 2] = g; }
-        d[o + 3] = 255;
+      const p = panels[i], R = rims && rims[i];
+      if (R) {
+        cx.lineWidth = 3;
+        for (let s = 0; s < R.seg.length / 4; s++) {
+          const fr = R.segFrac[s], d = R.doors.find(dd => fr >= dd[0] && fr < dd[1]); let c = d ? COL[d[2]] : COL.closed;
+          if (d && i === 1 && last && last.ev.strike) c = COL.strike;
+          cx.strokeStyle = c; cx.beginPath(); cx.moveTo(p.x + R.seg[s * 4] * p.s, p.y + R.seg[s * 4 + 1] * p.s); cx.lineTo(p.x + R.seg[s * 4 + 2] * p.s, p.y + R.seg[s * 4 + 3] * p.s); cx.stroke();
+        }
       }
-      ox.putImageData(img, 0, 0); cx.imageSmoothingEnabled = false; cx.drawImage(off, p.x, p.y, p.s, p.s);
-      if (last) { const [bx, by] = last.balls[i]; cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(p.x + bx * p.s, p.y + by * p.s, Math.max(2.5, p.s / 70), 0, 6.283); cx.fill(); }
-      let y = p.ly; cx.fillStyle = i === win ? glow : "#eee"; cx.font = "600 13px " + mono; cx.fillText(NAMES[i] + (i === win ? " ✓" : ""), p.lx, y);
-      y += 16; cx.fillStyle = "#8a8a96"; cx.font = "11px " + mono; cx.fillText(SUBS[i], p.lx, y);
-      if (!land || p.s > 120) { y += 30; cx.fillStyle = "#eee"; cx.font = "600 26px " + mono; cx.fillText(last ? Math.floor(last.cov[i] * 1000) / 10 + "%" : "–", p.lx, y); y += 18; cx.font = "11px " + mono; cx.fillStyle = "#9a9aa6"; cx.fillText(last && last.t99[i] ? "99% at " + k(last.t99[i]) + " steps" : "covered", p.lx, y); }
+      if (last) {
+        const pos = last.pos[i], lit = last.lit[i];
+        for (let k = 0; k < lit.length; k++) {
+          cx.fillStyle = lit[k] ? "#ffe2a6" : "#343744"; cx.beginPath(); cx.arc(p.x + pos[k * 2] * p.s, p.y + pos[k * 2 + 1] * p.s, lit[k] ? Math.max(1.8, p.s / 95) : Math.max(1.2, p.s / 150), 0, 6.283); cx.fill();
+        }
+      }
+      for (const mk of marks) {
+        if (mk.ti !== i) continue; const a = 1 - (now - mk.t) / 1200; if (a <= 0) continue;
+        cx.fillStyle = mk.k === 1 ? `rgba(95,211,138,${a})` : mk.k === 2 ? `rgba(232,56,42,${a})` : `rgba(160,160,170,${a * 0.6})`;
+        cx.fillRect(p.x + mk.x * p.s - 2, p.y + mk.y * p.s - 2, 4, 4);
+      }
+      let ty = p.ly; cx.fillStyle = "#eee"; cx.font = "600 13px " + mono; cx.fillText(names[i], p.lx, ty);
+      cx.fillStyle = "#8a8a96"; cx.font = "11px " + mono; cx.fillText(subs[i] + (i === 2 ? " · tap: " + AREAS[area][0] : ""), p.lx, ty += 14);
+      if (last) {
+        const s = last.st[i], L = [];
+        L.push(`stock ${s.lit}/${s.n}`);
+        if (i === 0) L.push(`made ${f1(s.made)}/day`, `shipped ${f1(s.shipped)}`, `refused ${f1(s.refused)} · waiting ${f1(s.waiting)}`);
+        if (i === 1) L.push(`chips ${Math.round(last.chips)} (${f1(last.chipDays)} days)`, `made ${f1(s.made)}/day · shipped ${f1(s.shipped)}`, s.short > 1 ? `SHORT of chips: ${f1(s.short)} cars/day lost` : `refused ${f1(s.refused)} · waiting ${f1(s.waiting)}`);
+        if (i === 2) L.push(`sold ${f1(s.sold)}/day of ${f1(last.want)}`, `trend ${last.vel >= 0 ? "+" : ""}${f1(last.vel)}/day/wk`, `no buyer ${f1(s.refused)} · waiting ${f1(s.waiting)}`);
+        for (const line of L) { cx.fillStyle = /SHORT/.test(line) ? "#ff8a7a" : "#c9c9d2"; cx.fillText(line, p.lx, ty += 15); }
+      }
     }
   }
   function open() {
-    if (on) return; on = true; window.__covOn = true; el.hidden = false; simSend({ t: "run", v: false }); race();
+    if (on) return; on = true; window.__covOn = true; el.hidden = false; simSend({ t: "run", v: false }); err = ""; last = null; marks = []; rims = null; id++;
+    const wk = worker(); if (wk) wk.postMessage({ t: "start", id });
+    loadLive(); draw();
   }
   function close() {
     if (!on) return; on = false; window.__covOn = false; el.hidden = true; id++;
     if (w) { try { w.terminate(); } catch (e) {} w = null; }
     simSend({ t: "run", v: set.running });
   }
-  $("covAgain").addEventListener("click", () => { ball++; race(); });
-  $("covNext").addEventListener("click", () => { ti = (ti + 1) % tables().length; ball = 1; race(); });
+  function toggle(k, btn) { if (!last) return; const v = !last.ev[k]; if (w) w.postMessage({ t: "set", ev: { [k]: v } }); btn.setAttribute("aria-pressed", String(v)); }
+  $("supFire").addEventListener("click", e => toggle("fire", e.currentTarget));
+  $("supStrike").addEventListener("click", e => toggle("strike", e.currentTarget));
+  $("supRush").addEventListener("click", e => toggle("rush", e.currentTarget));
   $("covX").addEventListener("click", close);
+  cv.addEventListener("click", e => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, p = panels[2];
+    if (p && x >= p.x && x <= p.x + p.s + 200 && y >= p.y && y <= p.y + p.s) { area = (area + 1) % AREAS.length; if (live) applyLive(); else draw(); }
+  });
   window.addEventListener("resize", () => on && draw());
-  return { open, close, state: () => ({ on, name, err, last: last && { step: last.step, done: last.done, cov: last.cov, t99: last.t99 } }) };
+  return { open, close, state: () => ({ on, err, live: liveMsg, rims: !!rims, last: last && { day: last.day, st: last.st, fc: last.fc, chips: last.chips, want: last.want, ev: last.ev } }) };
 })();
-$("mCov").addEventListener("click", () => { sheet(false); COV.open(); });
-window.__cov = () => COV.state();
+$("mCov").addEventListener("click", () => { sheet(false); SUPPLY.open(); });
+window.__sup = () => SUPPLY.state();
+window.__supSet = ev => { const b = { fire: "supFire", strike: "supStrike", rush: "supRush" }; for (const k in ev) $(b[k]).click(); };
 $("mVis").addEventListener("click", () => { location.href = "/vis"; });
 $("mPulse").addEventListener("click", () => { sheet(false); setPulse(!PULSE.on); });
 $("mIll").addEventListener("click", () => { sheet(false); setIllusion(!ILL.on); });
