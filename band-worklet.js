@@ -384,6 +384,9 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "jump") { if (this.st) this.st.fill = true; }   // the field found something: a fill, not a new section
     else if (d.t === "heat") { if (Array.isArray(d.h) && d.h.length === 12) { const first = !this.heat; this.heat = d.h.map(v => Math.max(0, Math.min(1, +v || 0))); if (first) { const hot = this.heat.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, i]) => NOTE[i]); this.say(`the memory's heat leans the band toward ${hot.join(", ")}`); } } }
     else if (d.t === "walk") { const pc = d.pc | 0; if (pc >= 0 && pc < 12) { const first = !this.walk; this.walk = { pc, at: currentTime }; if (first) this.say(`the field's motion walks the torus: the calls follow it (now on ${NOTE[pc]})`); } }
+    else if (d.t === "play") { const ev = d.notes; if (!ev || ev.length < 6) return; let end = 0; for (let k = 0; k < ev.length; k += 6) end = Math.max(end, ev[k + 1] + ev[k + 3]);
+      this.pb = { ev, i: 0, t0: currentTime + 0.35, end: end / 1000 }; this.q = []; this.rz.rq = []; this.say(`playing a shared song through this band's own sounds: ${String(d.title || "").slice(0, 80)}`); }
+    else if (d.t === "stopplay") { if (this.pb) { this.pb = null; this.q = []; this.port.postMessage({ t: "played" }); } }
     else if (d.t === "mic") { this.ear.mic = !!d.on; this.say(d.on ? "the effects listen to the room now: the mic's rhythms set the phaser and the grains (the mic is only listened to, never played)" : "the effects listen to the band again"); }
     else if (d.t === "next") { if (this.st) { this.st.nextSong = true; } }
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
@@ -846,8 +849,11 @@ class Band extends AudioWorkletProcessor {
     const x = new Float32Array(N); for (let i = 0; i < N; i++) x[i] = env[(w + i) % N] - mean;
     let r0 = 0; for (let i = 0; i < N; i++) r0 += x[i] * x[i]; if (r0 < 1e-9) return;
     const ac = new Float32Array(201); for (let L = 12; L <= 200; L++) { let s = 0; for (let i = L; i < N; i++) s += x[i] * x[i - L]; ac[L] = s / r0 * N / (N - L); }
+    // peaks are ranked with a tempo prior (a bell on a log scale round half a second, as beat trackers do), so a sparse
+    // intro's flicker doesn't win over the beat; their strength stays the raw correlation
+    const prior = L => Math.exp(-0.5 * Math.pow(Math.log2(L / 50) / 1.1, 2));
     const peaks = []; for (let L = 13; L < 200; L++) if (ac[L] > 0.05 && ac[L] >= ac[L - 1] && ac[L] > ac[L + 1]) peaks.push([L, ac[L]]);
-    peaks.sort((a, b) => b[1] - a[1]); const rh = []; for (const [L, v] of peaks) { if (rh.every(r => Math.abs(r[0] - L) / r[0] > 0.08)) rh.push([L, v]); if (rh.length === 3) break; }
+    peaks.sort((a, b) => b[1] * prior(b[0]) - a[1] * prior(a[0])); const rh = []; for (const [L, v] of peaks) { if (rh.every(r => Math.abs(r[0] - L) / r[0] > 0.08)) rh.push([L, v]); if (rh.length === 3) break; }
     if (!rh.length) return; while (rh.length < 3) rh.push(rh[rh.length - 1]);
     const P = rh.map(r => r[0] / 100), S = rh.map(r => Math.min(1, r[1])), cl = (v, a, b) => Math.max(a, Math.min(b, v)), K = this.fxk;
     K.phRate = cl(1 / (P[0] * 8), 0.05, 1.5); K.phDepth = cl(0.4 + 0.5 * S[0], 0.3, 0.95); K.phFb = cl(0.15 + 0.5 * S[1], 0.1, 0.65); K.phMix = cl(0.12 + 0.25 * S[0], 0.1, 0.38);
@@ -869,6 +875,19 @@ class Band extends AudioWorkletProcessor {
     M.forEach((m, i) => { m.len = (M[i + 1] ? M[i + 1].t : 16) - m.t; });
     st.motif = M; st.dropNow = true;
     this.say(`the drop: what was still echoing in the delay (${M.length} notes${sh ? `, shifted ${sh > 0 ? "up" : "down"} ${Math.abs(sh)} semitones` : ""}) becomes the motif`);
+  }
+  // a shared song, played back note by note through this band's own sounds (each part on its role's current family,
+  // the drums on its kit), half a second ahead like the band's own bars. Each note is [role, ms, key or drum, length
+  // in ms (the decay, or the time to the pedal's lift), velocity 0-127, sustained?]
+  playSched(t0) {
+    const P = this.pb, ev = P.ev, G = { 0: 0.1, 1: 0.06, 2: 0.07, 3: 0.05, 4: 0.05, 5: 0.05, 6: 0.05, 7: 0.04, 8: 0.11, 9: 0.04, "-1": 0.03 };
+    while (P.i < ev.length && P.t0 + ev[P.i + 1] / 1000 < t0 + 0.5) {
+      const k = P.i, role = ev[k], t = Math.max(t0, P.t0 + ev[k + 1] / 1000), m = ev[k + 2], dur = ev[k + 3] / 1000, vel = Math.max(0.05, Math.min(1, ev[k + 4] / 127)), sus = ev[k + 5]; P.i += 6;
+      if (role === -2) { this.q.push({ t, drum: "kshog"[m] || "s", vel, dr: 1 }); continue; }
+      if (!(role in G)) continue; const o = { vel, g: G[role], layer: 0, d: sus ? 6 : Math.max(0.05, dur), lift: sus ? t + dur : 0, pan: role === 1 ? ((m % 24) / 23 - 0.5) * 1.2 : role >= 3 && role <= 6 ? (role - 4.5) * 0.4 : role === 9 ? (m % 2 ? 0.5 : -0.5) : 0 };
+      if (role >= 0) o.role = role; this.tone(t, 420 * Math.pow(2, (m - 69) / 12), o);
+    }
+    if (P.i >= ev.length && t0 > P.t0 + P.end + 2) { this.pb = null; this.port.postMessage({ t: "played" }); this.say("the shared song is over; the band writes its own again"); }
   }
   // a layer's light: the next note of its line, on the bar's next sixteenth, at most two a sixteenth
   pluck(p) {
@@ -904,7 +923,8 @@ class Band extends AudioWorkletProcessor {
     if (this.on) {
       if (!this.st) { const b0 = this.resumeAt ? Math.floor(this.resumeAt / 8) * 8 : 0; this.st = { bar: b0, next: t0 + 0.15, bars: [], vm: 12, K: null, cur: null, call: null, bpm: 120 }; }
       if (this.st.next < t0) this.st.next = t0 + 0.1;
-      while (this.st.next < t0 + 0.5) { this.playBar(this.st.next); this.st.bar++; this.st.next += BAR; }   // BAR is the bar just played
+      if (this.pb) this.playSched(t0);   // a shared song is playing: the band pauses its own writing
+      else while (this.st.next < t0 + 0.5) { this.playBar(this.st.next); this.st.bar++; this.st.next += BAR; }   // BAR is the bar just played
     }
     // notes due in this block start now (at their sample); the rest wait
     const tEnd = t0 + n / sr; let due = NONE; if (this.q.some(q => q.t < tEnd)) { due = []; const keep = []; for (const q of this.q) (q.t < tEnd ? due : keep).push(q); this.q = keep; }

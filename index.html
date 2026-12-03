@@ -269,6 +269,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
 .sbrow p{margin:2px 0 6px;font-size:11px;color:rgba(220,225,240,.66)}
 .sbrow audio{width:100%;height:32px}
 .sbbtns{display:flex;gap:6px;margin-top:6px}
+.sbbtns button[aria-pressed=true]{background:var(--glow);color:#05060a;border-color:var(--glow)}
 .sbbtns button,.sbbtns a{font:600 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:7px 10px;cursor:pointer;text-decoration:none}
 .sbchart{display:grid;gap:3px;margin:4px 0 6px;font:500 11px/1.4 var(--mono)}
 .sbchart div{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}
@@ -404,7 +405,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   <button class="nowline" id="nowLine" type="button">The field is writing a song · tap to listen</button>
   <div class="sbook" id="sbook" hidden role="dialog" aria-modal="true" aria-label="Songbook">
     <div class="sbbox">
-      <div class="sbhead"><div><h2>Songbook</h2><p id="sbSum"></p><div class="sbbtns"><button id="sbAll" type="button" hidden>Play all</button></div></div><button id="sbX" type="button" class="panelclose" aria-label="Close the songbook" style="position:static">✕</button></div>
+      <div class="sbhead"><div><h2>Songbook</h2><p id="sbSum"></p><div class="sbbtns"><button id="sbMine" type="button" aria-pressed="true">Mine</button><button id="sbEvery" type="button" aria-pressed="false">Everyone's</button><button id="sbAll" type="button" hidden>Play all</button></div></div><button id="sbX" type="button" class="panelclose" aria-label="Close the songbook" style="position:static">✕</button></div>
       <p class="sbnow" id="sbNow"></p>
       <div class="sblist" id="sbList"></div>
     </div>
@@ -3412,7 +3413,13 @@ const SONGMIDI = (() => {
     const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, chunks.length, (PPQ >> 8) & 255, PPQ & 255];
     return new Blob([new Uint8Array(head), ...chunks.map(a => new Uint8Array(a))], { type: "audio/midi" });
   }
-  return { build };
+  // compact notes (see SONGBOOK.pack) back into the shape build() reads, with the bars rebuilt from the chord chart
+  function fromPacked(ev, bpm, chart, title) { const BAR = 240 / (bpm || 100), notes = [];
+    for (let k = 0; k < ev.length; k += 6) { const role = ev[k], t = ev[k + 1] / 1000, m = ev[k + 2], dur = ev[k + 3] / 1000;
+      notes.push([role, t, role === -2 ? m : 420 * Math.pow(2, (m - 69) / 12), ev[k + 5] ? 6 : dur, ev[k + 4] / 127, ev[k + 5] ? t + dur : 0]); }
+    const barList = []; for (const L of chart || []) for (const ch of L.chords) barList.push({ t0: barList.length * BAR, chord: ch, part: L.part, pedal: "off" });
+    return build({ t0: 0, BAR, notes, barList }, title); }
+  return { build, fromPacked };
 })();
 const SONGBOOK = (() => {
   const KEEP = 24, ST = { cur: null, rec: null, meta: [], count: 0, loaded: false, now: null };
@@ -3440,6 +3447,12 @@ const SONGBOOK = (() => {
     for (const t of c.finds) { const sz = SIZE[t.split(" ")[0]] || 0; if (sz > bs) { bs = sz; best = t; } }
     const t = best.replace(/^(vast|large|medium|small) /, "").replace(/ at the vanishing point$/, " at the Vanishing Point");
     return t.replace(/(^|[ -])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Of|And|In|The|At|To)\b/g, w => w.toLowerCase()).replace(/^./, x => x.toUpperCase()); }
+  // a song's notes, compact: [role, ms from its first bar, key (MIDI number from A = 420) or drum, length in ms (its decay,
+  // or the time to the pedal's lift), velocity 0-127, 1 if the sustain pedal held it]; this is what gets shared
+  function pack(c) { const out = [];
+    for (const [role, t, f, d, vel, lift] of c.notes) { if (t < c.t0 - 0.02 || out.length >= 60000) continue; const sus = lift > t ? 1 : 0;
+      out.push(role, Math.max(0, Math.round((t - c.t0) * 1000)), role === -2 ? f | 0 : Math.max(0, Math.min(127, Math.round(69 + 12 * Math.log2(f / 420)))), Math.round((sus ? lift - t : d) * 1000), Math.round(Math.max(0, Math.min(1, vel)) * 127), sus); }
+    return out; }
   function drop() { const c = ST.cur; ST.cur = null; if (c && c.mr && c.mr.state !== "inactive") { c.mr.ondataavailable = null; c.mr.stop(); } }
   function finish(cutShort) {
     const c = ST.cur; ST.cur = null; if (!c || !c.mr || c.bars < 8) { if (c && c.mr && c.mr.state !== "inactive") c.mr.stop(); return; }
@@ -3449,11 +3462,13 @@ const SONGBOOK = (() => {
       const id = Date.now().toString(36), parts = c.parts.filter((p, i, a) => p !== a[i - 1]);
       const name = titleOf(c), chart = []; for (const b of c.barList) { const L = chart[chart.length - 1]; if (L && L.part === b.part && L.chords.length < 8) L.chords.push(b.chord); else chart.push({ part: b.part, chords: [b.chord] }); }
       let midi = null; try { midi = SONGMIDI.build(c, name || `Song ${ST.count}`); } catch (e) {}
+      const packed = pack(c); if (packed.length >= 60) await idb.set("songnotes:" + id, packed);
       if (midi) await idb.set("songmidi:" + id, midi);
       const m = { id, n: ST.count, name, chart, notes: c.notes.length, title: `${name ? `“${name}” · ` : ""}Song ${ST.count} · ${c.key}`, when: Date.now(), secs, bpm: c.bpm, bars: c.bars, len: c.len, form: parts, chordMax: c.chordMax, pedals: [...c.pedals], cut: !!cutShort, type: blob.type, size: blob.size, field: view ? view.id : "" };
       await idb.set("songaudio:" + id, blob); if (img) await idb.set("songcover:" + id, img);
       ST.meta.unshift(m); for (const old of ST.meta.splice(KEEP)) { idb.del("songaudio:" + old.id); idb.del("songcover:" + old.id); idb.del("songmidi:" + old.id); }
       await idb.set("songbook", ST.meta); await idb.set("songsWritten", ST.count);
+      m.share = packed.length >= 60; await idb.set("songbook", ST.meta);
       if (view) log(view.id, `song ${ST.count}${name ? ` (“${name}”)` : ""} kept in the songbook: ${c.key}, ${c.bars} bars, ${mmss(secs)}${cutShort ? " (cut short by Next)" : ""}`);
       line(); if (!$("sbook").hidden) render();
     };
@@ -3469,6 +3484,7 @@ const SONGBOOK = (() => {
   // the sound went off mid-song: that recording can't be finished, so it's dropped
   setInterval(() => { if (ST.cur && !SFX.on()) { drop(); line(); } }, 1000);
   function nowText() { const d = ST.now;
+    if (ST.playing) return { html: `Playing <b>${esc(ST.playTitle || "a shared song")}</b> from everyone's songbook, through this band's sounds · tap for the songbook`, plain: "" };
     if (!SFX.on() || !d || !d.song) return { html: `The field is writing song <b>${ST.count + 1}</b> · tap to listen${ST.count ? ` · ${ST.count} kept so far` : ""}`, plain: "" };
     const g = d.song, ped = d.pedal === "sustain" ? "sustain pedal" : d.pedal === "mute" ? "mute pedal" : "pedals up";
     const rec = ST.cur && ST.cur.k === g.k ? "● recording" : "records from the next song";
@@ -3477,7 +3493,7 @@ const SONGBOOK = (() => {
   async function render() {
     await load(); const L = $("sbList"); L.textContent = "";
     $("sbSum").textContent = `${ST.count} song${ST.count === 1 ? "" : "s"} written here so far. Every song the field writes while the sound is on is recorded and kept when it ends; the newest ${KEEP} stay on this device. There is no end: it keeps writing new ones for as long as it runs.`;
-    $("sbNow").innerHTML = nowText().html; $("sbAll").hidden = ST.meta.length < 2;
+    $("sbNow").innerHTML = nowText().html; $("sbAll").hidden = ST.meta.length < 2 || tab !== "mine"; if (tab !== "mine") return;
     if (!ST.meta.length) { const p = document.createElement("p"); p.className = "sbnow"; p.textContent = SFX.on() ? "The first song is being written now; it lands here when it ends." : "Nothing kept yet. Turn the sound on (tap the line at the bottom) and the first song lands here when it ends."; L.appendChild(p); return; }
     for (const m of ST.meta) {
       const row = document.createElement("div"); row.className = "sbrow";
@@ -3495,18 +3511,49 @@ const SONGBOOK = (() => {
       const md = document.createElement("a"); md.textContent = "MIDI"; md.href = "#"; md.hidden = true;
       idb.get("songmidi:" + m.id).then(b => { if (!b) return; md.href = URL.createObjectURL(b); md.download = `hexfield-song-${m.n}.mid`; md.hidden = false; });
       const cb = document.createElement("button"); cb.type = "button"; cb.textContent = "Chords"; cb.hidden = !m._chart; cb.addEventListener("click", () => { m._chart.hidden = !m._chart.hidden; });
-      bt.append(dl, md, cb, del); box.appendChild(bt); row.append(img, box); L.appendChild(row);
+      const sh = document.createElement("button"); sh.type = "button"; sh.textContent = m.sharedId ? "Shared" : "Share"; sh.disabled = !!m.sharedId; sh.hidden = !m.share;
+      sh.addEventListener("click", async () => { sh.disabled = true; sh.textContent = "Sharing…";
+        try { const notes = await idb.get("songnotes:" + m.id), cov = await idb.get("songcover:" + m.id);
+          const sid = await api("rpc/nl_add_song", { p_title: m.title.replace(/ · Song \d+/, ""), p_key: m.title.split(" · ").pop(), p_bpm: m.bpm, p_bars: m.bars, p_secs: m.secs, p_form: m.form, p_chart: m.chart || [], p_cover: cov && cov.length < 40000 ? cov : "", p_notes: Array.from(notes || []) });
+          m.sharedId = sid; await idb.set("songbook", ST.meta); sh.textContent = "Shared"; if (view) log(view.id, `shared “${m.title}” to everyone's songbook`); }
+        catch (e) { sh.disabled = false; sh.textContent = "Share"; if (view) log(view.id, `couldn't share: ${e.message}`, "echo"); } });
+      bt.append(dl, md, cb, sh, del); box.appendChild(bt); row.append(img, box); L.appendChild(row);
       idb.get("songaudio:" + m.id).then(b => { if (!b) return; const u = URL.createObjectURL(b); au.src = u; dl.href = u; dl.download = `hexfield-song-${m.n}.${/mp4/.test(b.type) ? "m4a" : /ogg/.test(b.type) ? "ogg" : "webm"}`; });
       del.addEventListener("click", async () => { ST.meta = ST.meta.filter(x => x.id !== m.id); await idb.del("songaudio:" + m.id); await idb.del("songcover:" + m.id); await idb.set("songbook", ST.meta); render(); });
     }
   }
-  function open() { $("sbook").hidden = false; render(); }
+  // everyone's songs: what visitors shared from their own fields, newest first; each plays through this band's sounds
+  let tab = "mine";
+  async function renderAll() {
+    const L = $("sbList"); L.textContent = ""; const p = document.createElement("p"); p.className = "sbnow"; p.textContent = "Loading everyone's songs…"; L.appendChild(p);
+    let rows = []; try { rows = await api("nl_songs?select=id,created_at,title,skey,bpm,bars,secs,form,chart,cover,n_notes&order=id.desc&limit=40"); } catch (e) { p.textContent = "Everyone's songs couldn't be loaded: " + e.message; return; }
+    if (tab !== "all") return; L.textContent = "";
+    if (!rows.length) { p.textContent = "No one has shared a song yet. Share one of yours from Mine."; L.appendChild(p); return; }
+    for (const m of rows) {
+      const row = document.createElement("div"); row.className = "sbrow"; const img = document.createElement("img"); img.alt = ""; if (/^data:image\/jpeg;base64,/.test(m.cover)) img.src = m.cover;
+      const box = document.createElement("div"); box.innerHTML = `<h3>${esc(m.title || "Untitled")}${m.skey ? " · " + esc(m.skey) : ""}</h3><p>${mmss(m.secs)} · ${m.bpm | 0} bpm · ${m.bars} bars · ${esc((m.form || []).join(" → "))} · ${m.n_notes} notes · ${new Date(m.created_at).toLocaleDateString()}</p>`;
+      let ch = null; if (m.chart && m.chart.length) { ch = document.createElement("div"); ch.className = "sbchart"; ch.hidden = true; ch.innerHTML = m.chart.map(L2 => `<div><i>${esc(L2.part)}</i>${(L2.chords || []).map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join(""); box.appendChild(ch); }
+      const bt = document.createElement("div"); bt.className = "sbbtns";
+      const pl = document.createElement("button"); pl.type = "button"; pl.textContent = "Play"; const md = document.createElement("button"); md.type = "button"; md.textContent = "MIDI";
+      const cb = document.createElement("button"); cb.type = "button"; cb.textContent = "Chords"; cb.hidden = !ch; cb.addEventListener("click", () => { ch.hidden = !ch.hidden; });
+      const notesOf = async () => { const r = await api(`nl_songs?select=notes&id=eq.${m.id | 0}`); return r && r[0] ? r[0].notes : null; };
+      pl.addEventListener("click", async () => { if (ST.playing === m.id) { SFX.stopPlay(); return; } pl.textContent = "…"; try { const ev = await notesOf(); if (!ev) throw new Error("no notes");
+          if (!SFX.on()) { setSound(true); dockSync(); await new Promise(r => setTimeout(r, 700)); } drop(); SFX.play(ev, m.title); ST.playing = m.id; ST.playTitle = m.title; line(); for (const b of L.querySelectorAll("button[data-pl]")) b.textContent = "Play"; pl.textContent = "Stop"; }
+        catch (e) { pl.textContent = "Play"; if (view) log(view.id, `couldn't play it: ${e.message}`, "echo"); } });
+      pl.dataset.pl = "1"; if (ST.playing === m.id) pl.textContent = "Stop";
+      md.addEventListener("click", async () => { try { const ev = await notesOf(); const b = SONGMIDI.fromPacked(ev, m.bpm, m.chart, m.title || "Untitled"); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `hexfield-shared-${m.id}.mid`; a.click(); } catch (e) {} });
+      bt.append(pl, md, cb); box.appendChild(bt); row.append(img, box); L.appendChild(row);
+    }
+  }
+  function setTab(t) { tab = t; $("sbMine").setAttribute("aria-pressed", String(t === "mine")); $("sbEvery").setAttribute("aria-pressed", String(t === "all")); $("sbAll").hidden = t !== "mine" || ST.meta.length < 2; if (t === "all") renderAll(); else render(); }
+  function played() { ST.playing = null; line(); if (!$("sbook").hidden && tab === "all") for (const b of $("sbList").querySelectorAll("button[data-pl]")) b.textContent = "Play"; }
+  function open() { $("sbook").hidden = false; setTab(tab); }
   // play every kept song, oldest first, one after another
   function playAll() { const as = [...$("sbList").querySelectorAll("audio")].reverse(); if (!as.length) return;
     as.forEach((a, i) => { a.onended = () => { const nx = as[i + 1]; if (nx) { nx.scrollIntoView({ block: "nearest" }); nx.play().catch(() => {}); } }; });
     as[0].scrollIntoView({ block: "nearest" }); as[0].play().catch(() => {}); }
   function close() { $("sbook").hidden = true; for (const a of $("sbList").querySelectorAll("audio")) a.pause(); }
-  return { bar, notes, seen, playAll, open, close, line, state: () => ({ cur: ST.cur && { k: ST.cur.k, bars: ST.cur.bars, rec: !!ST.cur.mr }, count: ST.count, meta: ST.meta.slice() }), finishNow: () => finish(true) };
+  return { bar, notes, seen, playAll, open, close, line, setTab, played, state: () => ({ cur: ST.cur && { k: ST.cur.k, bars: ST.cur.bars, rec: !!ST.cur.mr }, count: ST.count, meta: ST.meta.slice() }), finishNow: () => finish(true) };
 })();
 // ----- the effects' knobs as the listener set them, the rhythms it heard, and the global clock: one ring for the
 // seven-bar turn, a dot per LFO running its whole number of cycles a turn, so you can watch them cross and meet
@@ -6356,7 +6403,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 1, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "notes") SONGBOOK.notes(d); else if (d.t === "fx") FXVIEW.set(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "notes") SONGBOOK.notes(d); else if (d.t === "fx") FXVIEW.set(d); else if (d.t === "played") SONGBOOK.played(); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
@@ -6435,6 +6482,8 @@ const SFX = (() => {
     catch (e) { micS = micN = null; return false; }
   }
   const listening = () => !!micS;
+  const play = (notes, title) => send({ t: "play", notes, title });
+  const stopPlay = () => send({ t: "stopplay" });
   const jump = () => send({ t: "jump" });
   const next = () => send({ t: "next" });
   const heat = h => send({ t: "heat", h });
@@ -6442,7 +6491,7 @@ const SFX = (() => {
   const gate = (i, open) => { if (gates[i] !== open) { gates[i] = open; send({ t: "gate", i, v: open }); } };
   const level = (i, v) => { v = Math.round(v * 20) / 20; if (levels[i] !== v) { levels[i] = v; send({ t: "level", i, v }); } };
   const room = a => send({ t: "room", a });
-  return { enable, segs, stats, ctx, route, clock, jump, next, heat, walk, listen, listening, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
+  return { enable, segs, stats, ctx, route, clock, jump, next, heat, walk, listen, listening, play, stopPlay, gate, level, room, on: () => on, stream: () => (on || routed) && dest ? dest.stream : null, log: () => logs.slice(), evo: () => evos.slice(), gears: () => ({ defs: gearDefs, bars: gearBars.slice() }), ready: () => !!node, viaEl: () => viaEl, meter: () => meter };
 })();
 window.setSound = v => setSound(v);
 function setSound(v) {
@@ -6553,6 +6602,8 @@ $("mListen").addEventListener("click", async () => { sheet(false); const want = 
   if (view) log(view.id, want ? (ok ? "listening to the room: the mic's rhythms set the effects' knobs (the mic is never played)" : "the mic isn't available, so the effects keep listening to the band") : "the effects listen to the band again"); });
 $("sbX").addEventListener("click", () => SONGBOOK.close());
 $("sbAll").addEventListener("click", () => SONGBOOK.playAll());
+$("sbMine").addEventListener("click", () => SONGBOOK.setTab("mine"));
+$("sbEvery").addEventListener("click", () => SONGBOOK.setTab("all"));
 $("sbook").addEventListener("click", e => { if (e.target.id === "sbook") SONGBOOK.close(); });
 $("nowLine").addEventListener("click", () => { if (!SFX.on()) { setSound(true); dockSync(); SONGBOOK.line(); } else SONGBOOK.open(); });
 $("songFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) songStart(f); });
