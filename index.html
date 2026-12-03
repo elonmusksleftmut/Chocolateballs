@@ -254,6 +254,23 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   .dock{gap:6px}
   .dock button{min-width:0;padding:11px 13px}
 }
+/* the line that says what the field is doing right now, and the songbook it fills */
+.nowline{text-transform:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + 50px);z-index:5;max-width:min(92vw,560px);font:500 11px/1.35 var(--mono);letter-spacing:.04em;color:rgba(230,234,245,.82);background:rgba(10,12,18,.55);border:1px solid rgba(255,255,255,.10);border-radius:12px;padding:7px 12px;cursor:pointer;text-align:center;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.nowline b{color:var(--glow);font-weight:600}
+.sbook{position:fixed;inset:0;z-index:8;background:rgba(5,6,10,.86);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.sbbox{width:100%;max-width:520px;max-height:min(78vh,720px);display:flex;flex-direction:column;background:rgba(14,16,24,.96);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:14px}
+.sbhead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sbhead h2{text-transform:none;margin:0;font:600 15px/1.3 var(--mono);letter-spacing:.06em}
+.sbhead p{margin:4px 0 0;font-size:12px;color:rgba(220,225,240,.7)}
+.sblist{overflow-y:auto;margin-top:10px;display:grid;gap:8px;overscroll-behavior:contain}
+.sbrow{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;align-items:center;background:rgba(255,255,255,.04);border-radius:12px;padding:8px}
+.sbrow img{width:56px;height:56px;border-radius:8px;object-fit:cover;background:#111}
+.sbrow h3{margin:0;font:600 12px/1.3 var(--mono);text-transform:none;letter-spacing:.02em}
+.sbrow p{margin:2px 0 6px;font-size:11px;color:rgba(220,225,240,.66)}
+.sbrow audio{width:100%;height:32px}
+.sbbtns{display:flex;gap:6px;margin-top:6px}
+.sbbtns button,.sbbtns a{font:600 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:7px 10px;cursor:pointer;text-decoration:none}
+.sbnow{font-size:12px;color:rgba(220,225,240,.8);margin:8px 0 0}
 </style>
 
 
@@ -352,7 +369,7 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
   </div>
 
   <nav class="dock" aria-label="Controls">
-    <button id="dSong" type="button" aria-pressed="false">Song</button>
+    <button id="dSong" type="button">Songs</button>
     <button id="dRec" type="button" aria-pressed="false">Record</button>
     <button id="dSkin" type="button">Skins</button>
     <button id="dMore" type="button" aria-expanded="false">More</button>
@@ -371,12 +388,21 @@ kbd{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:2px
       <button id="mGears" type="button" aria-pressed="false">Gears</button>
       <button id="mTv" type="button">Channels</button>
       <button id="mVis" type="button">Visualiser</button>
+      <button id="mTrack" type="button" aria-pressed="false">Play a track</button>
       <button id="mArcade" type="button">Arcade</button>
       <button id="mPanel" type="button">Everything else</button>
     </div>
   </div>
   <button id="panelClose" type="button" class="panelclose" hidden>Close</button>
   <input type="file" id="songFile" accept="audio/*" hidden>
+  <button class="nowline" id="nowLine" type="button">The field is writing a song · tap to listen</button>
+  <div class="sbook" id="sbook" hidden role="dialog" aria-modal="true" aria-label="Songbook">
+    <div class="sbbox">
+      <div class="sbhead"><div><h2>Songbook</h2><p id="sbSum"></p></div><button id="sbX" type="button" class="panelclose" aria-label="Close the songbook" style="position:static">✕</button></div>
+      <p class="sbnow" id="sbNow"></p>
+      <div class="sblist" id="sbList"></div>
+    </div>
+  </div>
   <aside class="panel">
 
     <section class="now" aria-live="polite">
@@ -728,7 +754,7 @@ class Field {
     let n = 0;
     if (this.d3) {
       const GZ = this.GZ = Math.max(6, Math.round(G3 * this.Lz)), N = G3 * G3 * GZ;
-      this.NH = H; this.mask = new Uint16Array(N * H); this.layer = new Uint16Array(N); this.used = new Uint8Array(N); this.owner = new Uint8Array(N);
+      this.NH = H; this.mask = new Uint16Array(N * H); this.layer = new Uint32Array(N); this.used = new Uint8Array(N); this.owner = new Uint8Array(N);
       this.inside = new Uint8Array(N); this.wall = new Uint8Array(WB3 * H);
       const list = [];
       for (let z = 0; z < GZ; z++) for (let y = 0; y < G3; y++) for (let x = 0; x < G3; x++) {
@@ -738,7 +764,7 @@ class Field {
       this.insideList = Uint16Array.from(list);
     } else {
       const N = G * G;
-      this.NH = D; this.mask = new Uint16Array(N * D); this.layer = new Uint16Array(N); this.used = new Uint8Array(N); this.owner = new Uint8Array(N);
+      this.NH = D; this.mask = new Uint16Array(N * D); this.layer = new Uint32Array(N); this.used = new Uint8Array(N); this.owner = new Uint8Array(N);
       this.inside = new Uint8Array(N); this.wall = new Uint8Array(WB * D);
       for (let cy = 0; cy < G; cy++) for (let cx = 0; cx < G; cx++) if (this.sdf2((cx + 0.5) / G, (cy + 0.5) / G) < -PR) { this.inside[cy * G + cx] = 1; n++; }
     }
@@ -1312,7 +1338,8 @@ class Field {
   }
   async loadLayer(gz) {
     const { head, parts } = unpackBin(await zip(new Uint8Array(gz), true));
-    this.arrays().forEach((a, i) => { if (parts[i] && parts[i].byteLength === a.byteLength) new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(parts[i]); });
+    this.arrays().forEach((a, i) => { const p = parts[i]; if (!p) return; if (p.byteLength === a.byteLength) new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(p);
+      else if (a === this.layer && p.byteLength === a.length * 2) a.set(new Uint16Array(p.slice().buffer)); });   // a 16-bit layer save from before the cap was lifted
     this.restore(head); this.step = head.step || this.step; this.colors = NL.colorsFor(this.r);
   }
   // newest trail segments since the last pulse, quantized like saved geometry
@@ -1802,7 +1829,7 @@ class Ensemble {
       kinds: NL.KINDS.map((_, k) => k).map(k => ms.reduce((s, m) => s + Object.values(m.catalog).filter(e => e.kind === k).length, 0)) };
   }
   async pack() {
-    const head = { v: 5, id: this.id, recipe: this.recipe, step: this.step, time: this.time, lastAna: this.lastAna,
+    const head = { v: 6, id: this.id, recipe: this.recipe, step: this.step, time: this.time, lastAna: this.lastAna,
       c: { ccatalog: this.ccatalog, clive: this.clive, cfound: this.cfound, cdisc: this.cdisc, crep: this.crep, cbans: this.cbans, crossBans: this.crossBans, clatest: this.clatest },
       members: this.members.map(m => m.headState()) };
     const hb = new TextEncoder().encode(JSON.stringify(head));
@@ -1884,7 +1911,9 @@ class Ensemble {
     let o = 4 + hl;
     E.members.forEach((m, i) => {
       const arrs = m.arrays().slice(0, legacy && (head.v || 2) < 3 ? 6 : (head.v || 2) < 5 ? 9 : 99);
-      for (const a of arrs) { new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(buf.subarray(o, o + a.byteLength)); o += a.byteLength; }
+      // before v6 the layer count was 16-bit (it would wrap after 65,535 layers); old files are widened as they load
+      for (const a of arrs) { if (a === m.layer && (head.v || 2) < 6) { const n = a.length; a.set(new Uint16Array(buf.slice(o, o + n * 2).buffer)); o += n * 2; continue; }
+        new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(buf.subarray(o, o + a.byteLength)); o += a.byteLength; }
       m.restore(legacy ? head : head.members[i]);
     });
     E.step = head.step || 0; E.time = head.time || 0; E.lastAna = head.lastAna || E.step; E.baseStep = E.step;
@@ -1947,7 +1976,7 @@ function needleData(m, stride) {
     const c = L[i];
     if (!m.used[c]) continue;
     if (stride > 1) { const x = c % G3, y = Math.floor(c / G3) % G3, z = Math.floor(c / (G3 * G3)); if (x % stride || y % stride || z % stride) continue; }
-    cells.push(c); masks.push(usedBits(m, c)); layers.push(m.layer[c]); owners.push(m.owner[c]);
+    cells.push(c); masks.push(usedBits(m, c)); layers.push(Math.min(65535, m.layer[c])); owners.push(m.owner[c]);
   }
   return { cell: Uint16Array.from(cells), mask: Uint16Array.from(masks), layer: Uint16Array.from(layers), owner: Uint8Array.from(owners) };
 }
@@ -3257,7 +3286,7 @@ const TORUS = (() => {
   function bar(d) {
     const sg = d.song, steps = sg.steps.split("·").map(Number), S = [0]; for (let i = 0; i < 6; i++) S.push(S[i] + steps[i]);
     st.scale = new Set(S.map(x => (sg.pc + x) % 12)); st.pent = new Set(sg.P || []); st.chord = d.chord || []; st.home = d.pc;
-    st.key = `${d.log && d.log.key} · ${d.log && d.log.mode} · song bar ${sg.bar + 1} of ${sg.len}${d.part ? " · " + d.part : ""}`;
+    st.key = `${d.log && d.log.key} · ${d.log && d.log.mode} · song bar ${sg.bar + 1} of ${sg.len}${d.part ? " · " + d.part : ""}${d.chordN ? ` · ${d.chordN}-note chords` : ""}${d.pedal && d.pedal !== "off" ? ` · ${d.pedal} pedal` : ""}`;
     drawFlat();
   }
   function heat(map) {
@@ -3314,8 +3343,8 @@ const TORUS = (() => {
       q.push({ pts: [a, b, cc, d], z: (a[2] + b[2] + cc[2] + d[2]) / 4, lit: 0.35 + 0.65 * Math.abs((nx * L[0] + ny * L[1] + nz * L[2]) / nl), pc, hv }); }
     q.sort((m, n) => m.z - n.z);
     for (const Q of q) { const [cr, cg, cb] = RGB(Q.pc), inS = st.scale.has(Q.pc), ch = st.chord.includes(Q.pc), k = Q.lit * (0.18 + 0.62 * Q.hv) * (inS ? 1 : 0.45) * (ch ? 1.35 : 1);
-      x.fillStyle = `rgb(${Math.min(255, (40 + cr * 215) * k) | 0},${Math.min(255, (40 + cg * 215) * k) | 0},${Math.min(255, (40 + cb * 215) * k) | 0})`;
-      x.beginPath(); x.moveTo(Q.pts[0][0], Q.pts[0][1]); for (let m = 1; m < 4; m++) x.lineTo(Q.pts[m][0], Q.pts[m][1]); x.closePath(); x.fill(); }
+      x.fillStyle = x.strokeStyle = `rgb(${Math.min(255, (40 + cr * 215) * k) | 0},${Math.min(255, (40 + cg * 215) * k) | 0},${Math.min(255, (40 + cb * 215) * k) | 0})`; x.lineWidth = 1;
+      x.beginPath(); x.moveTo(Q.pts[0][0], Q.pts[0][1]); for (let m = 1; m < 4; m++) x.lineTo(Q.pts[m][0], Q.pts[m][1]); x.closePath(); x.fill(); x.stroke(); }   // the stroke closes the seams
     // the note names on the side facing you
     x.textAlign = "center"; x.textBaseline = "middle"; x.font = `600 ${Math.round(W * 0.034)}px ui-monospace, monospace`;
     for (let pc = 0; pc < 12; pc++) { const [u, v] = UV[pc], p = P3(u + 0.5, v + 0.5); if (p[2] < -0.05) continue; x.lineWidth = 3 * dpr; x.strokeStyle = "rgba(5,6,10,0.8)"; x.strokeText(NN[pc], p[0], p[1]);
@@ -3328,6 +3357,82 @@ const TORUS = (() => {
   // ten times a second while the panel shows: walk, and redraw both views
   setInterval(() => { if (document.hidden) return; walk(); const c = $("donut"); if (c && c.offsetParent !== null) { drawFlat(); drawDonut(); } }, 100);
   return { bar, heat, draw: drawFlat, state: () => ({ heat: st.heat, steps: st.steps.slice(), walkers: st.walkers.map(W => W && { pc: W.pc, tu: W.tu, tv: W.tv }) }) };
+})();
+// ----- the songbook: what the page is for. The field writes songs (the band plays its motion, its memory's heat and its
+// walk on the torus); while the sound is on each song is recorded from its first bar, and when it ends it is kept on
+// this device with a cover painted from the field as it was then. Nothing runs out: the longer it plays, the more songs
+const SONGBOOK = (() => {
+  const KEEP = 24, ST = { cur: null, rec: null, meta: [], count: 0, loaded: false, now: null };
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  let loading = null;
+  function load() { return loading || (loading = (async () => { ST.meta = (await idb.get("songbook")) || []; ST.count = Math.max(ST.count, (await idb.get("songsWritten")) || ST.meta.length); ST.loaded = true; line(); })()); }
+  setTimeout(load, 0);   // the store is declared further down the page
+  const mimeOf = () => ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  function cover() { try { let c; if (view && view.gl && GLR.ok && !GLR.lost) c = renderGLStill(256); else { c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); x.fillStyle = "#05060a"; x.fillRect(0, 0, 256, 256); x.drawImage(trail, 0, 0, 256, 256); }
+    const o = document.createElement("canvas"); o.width = o.height = 128; o.getContext("2d").drawImage(c, 0, 0, 128, 128); return o.toDataURL("image/jpeg", 0.8); } catch (e) { return ""; } }
+  // a new song's first bar: start recording when it actually sounds (bars are scheduled a little ahead)
+  function begin(d) {
+    const stream = SFX.stream(), mime = mimeOf(); if (!stream || !window.MediaRecorder) return;
+    const cur = { k: d.song.k, len: d.song.len, key: d.log ? d.log.key : "", bpm: d.bpm, parts: [], chordMax: 0, pedals: new Set(), bars: 0, t0: d.t0, chunks: [], mime };
+    ST.cur = cur; const ac = SFX.ctx(), wait = ac ? Math.max(0, (d.t0 - ac.currentTime) * 1000) : 0;
+    setTimeout(() => { if (ST.cur !== cur) return; try { const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : undefined); mr.ondataavailable = e => { if (e.data && e.data.size) cur.chunks.push(e.data); }; mr.start(1000); cur.mr = mr; cur.at = performance.now(); } catch (e) { ST.cur = null; } }, wait);
+  }
+  function drop() { const c = ST.cur; ST.cur = null; if (c && c.mr && c.mr.state !== "inactive") { c.mr.ondataavailable = null; c.mr.stop(); } }
+  function finish(cutShort) {
+    const c = ST.cur; ST.cur = null; if (!c || !c.mr || c.bars < 8) { if (c && c.mr && c.mr.state !== "inactive") c.mr.stop(); return; }
+    const secs = (performance.now() - c.at) / 1000, img = cover();
+    c.mr.onstop = async () => {
+      await load(); const blob = new Blob(c.chunks, { type: c.mr.mimeType || c.mime || "audio/webm" }); ST.count++;
+      const id = Date.now().toString(36), parts = c.parts.filter((p, i, a) => p !== a[i - 1]);
+      const m = { id, n: ST.count, title: `Song ${ST.count} · ${c.key}`, when: Date.now(), secs, bpm: c.bpm, bars: c.bars, len: c.len, form: parts, chordMax: c.chordMax, pedals: [...c.pedals], cut: !!cutShort, type: blob.type, size: blob.size, field: view ? view.id : "" };
+      await idb.set("songaudio:" + id, blob); if (img) await idb.set("songcover:" + id, img);
+      ST.meta.unshift(m); for (const old of ST.meta.splice(KEEP)) { idb.del("songaudio:" + old.id); idb.del("songcover:" + old.id); }
+      await idb.set("songbook", ST.meta); await idb.set("songsWritten", ST.count);
+      if (view) log(view.id, `song ${ST.count} kept in the songbook: ${c.key}, ${c.bars} bars, ${mmss(secs)}${cutShort ? " (cut short by Next)" : ""}`);
+      line(); if (!$("sbook").hidden) render();
+    };
+    c.mr.stop();
+  }
+  function bar(d) {
+    const g = d.song; ST.now = d;
+    if (ST.cur && g.k !== ST.cur.k) finish(ST.cur.bars < ST.cur.len - 1);
+    if (!ST.cur && g.bar === 0 && SFX.on()) begin(d);
+    const c = ST.cur; if (c && g.k === c.k) { c.bars = g.bar + 1; if (d.part) c.parts.push(d.part); c.chordMax = Math.max(c.chordMax, d.chordN || 0); if (d.pedal && d.pedal !== "off") c.pedals.add(d.pedal); }
+    line();
+  }
+  // the sound went off mid-song: that recording can't be finished, so it's dropped
+  setInterval(() => { if (ST.cur && !SFX.on()) { drop(); line(); } }, 1000);
+  function nowText() { const d = ST.now;
+    if (!SFX.on() || !d || !d.song) return { html: `The field is writing song <b>${ST.count + 1}</b> · tap to listen${ST.count ? ` · ${ST.count} kept so far` : ""}`, plain: "" };
+    const g = d.song, ped = d.pedal === "sustain" ? "sustain pedal" : d.pedal === "mute" ? "mute pedal" : "pedals up";
+    const rec = ST.cur && ST.cur.k === g.k ? "● recording" : "records from the next song";
+    return { html: `Song <b>${ST.count + 1}</b> · ${esc(d.log ? d.log.key.replace(" (pentatonic)", "") : "")} · ${esc(d.part || "")} ${g.bar + 1}/${g.len}<br>${d.chordN || 0}-note chords · ${ped} · ${rec}${ST.count ? ` · ${ST.count} kept` : ""}`, plain: rec }; }
+  function line() { const el = $("nowLine"); if (el) el.innerHTML = nowText().html; const n = $("sbNow"); if (n && !$("sbook").hidden) n.innerHTML = nowText().html; }
+  async function render() {
+    await load(); const L = $("sbList"); L.textContent = "";
+    $("sbSum").textContent = `${ST.count} song${ST.count === 1 ? "" : "s"} written here so far. Every song the field writes while the sound is on is recorded and kept when it ends; the newest ${KEEP} stay on this device. There is no end: it keeps writing new ones for as long as it runs.`;
+    $("sbNow").innerHTML = nowText().html;
+    if (!ST.meta.length) { const p = document.createElement("p"); p.className = "sbnow"; p.textContent = SFX.on() ? "The first song is being written now; it lands here when it ends." : "Nothing kept yet. Turn the sound on (tap the line at the bottom) and the first song lands here when it ends."; L.appendChild(p); return; }
+    for (const m of ST.meta) {
+      const row = document.createElement("div"); row.className = "sbrow";
+      const img = document.createElement("img"); img.alt = ""; idb.get("songcover:" + m.id).then(u => { if (u) img.src = u; });
+      const box = document.createElement("div");
+      box.innerHTML = `<h3>${esc(m.title)}</h3><p>${mmss(m.secs)} · ${m.bpm | 0} bpm · ${m.bars} bars · ${esc(m.form.join(" → "))} · up to ${m.chordMax}-note chords${m.pedals.length ? " · " + esc(m.pedals.join(" and ")) + " pedal" : ""}${m.cut ? " · cut short" : ""} · ${new Date(m.when).toLocaleString()}</p>`;
+      const au = document.createElement("audio"); au.controls = true; au.preload = "metadata"; box.appendChild(au);
+      // a recorded webm carries no length in its header; seeking to the end once makes the browser find it
+      au.addEventListener("loadedmetadata", () => { if (au.duration !== Infinity) return; const fix = () => { au.removeEventListener("timeupdate", fix); au.currentTime = 0; }; au.addEventListener("timeupdate", fix); au.currentTime = 1e7; });
+      const bt = document.createElement("div"); bt.className = "sbbtns";
+      const dl = document.createElement("a"); dl.textContent = "Save"; dl.href = "#";
+      const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete";
+      bt.append(dl, del); box.appendChild(bt); row.append(img, box); L.appendChild(row);
+      idb.get("songaudio:" + m.id).then(b => { if (!b) return; const u = URL.createObjectURL(b); au.src = u; dl.href = u; dl.download = `hexfield-song-${m.n}.${/mp4/.test(b.type) ? "m4a" : /ogg/.test(b.type) ? "ogg" : "webm"}`; });
+      del.addEventListener("click", async () => { ST.meta = ST.meta.filter(x => x.id !== m.id); await idb.del("songaudio:" + m.id); await idb.del("songcover:" + m.id); await idb.set("songbook", ST.meta); render(); });
+    }
+  }
+  function open() { $("sbook").hidden = false; render(); }
+  function close() { $("sbook").hidden = true; for (const a of $("sbList").querySelectorAll("audio")) a.pause(); }
+  return { bar, open, close, line, state: () => ({ cur: ST.cur && { k: ST.cur.k, bars: ST.cur.bars, rec: !!ST.cur.mr }, count: ST.count, meta: ST.meta.slice() }), finishNow: () => finish(true) };
 })();
 const SONGMEM = (() => {
   const c = document.createElement("canvas"); c.width = 16; c.height = 7; const x = c.getContext("2d", { willReadFrequently: true });
@@ -3395,7 +3500,7 @@ function drawGears() {
   const bar = Math.floor(P / 720), turn = Math.floor(P / 5040) % 137, cyc = (P % (5040 * 137)) / (5040 * 137);
   x.strokeStyle = "rgba(255,240,200,0.5)"; x.lineWidth = 0.6 * u; x.beginPath(); x.arc(cx, cy, R + 12 * u, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * cyc); x.stroke(); x.lineWidth = 0.25 * u;
   x.fillStyle = "rgba(230,234,244,0.92)"; x.textAlign = "left";
-  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars${GEARV.part ? ` · ${GEARV.part}` : ""}${GEARV.song ? ` · song bar ${GEARV.song.bar + 1} of ${GEARV.song.len}` : ""}`, 4 * u, 6 * u);
+  x.fillText(`bar ${row + 1} of 7 · turn ${turn + 1} of 137 · ${(cyc * 959).toFixed(0)} of 959 bars${GEARV.part ? ` · ${GEARV.part}` : ""}${GEARV.song ? ` · song bar ${GEARV.song.bar + 1} of ${GEARV.song.len}` : ""}${GEARV.pedal && GEARV.pedal !== "off" ? ` · ${GEARV.pedal} pedal` : ""}`, 4 * u, 6 * u);
   // the instruments as nodes, sized by how loud each bus is now, named with the family each plays
   const lv = GEARV.lv || [], fam = GEARV.fams || [], names = ["lead", "keys", "arp", "layers", "drums", "bass"], who = [fam[0], fam[1], fam[2], fam[3], GEARV.kit, fam[8]], mx = Math.max(1e-4, ...lv);
   x.textAlign = "center";
@@ -6143,7 +6248,7 @@ const SFX = (() => {
     if (!ac.audioWorklet) throw new Error("no AudioWorklet");
     ac.audioWorklet.addModule("/band-worklet.js").then(() => {
       node = new AudioWorkletNode(ac, "hexband", { numberOfInputs: 0, outputChannelCount: [2] });
-      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; if (d.song) { GEARV.song = d.song; TORUS.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
+      node.port.onmessage = e => { const d = e.data; if (d.t === "bar") { if (d.mem) SONGMEM.write(d.n, d.mem); if (d.fams) { GEARV.fams = d.fams; GEARV.kit = d.kit; } if (d.part) GEARV.part = d.part; GEARV.pedal = d.pedal; if (d.song) { GEARV.song = d.song; TORUS.bar(d); SONGBOOK.bar(d); } bars.push(d); if (bars.length > 4) bars.shift(); logs.unshift({ ...d.log, bpm: d.bpm, poly: d.poly, drums: d.drums, damper: d.damper }); if (logs.length > 48) logs.pop(); try { localStorage.setItem("band:bar", String(d.n)); } catch (er) {} } else if (d.t === "meter") { meter = d; if (d.lv) GEARV.lv = d.lv; } else if (d.t === "gears") { if (d.gears) gearDefs = d.gears; gearBars.push(d); if (gearBars.length > 4) gearBars.shift(); const rc = SONGMEM.read(d.n + 1); if (rc.length) send({ t: "recall", n: d.n + 1, pcs: rc }); } else if (d.t === "learnt") learn(d); else if (d.t === "evo") { evos.unshift({ t: Date.now(), msg: d.msg }); if (evos.length > 40) evos.pop(); } };
       // what every band has learnt so far comes in before the first note
       api("rpc/nl_band_brain", {}).then(b => { if (b) { BRAIN.g = b; send({ t: "brain", mel: b.mel, drum: b.drum, sounds: b.sounds }); } }).catch(() => {});
       if (dest) node.connect(dest); if (!viaEl) node.connect(ac.destination);
@@ -6320,11 +6425,15 @@ function visTick() {
 // the four buttons
 function dockSync() {
   const song = !!VIS.el;
-  setText($("dSong"), song ? "Stop song" : "Song"); $("dSong").setAttribute("aria-pressed", String(song));
+  setText($("mTrack"), song ? "Stop track" : "Play a track"); $("mTrack").setAttribute("aria-pressed", String(song));
   $("mSound").setAttribute("aria-pressed", String(SFX.on()));
   setText($("dRec"), rec.on ? "Stop" : "Record"); $("dRec").setAttribute("aria-pressed", String(rec.on));
 }
-$("dSong").addEventListener("click", () => { if (VIS.el) { songStop(); return; } SFX.ctx(); const f = $("songFile"); f.value = ""; f.click(); });
+$("mTrack").addEventListener("click", () => { sheet(false); if (VIS.el) { songStop(); dockSync(); return; } SFX.ctx(); const f = $("songFile"); f.value = ""; f.click(); });
+$("dSong").addEventListener("click", () => SONGBOOK.open());
+$("sbX").addEventListener("click", () => SONGBOOK.close());
+$("sbook").addEventListener("click", e => { if (e.target.id === "sbook") SONGBOOK.close(); });
+$("nowLine").addEventListener("click", () => { if (!SFX.on()) { setSound(true); dockSync(); SONGBOOK.line(); } else SONGBOOK.open(); });
 $("songFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) songStart(f); });
 const sheet = v => { $("sheet").hidden = !v; $("dMore").setAttribute("aria-expanded", String(v)); };
 function panelOpen(v) { document.body.classList.toggle("more", v); $("panelClose").hidden = !v; resize(false); }
@@ -7096,7 +7205,7 @@ function exposeTest() {
       ring: view.layers.map(L => L.ring ? L.ring.count : 0) }),
     setSpeed: v => { set.speed = v; simSend({ t: "speed", v }); }, sound: setSound, sfxOn: () => SFX.on(), sfxMeter: () => ({ ready: SFX.ready(), viaEl: SFX.viaEl(), meter: SFX.meter(), clock: SFX.clock(), log: SFX.log().length, evo: SFX.evo() }), bake: async () => { const t0 = performance.now(); openBake(); while (BK.busy || !BK.last) await new Promise(r => setTimeout(r, 50)); BK.ms = Math.round(performance.now() - t0); return BK.last && { ms: BK.ms, blocks: BK.last.blocks.map(b => ({ name: b.name, segs: b.n, h: b.h })), step: BK.last.r.step, latest: BK.last.r.latest }; }, bakeRow: async () => { await loadBakeRow(); return { n: BK.row.length, steps: BK.row.map(b => b.step), shown: !$("bakeRow").hidden }; }, bakeModel: () => { const g = bakeModel({ blocks: BK.last.blocks, seal: bakeSeal(BK.last.r.step, null) }); return JSON.stringify(g); }, verifyChain: async f => verifyChain(f || view.shared.fieldId), chainHead: () => chainHead(true), sealPng: async () => { const c = document.createElement("canvas"); c.width = c.height = 64; const b = await sealPng(c, bakeSeal(1, { chain_hash: "ab".repeat(32), chain_len: 7 })); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); }, bakeFilm: async () => { const f = await bakeFilm(); if (!f) return null; window.__film = f.blob; return { n: f.n, size: f.blob.size, type: f.blob.type }; }, bakeShow: i => { showKept(i); return BK.pick; }, peakLearn: async (peaks) => { for (const v of peaks) { simSend({ t: "evolveNow", peak: v.peak }); await new Promise(r => setTimeout(r, 120)); } return window.__nullLight.recipe().members.map(m => `${m.pal}|${m.blend}|${m.rule}`); }, flat: async () => { designCount++; const recipe = newRecipe(); recipe.space = "2d"; recipe.members.forEach(m => { m.blend = "hard"; m.count = 256; }); simSend({ t: "run", v: false }); const r = await simCall({ t: "new", recipe, id: "N-" + pad(designCount), geoCap: geoCap() }); setupField(r.info); simSend({ t: "run", v: set.running }); return view.gl; }, vis: () => ({ on: !!VIS.el, beats: VIS.beats, drops: VIS.drops, energy: +VIS.energy.toFixed(3), sent: +VIS.sent.toFixed(1), bright: +set.bright.toFixed(2), glow: +set.glowAmt.toFixed(2), t: VIS.el ? +VIS.el.currentTime.toFixed(1) : 0 }), skinYaw: y => { SK.yaw = y; SK.drag = true; }, skinStyle: st => { SK.style = st; SK.dirty = true; skinEasySync(); return st; }, skinGun: async (text, name) => { await skinUseGun(text, name); return { n: SK.n, name: SK.model.name }; }, skinDepth: async on => { if (on !== (SK.style === "depth")) $("skDepth").click(); for (let i = 0; i < 100 && on && !SK.depthSrc; i++) await new Promise(r => setTimeout(r, 100)); SK.dirty = true; return !!SK.depthSrc; }, techs: () => MT.list.map(t => ({ field: t.field, step: t.step, n: t.n, linked: t.linked, run: +t.run.toFixed(2), change: +t.change.toFixed(2), pal: t.pal.length, reason: t.reason })), techNow: async () => { const T = await techCapture("test"); return T && { n: T.n, linked: T.linked, run: T.run, change: T.change, len: Array.from(T.len).map(v => +v.toFixed(3)), turn: Array.from(T.turn).map(v => +v.toFixed(3)) }; }, drawLikeIt: async () => { const t0 = performance.now(); const T = await drawLikeIt(); return T ? Math.round(performance.now() - t0) : 0; }, emerge: () => ({ rises: MT.rises, best: MT.best, at: MT.at, ema: PK.ema, max: PK.max }), hand: () => ({ A: HAND.A, taper: +HAND.taper.toFixed(3), glaze: +HAND.glaze.toFixed(3), lenMode: +HAND.lenMode.toFixed(4), pal: HAND.pal.length, ground: HAND.ground }), handSet: a => { HAND.A = a; handApply(); return HAND.A; }, handLearnNow: async () => { await handLoad(); const T = await techCapture("test"); if (!T) return null; handLearn(T); return { A: HAND.A, taper: HAND.taper, glaze: HAND.glaze, lenMode: HAND.lenMode, pal: HAND.pal.length, ground: HAND.ground }; }, pulse: v => { if (v !== undefined) { try { localStorage.setItem("pulseOk", "1"); } catch (e) {} setPulse(v); } const S = PULSE.st; return { on: PULSE.on, gl: view.gl, o1: S && S.o1.map(x => +x.toFixed(2)), o2: S && S.o2.map(x => +x.toFixed(2)), layerA: S && S.layerA.map(x => +x.toFixed(2)), beat: S && S.beat.map(x => +x.toFixed(2)), clock: SFX.clock() }; }, ill: v => { if (v !== undefined) setIllusion(v); window.__rows = stripeRows; window.__dys = () => view.layers.map(L => L.dy); window.__blobs = () => BLOB.list.map(b => ({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +b.r.toFixed(3), d: b.d, hue: b.hue, la: b.a.l, lb: b.b.l, bo: +b.bo.toFixed(2) })); window.__illRule = k => { if (ILL.rules) { ILL.rules.R.fill(k); ILL.rules.dirty = true; } }; window.__illMeet = (k, v) => { if (ILL.rules) ILL.rules.local[k] += v; }; window.__wheel = () => ({ rule: CA.rule, act: +CA.act.toFixed(3), shifts: CA.shifts, seen: CA.seen, told: ILL.rules ? [...ILL.rules.told].filter(k => k < 36).map(k => `${HUE_NAME[(k / 6) | 0]} ${RULE_NAME[ILL.rules.R[k]]} ${HUE_NAME[k % 6]}`) : [], ex: ILL.rules ? Array.from(ILL.rules.nEx).reduce((a, x) => a + x, 0) : 0, met: ILL.rules ? +Array.from(ILL.rules.local).reduce((a, x) => a + x, 0).toFixed(1) : 0, learnt: BLOB.list.filter(b => b.learn).length }); return { on: ILL.on, off: ILL.off.map(x => +x.toFixed(2)), spd: view.layers.map(L => +(L.spd || 0).toFixed(1)), gl: view.gl }; }, pool: () => ({ ...POOL }), trackTest: (idx, ms) => simCall({ t: "trackTest", idx: idx || 0, ms: ms || 2000, tail: 8000 }), stream: () => ({ stat: STREAM.stat, replay: view.layers.map(L => L.rp ? { s0: L.rp.s0, s1: L.rp.s1, np: L.rp.T.np, m: L.rp.T.S.length } : null) }), replayTest: async (from, to, ms, dur) => { const r = await simCall({ t: "trackTest", idx: from, ms: ms || 2000, tail: 8000, give: true }); await simCall({ t: "own", idx: to, on: false }); await new Promise(z => setTimeout(z, 300)); const L = view.layers[to]; L.rp = null; startReplay(to, r.tracks, dur || 4000); return { m: r.decoded, np: r.tracks.np }; }, heads: i => Array.from(view.layers[i].heads || []).slice(0, 14), poolSet: (space, map) => simSend({ t: "pool", space, map }), music: () => SFX.log(), sfxStream: () => SFX.stream(), peaks: () => ({ switched: PK.switched || 0, phase: PK.phase, max: Math.round(PK.max), maxStep: PK.maxStep, ema: Math.round(PK.ema), held: PK.cand ? PK.cand.step : 0, heldData: !!(PK.cand && PK.cand.r), list: PK.list.map(p => [p.step, p.score, p.image.size, p.view ? p.view.size : 0]) }), peakForce: () => { PK.below = 3; PK.phase = ""; PK.ema = PK.max * 0.5; PK.phase = "backwards"; return peakSeal().then(() => PK.list.length); }, bakeKeep: async () => { BK.kept = 0; BK.rowAt = 0; if (BK.last) await keepBake(BK.last); return BK.kept; }, props: openProps, skin: skinOpen, skinState: () => ({ it: SK.it, shift: SK.best && SK.best.shift, f: SK.best && SK.best.f, view: SK.view, cat: SK.cat.length, P: SK.P }), skinEvolve, skinView, skinSave, skinExport, skinPack: async () => { await skinPack(); return SK.lastPack; }, coll: async i => { await collectionOpen(i); return { on: CO.on, name: COLL[CO.i].name, style: SK.style, gun: SK.model && SK.model.file }; }, collShow: i => { collShow(i); return COLL[CO.i].name; }, collMeme: async () => { await collMeme(); return $("viewImg").src.slice(0, 30); }, lookEvent: (k, v) => lookEvent(k, v || 0.8, { x: 0.5, y: 0.5 }), looks: () => ({ ema: LK.ema.map(v => +v.toFixed(3)), scores: LK.scores && LK.scores.map(x => +x.v.toFixed(3)), lib: LK.lib.length, F: LK.tiles && LK.tiles.map(t => t.F) }), recipe: () => view.recipe, glr: () => ({ half: GLR.half, budget: GLR.budget, valid: GLR.valid }), autosave, skip: () => skipField("test"), checkpoint: () => checkpoint(false),
     lock: o => Object.assign(set, o), moment: kind => { mom.want = { kind: kind || "score", caption: "test", who: "" }; }, moments: () => mom.list, still: saveStill, cam, home, headCounts: () => view.layers.map(L => L.heads ? L.heads.length / 7 : 0), glDebug: () => { const gl = GLR.gl; return { err: gl.getError(), range: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)), link: gl.getProgramParameter(GLR.P.points, gl.LINK_STATUS), log: gl.getProgramInfoLog(GLR.P.points) }; }, comp: () => ({ comp: net.comp, shared: view && view.shared }),
-    torus: () => TORUS.state(),
+    torus: () => TORUS.state(), songbook: () => SONGBOOK.state(), songFinish: () => SONGBOOK.finishNow(),
     glyph: (o) => { if (o) { if (o.noSim) { BLOB.max = 0; BLOB.list.length = 0; } } return { text: GLYPH.text, n: GLYPH.list.length, r: GLYPH.list.slice(0, 4).map(b => +b.r.toFixed(3)), pts: GLYPH.list.map(b => [+b.x.toFixed(3), +b.y.toFixed(3), +b.r.toFixed(3), b.go ? 1 : 0]), sim: BLOB.list.map(b => [+b.r.toFixed(3), b.d]) }; },
   };
 }

@@ -54,7 +54,6 @@ const SONG_FORMS = [
 // lead sings in for each part (low in the calm parts, an octave up in the loud ones)
 const PENT_PARTS = new Set(["intro", "groove", "break", "outro"]), LEAD_REG = { intro: 12, groove: 12, verse: 12, build: 19, full: 24, break: 12, outro: 12 };
 const snapTo = (n, P) => { for (const o of [0, -1, 1, -2, 2]) if (P.has(pcOf(n + o))) return n + o; return n; };
-const VOICINGS = [[0, 2, 4, 6], [0, 4, 6, 9], [0, 6, 9], [0, 4, 9, 13], [0, 3, 6, 9], [0, 2, 4, 8]];
 // ----- the song's form: each eight-bar section is a part, and the parts follow each other like a song's do, so the band
 // breathes instead of everyone playing every bar. Each part sets how much of each instrument plays: lead, keys, arp
 // (a share of the gears' pegs), bass, and drums (0 none, 1 kick and hats, 2 the pattern, 3 the pattern and open hats).
@@ -69,7 +68,16 @@ const FORM = {
   break: { lead: 0.6, keys: 1.1, arp: 0.35, bass: 0, dr: 0, next: ["build", "groove"] },
   outro: { lead: 0.6, keys: 0.9, arp: 0.4, bass: 1, dr: 1, next: ["intro"] },
 };
-const PARTS = [[[0, 0], [4, 1, 2], [10, 3]], [[0, 0], [6, 2], [8, 1], [12, 3]], [[0, 0, 1], [8, 2, 3]], [[0, 0], [3, 1], [6, 2], [11, 3]]];
+// big chords: 6 to 10 notes, spread wide. Each ladder lists scale steps above the chord's root, lowest first; a chord of
+// n notes takes the first n. Thirds: root, fifth, third, seventh, ninth, fifth, thirteenth, root, third, eleventh (the
+// eleventh comes last because it rubs against the third). Fourths: the same seven tones stacked by fourths, for builds
+const LADDERS = [[0, 4, 9, 13, 15, 18, 19, 21, 23, 24], [0, 3, 7, 10, 13, 16, 18, 21, 24, 26], [0, 4, 7, 9, 13, 15, 18, 20, 22, 25]];
+const CHORD_N = { intro: 6, groove: 7, verse: 8, build: 9, full: 10, break: 6, outro: 6 };
+// how the chord is struck: positions in sixteenths, and which notes ("a" all, "t" the top half, "l" the bottom half)
+const STRIKES = [[[0, "a"], [10, "t"]], [[0, "a"], [6, "t"], [12, "t"]], [[0, "a"], [8, "a"]], [[0, "a"], [3, "t"], [11, "l"]]];
+// the pedals, per part: the sustain pedal holds every note of the chord until the chord changes and then lifts (the
+// notes are damped, not cut); the mute pedal lays felt on the strings: short, dark, dry notes
+const PEDAL = { intro: "sustain", groove: "mute", verse: "mute", build: "off", full: "sustain", break: "sustain", outro: "sustain" };
 const ROLE = ["shift", "mirror", "turn", "mirror"];
 const TU = [], TV = []; for (let u = 0; u < 3; u++) for (let v = 0; v < 4; v++) { const p = (4 * u + 3 * v) % 12; TU[p] = u; TV[p] = v; }
 const wrap = (x, n) => { x = ((x % n) + n) % n; return x > n / 2 ? x - n : x; };
@@ -362,7 +370,7 @@ class Band extends AudioWorkletProcessor {
   tone(t, f, o) {
     o = o || {}; const vel = o.vel != null ? o.vel : this.press(t, o.layer || 0);
     if (o.role != null) { const g = this.pat[o.role].g;
-      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), lp: Math.min(16000, g.lp * f * (0.45 + 0.9 * vel)), glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit });
+      this.q.push({ t, f, type: 7, role: o.role, a: Math.max(g.a, o.a || 0) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * g.dm * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), lp: Math.min(16000, g.lp * f * (0.45 + 0.9 * vel) * (o.lpm || 1)), lift: o.lift || 0, glide: o.glide || 0, det: g.det, close: g.cl, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * g.hit });
       return; }
     this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * (o.hit != null ? o.hit : 1) });
   }
@@ -379,7 +387,9 @@ class Band extends AudioWorkletProcessor {
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
     let P7 = null, tb = null, ia = null; if (n.type === 7) { P7 = this.pat[n.role]; let m = 0; while (m < 3 && (NH >> m) * n.f > sr * 0.45) m++; tb = P7.T.mips[m]; ia = P7.T.ia; this.heard(n.role, n.f, n.t, n.t + n.a + n.d * 0.45); }
     this.v.push({ bus: n.type === 7 ? ROLE_BUS[n.role] : 4, tb, ir1: ia ? ia[0][0] : 0, ia1: ia ? ia[0][1] : 0, ir2: ia ? ia[1][0] : 0, ia2: ia ? ia[1][1] : 0, q1: 0, q2: 0, iad: Math.exp(-1 / (0.35 * (n.a + n.d) * sr)), f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
-      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr) });
+      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr), cut: -1, damp: 1 });
+    // a lifted pedal: from that sample on the note dies away in a tenth of a second instead of ringing on
+    if (n.lift > n.t) { const V = this.v[this.v.length - 1]; V.cut = Math.max(an, Math.round((n.lift - n.t) * sr)); V.damp = Math.exp(-6.9 / (0.1 * sr)); V.end = Math.min(V.end, V.cut + Math.round(0.15 * sr)); }
   }
   // a new field: a new band. The song starts over in a new key and tempo, every instrument gets the new seed's family,
   // the kit and chains start again and the gears are recut; what's already sounding rings out, what was queued is dropped
@@ -652,6 +662,11 @@ class Band extends AudioWorkletProcessor {
     }
     BAR = 240 / st.bpm; SX = BAR / 16;
     // the part's mix for this bar: an intro brings the lead in halfway, a build's last bar drops the kick for the drop
+    // the pedal for this bar (the verse lets the mute up halfway) and the chord's size: set by the part, one more on the
+    // bar before a change, fewer when the machine is struggling
+    const pd = PEDAL[st.part || "verse"] === "mute" && st.part === "verse" && b >= 4 ? "off" : PEDAL[st.part || "verse"]; st.pedal = pd;
+    const nC = Math.min([10, 9, 7, 6][this.lite], CHORD_N[st.part || "verse"] + (b === 7 && st.part !== "outro" ? 1 : 0));
+    { if (pd !== st.pedalSaid) { if (st.pedalSaid !== undefined) this.say(pd === "sustain" ? "the sustain pedal goes down: each chord rings until the next one, then the dampers fall" : pd === "mute" ? "the mute pedal goes down: felt on the strings, short dark chords" : "both pedals up: the chords are plain and dry"); st.pedalSaid = pd; } }
     const F0 = FORM[st.part || "verse"], F = st.part === "outro" && b >= 4 ? { ...F0, dr: 0, bass: b < 6 ? 1 : 0, arp: 0.2 } : F0;
     const fLead = st.part === "intro" ? (b >= 4 ? 0.5 : 0) : st.part === "outro" && b === 7 ? 0 : F.lead, dropOut = st.part === "build" && b === 7, reg = LEAD_REG[st.part] ?? 24;
     const K = st.K, M = st.motif, call = !(b & 1) || !st.call, anc = tonic(K, K.home); let d, notes, how;
@@ -690,7 +705,7 @@ class Band extends AudioWorkletProcessor {
     // the drop: the full part lands on a kick and an open hat together
     if (st.part === "full" && b === 0) this.drumAt(t, "o", 1);
     if (F.dr >= 2 && DP.poly && st.poly) { const iv = 60 / st.poly; let x = st.secT + Math.ceil((t - st.secT) / iv - 1e-6) * iv; for (; x < t + BAR - 1e-6; x += iv) this.drumAt(x, "h", 0.8); }
-    this.port.postMessage({ t: "bar", part: st.part, song: { k: sg.k, bar: sb, len: sg.len, scale: K.name, pc: K.pc, pent: K.pent, steps: stepsOf(sg.S), P: [...K.P] }, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${K.name}${K.pent ? " (pentatonic)" : ""}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
+    this.port.postMessage({ t: "bar", part: st.part, pedal: st.pedal, chordN: nC, song: { k: sg.k, bar: sb, len: sg.len, scale: K.name, pc: K.pc, pent: K.pent, steps: stepsOf(sg.S), P: [...K.P] }, fams: this.pat.map(P => P.fam), kit: this.kitFam, mem: M.map((m, i) => notes[i] == null ? null : [m.t, pcOf(notes[i])]).filter(Boolean), t0: t, n: st.bar, BAR, bpm: st.bpm, poly: st.poly, drums: st.drumName, damper: { rank: +this.mel.rank.toFixed(2), chaos: +this.mel.chaos.toFixed(2), edge: +this.mel.edge.toFixed(2), self: +this.mel.self.toFixed(2), drumRank: +this.drum.rank.toFixed(2) }, call, pc: tonic(K, d), chord: B.chord, key: pcOf(K.pc + K.S[K.home]), log: { bar: st.bar, key: `${NOTE[K.pc]} ${K.name}${K.pent ? " (pentatonic)" : ""}`, role: call ? "call" : "answer", mode: modeName(K, d), how, notes: notes.map(n => NOTE[pcOf(n)]).join(" ") } });
     const pan = call ? -0.3 : 0.3, alt = sec % 2 === 1;
     // the polytempo: bright short ticks high up, on their own grid from the section's start
     if (st.poly) { const iv = 60 / st.poly; while (st.polyNext < t + BAR - 1e-6) { if (st.polyNext >= t - 1e-6) this.tone(st.polyNext, this.here(4 + (Math.round((st.polyNext - st.secT) / iv) % 3) * 2, 36), { role: R_TICK, d: 0.12, g: 0.03, pan: 0.6, layer: 9 }); st.polyNext += iv; } }
@@ -713,9 +728,10 @@ class Band extends AudioWorkletProcessor {
       if (fLead > 0 && b === 3 && i && m.t % 4 === 0) this.tone(at - SX * 0.5, fq(n - 1), { role: R_LEAD, d: 0.18, g: 0.03, pan, layer: 5 });
     });
     // the chord in parts, voice-led from the last
-    const V = VOICINGS[(sec * 3 + b) % VOICINGS.length], P = PARTS[(sec + b) % PARTS.length];
-    let ns = V.map(s => semi(K, d, s)); const mean = ns.reduce((a, x) => a + x, 0) / ns.length;
-    const sh = [-24, -12, 0, 12, 24].sort((x, y) => Math.abs(mean + x - st.vm) - Math.abs(mean + y - st.vm))[0]; ns = ns.map(n => n + sh); st.vm = 0.7 * (mean + sh) + 0.3 * 12;
+    const LAD = LADDERS[st.part === "build" ? 1 : (sec + (b >> 2)) % 3 === 2 ? 2 : 0];
+    let ns = LAD.slice(0, nC).map(s => semi(K, d, s)); const mean = ns.reduce((a, x) => a + x, 0) / ns.length;
+    const sh = [-24, -12, 0, 12, 24].sort((x, y) => Math.abs(mean + x - st.vm) - Math.abs(mean + y - st.vm))[0]; ns = ns.map(n => n + sh); st.vm = 0.7 * (mean + sh) + 0.3 * 16;
+    const pedal = pd;
     const bass = near(semi(K, d, 0), -6);
     // the bass: root, root up an octave, the fifth, and a step into the next bar
     const fifth = bass + semi(K, d, 4) - semi(K, d, 0);
@@ -726,7 +742,11 @@ class Band extends AudioWorkletProcessor {
     if (!F.bass) { /* no bass in this part */ }
     else if (FAM[this.pat[R_BASS].fam].reese) { for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 }); this.rz.rq.sort((x, y) => x.t - y.t); }
     else line.forEach(([p, nn], k) => { const q = k + 1 < line.length ? line[k + 1][0] : 16; this.tone(t + p * SX, fq(nn), { role: R_BASS, d: (q - p) * SX * 1.1, g: 0.11, layer: 7 }); });
-    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { role: R_KEYS, d: Math.max(0.6, (16 - pos) * SX * 1.3) * (st.part === "break" ? 1.6 : 1), g: 0.1 * F.keys, pan: (j - 1.5) * 0.3, layer: 8 }); });
+    // struck as a quick roll from the bottom; each note's gain falls as the chord grows, so ten notes are no louder than four
+    { const SP = pedal === "sustain" ? [[0, "a"]].concat(b % 2 ? [[8, "t"]] : []) : STRIKES[(sec + b) % STRIKES.length], gN = 0.1 * F.keys * Math.sqrt(4 / ns.length), half = ns.length >> 1, lift = t + BAR - 0.01;
+      for (const [pos, w] of SP) { const js = w === "a" ? ns.map((_, j) => j) : w === "t" ? ns.map((_, j) => j).slice(half) : ns.map((_, j) => j).slice(0, half), at = t + pos * SX;
+        js.forEach((j, q) => this.tone(at + q * (pedal === "mute" ? 0.008 : 0.014), fq(ns[j]), { role: R_KEYS, layer: 8, pan: (j / (ns.length - 1) - 0.5) * 1.2,
+          ...(pedal === "sustain" ? { d: 6, g: gN * 0.85, lift } : pedal === "mute" ? { d: 0.22, g: gN * 0.9, lpm: 0.45 } : { d: Math.max(0.6, (16 - pos) * SX * 1.3), g: gN }) })); } }
     // the arpeggio: the chord's tones (with its seventh when the field is complex) over one to three octaves, in a
     // pattern set by the kind of structure the field finds most. Its rhythm is the master gear's pegs passing in this
     // bar (the master turns once every seven bars); the fewer the field's live structures, the fewer pegs engage
@@ -801,7 +821,7 @@ class Band extends AudioWorkletProcessor {
       W.a += 0.55 * dt; W.a -= W.a | 0; W.b += 6.3 * dt; W.b -= W.b | 0; const wowF = 1 + wowD * sine(W.a) + 0.0005 * sine(W.b);
       for (let k = this.v.length - 1; k >= 0; k--) {
         const v = this.v[k]; if (v.n > v.end || (v.n > v.an && v.env < 2e-5 && v.ck < 1e-6)) { this.v.splice(k, 1); continue; }   // gone below hearing: let it go early
-        if (v.n < v.an) v.env += v.ai; else v.env *= v.dec;
+        if (v.n < v.an) v.env += v.ai; else v.env *= v.dec; if (v.n === v.cut) v.dec = v.damp;
         if (v.gf !== 1) v.f *= v.gf;
         let f = v.f * wowF;
         if (v.fm) { v.mph += f * v.fm * dt; v.mph -= v.mph | 0; f += sine(v.mph) * v.idx; v.idx *= v.idec; }
