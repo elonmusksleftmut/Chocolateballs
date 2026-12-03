@@ -320,7 +320,29 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
 
 ## Sound
 
-"Sound" (key `A`) plays the field as a band: soft keys, plucks, a reedy square and a drone. There are no bells.
+"Sound" (key `A`) plays the field as a band. There are no bells.
+
+- **The instruments:**
+  - **lofi keys:** two detuned saws, for the chords;
+  - **soft keys:** for the tune;
+  - **arpeggio plucks:** a saw through a filter that closes fast;
+  - **the Reese:** the constant (see below);
+  - **lofi drums,** vinyl crackle and a dark master, at about 7 kHz;
+  - **tape wow and flutter:** every pitched voice wobbles on it (0.55 Hz and 6.3 Hz), and the wow deepens when the field is stuck.
+- **The Reese:** two saws whose detune breathes over two bars, so their beating slows and quickens, plus a sub an octave down. They go through a resonant low-pass that sweeps once every one or two bars, then get saturated. The kick ducks it, which makes it pump. It plays the bass line, gliding from note to note: a slow slide into each bar, quick slides inside it.
+- **The arpeggio:** the chord's tones, adding its seventh when the field is complex, over one to three octaves. It plays sixteenths, or triplets over a polytempo, in one of five patterns: up, down, up and down, outside in, or a walk.
+- **What the field steers:** once a second the page sends the band a summary of the sim:
+  - **complexity:** from how many structures are alive, how different the layers are, and how fast it's finding new things;
+  - **how stuck it is:** how often moves are forced;
+  - **the kind of structure it finds most.**
+  
+  These set:
+  - the dampers' chaos targets (1.3 to 2.4 bits for the melody);
+  - the arpeggio's density, range, seventh and pattern;
+  - how far the Reese's filter sweeps and how wide it detunes;
+  - whether the bass line walks or sits on the root (stuck fields sit);
+  - the tape wow.
+- **What it learns is global:** every 8 bars the band's two dampers hand their habits (how often each choice followed each other) to one shared pool, `nl_band_brain`. The same pool serves every field and everyone. Each hand-in is blended in at 3%. The pool comes back and is blended into this band at 30%, so what every band has learnt nudges what counts as the most predictable choice here. The journey's bar count is shared as well: a new field carries on from the furthest bar any band has reached.
 
 - **The torus:** the twelve notes sit on a 3 × 4 grid that wraps at its edges. One way is up a major third, the other up a minor third, so one diagonal is a fifth and the other a semitone. Each section's home note is the anchor.
 - **Key:** each field has its own end note. A section is eight bars. The key goes round a circle:
@@ -331,7 +353,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   5. the end note major;
   6. round again.
   
-  The drone follows each section's home.
+  The Reese follows each section's home.
 - **Calls:** the motif is made from the colours the light just drew, so it comes from what the field is doing. Calls sit on the four, the six and the five, each in its own mode of the key. Each call bar plays the motif differently:
   - bar 1, plain;
   - bar 3, with thirds stacked on its strong notes;
@@ -346,7 +368,7 @@ A layer that stops finding new structure changes its own rules. Every 12,000 ste
   
   It keeps the call's contour: where the call dropped three, the answer drops about three. Its mode is the one (a fifth, fourth or sixth from the call) whose home is nearest on the torus to where the turned path ends. The last answer of a section comes home. Some answers get 2-4-6 stacked on their strong notes, and bar 4's leans into each beat from a semitone below.
 - **Chords in parts:** the bass plays on the one, with its octave halfway through the bar. The rest of the chord is broken across the bar in one of four patterns, voiced close, drop-2, shell, spread, in fourths or with a ninth, and voice-led from the chord before.
-- **The band:** each layer plays the bar's phrase rephrased its own way on the torus (moved, mirrored or turned round the anchor), in its own register and voice. Its light decides when it plays, on the bar's sixteenths, with a little improvising round the line. When the field stops drawing, the band stops and the drone carries on.
+- **The band:** each layer plays the bar's phrase rephrased its own way on the torus (moved, mirrored or turned round the anchor), in its own register and voice. Its light decides when it plays, on the bar's sixteenths, with a little improvising round the line. When the field stops drawing, the layers play their own lines on a rhythm.
 - **Tuning and tempo:**
   - **Tuning:** everything on the site is tuned to A = 420 Hz: the band (A2 = 105 Hz), Free Cable's themes, cues and effects, and the Arcade's blips.
   - **Locked tempos:** each eight-bar section is locked to one of the tempos that divide both the 50 Hz mains and A = 420 into whole cycles a beat: 150, 120, 100 or 84 BPM. It changes with the section, so the band doesn't sit at one speed.
@@ -464,7 +486,15 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
   - **It never repeats itself:** every state is hashed. If one comes round again (the patterns have locked into a cycle) or the field goes still, the rule changes and a patch is scrambled. There are five rules, mixing range 1 or 2, thresholds of 2 to 6, and square or plus-shaped neighbourhoods. The log says why each change happened.
   - **The blobs feed it:** as they move, each blob writes its hue round its rim, so the particle sim keeps putting new information into it.
   - **Timing:** it steps on the band's eighths, or six times a second without the band, and once a second with reduced motion. Each cell goes round the whole wheel at most about once a second. It runs on its own worker thread, so it never stalls the picture.
-- **What one colour does to another:** where a blob sits in front of another, the pair's rule decides what happens. The table covers every ordered pair of the six hues and is seeded by the field. It isn't symmetric, so red may not see blue while blue sees red. The kind of outcome leans on how far apart the two hues are on the wheel:
+- **What one colour does to another:** the background rows are what a blob intersects. On every background row a blob crosses, the row's colour (the wheel's, as one of the six) against the blob's hue decides what happens on that row. Where a blob sits in front of another blob, the same table decides between the two. The table covers every ordered pair of the six hues and is the same everywhere. It isn't symmetric, so red may not see blue while blue sees red. The kind of outcome leans on how far apart the two hues are on the wheel. On a background row:
+  - **covers it:** the usual, grey with the blob's own hue passing;
+  - **can't see it:** the row shows straight through the blob;
+  - **pulses with it:** the row pulses at the pair's own rate;
+  - **passes information to it:** the row's colour passes through the grey;
+  - **makes moiré with it:** the blob's grating, turned 3.5°, samples the row;
+  - **teaches it:** the blob paints its colour onto the row, and the wheel under the blob takes the blob's hue there.
+
+  Between two blobs:
   - **covers it:** the usual;
   - **can't see it:** it can't overlap it, so the two push apart, and the one behind shows through;
   - **pulses with it:** the overlap pulses at the pair's own rate, a quarter, half or whole of the beat (3 Hz at most, ±22% brightness, never a flash);
@@ -472,6 +502,8 @@ In More. The scene is drawn as grey masses, and their colour comes from lines of
   - **makes moiré with it:** the front depth's grating, turned 3.5° and 4% wider, beats against the back depth's grating. Each moves at its own depth's speed, so the moiré bands race faster than either: the beat shows the depth difference (parallax);
   - **teaches it:** after 1.2 seconds of overlap, the blob behind takes the front one's hue for 8 seconds and carries it off, where it meets others under its new colour's rules.
   
+  **Exceptions, learnt globally:** every meeting of a blob's colour with rows of another colour is counted, here and in the shared pool, by everyone. The more a pair has met, the more exceptions its rule grows: one at about 40 seconds of meeting, then at 120, 280, 600 and 1,240, up to five. Each exception names one of the blob's own row colours, and where that row of the blob crosses, a different outcome happens. Every device works out the same exceptions from the same counts. The blob's rows and the wheel's both keep moving, so a pair with exceptions changes its mind row by row, and the rules animate. The log announces each one, for example "magenta has met yellow rows enough to learn an exception: where its own red row crosses, it can't see it instead".
+
   The same hue over itself either passes information or covers. Neighbouring hues mostly pulse, hues two apart mostly can't see each other, and complements mostly make moiré. The log names each pair's rule the first time it happens (for example "yellow can't see blue", "green pulses with red (1.25 Hz)").
 - **The exclusive rule:** inside a blob, only the lines of the blob's hue pass through, and every other line is grey. The grey takes the colour of the lines running through it (Munker-White assimilation). Without the band, each depth's hue is its layer's leading colour, and no two depths share one. A nearer blob hides the ones behind it.
 - **Three directions:** the back array drifts up, the middle one drifts down, and the front one streams out from eye level, up above it and down below, still evenly spaced.

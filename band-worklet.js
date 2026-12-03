@@ -2,6 +2,11 @@
 // line) and the synthesis both run here, so the page being busy (a fast sim, many particles) or hidden (screen off,
 // another tab, where timers slow to a crawl) can't make it stumble. The page only sends what the field does: plucks
 // when a layer draws, discoveries, bans and rule changes, and which voices the picture has covered.
+// The sound: lofi keys for the chords (two detuned saws, wobbling on a tape's wow and flutter), soft keys for the tune,
+// arpeggio plucks (a saw through a filter that closes fast), a Reese for the constant (two saws whose detune breathes,
+// through a resonant low-pass that sweeps, saturated, ducked by the kick, gliding along the bass line), lofi drums,
+// vinyl crackle and a dark master. What the field is doing steers it: how complex it is, how alive, how stuck.
+// What the band learns (its two dampers' habits) is shared by every field and everyone, through the page.
 // Voices come from a fixed pool (the oldest give way when it's full); a light algorithmic reverb replaces the
 // convolution one; a soft limiter last, so a pile of notes can't clip.
 // tuned to A = 420 Hz (A2 = 105 Hz), and the tempo locked, section by section, to the ones that divide both the 50 Hz
@@ -12,8 +17,8 @@
 const BASE = 105, TEMPI = [150, 120, 100, 84], POLY = { 150: [100, 120], 120: [150, 105], 100: [150], 84: [105] };
 let BAR = 2.0, SX = BAR / 16;
 const PR = [0.5, 1, 2, 4, 8], PW = [0.08, 0.1, 0.12, 0.14, 0.1];   // the press LFOs: cycles a bar, and depth
-// no bells: the voices are soft keys (a sine with its 2nd and 3rd harmonics), plucked triangles and a reedy square
-const TIMBRE = [{ type: 4, d: 1.1, lp: 2400, g: 0.05 }, { type: 1, d: 1.1, lp: 2600, g: 0.05 }, { type: 1, d: 0.8, lp: 1500, g: 0.045 }, { type: 2, lp: 1100, d: 0.9, g: 0.022 }];
+// no bells: the layers' voices are soft keys (a sine with its 2nd and 3rd harmonics), a filter pluck, lofi keys and a reedy square
+const TIMBRE = [{ type: 4, d: 1.1, lp: 2400, g: 0.07 }, { type: 6, d: 0.9, lp: 3600, g: 0.07, close: 0.06 }, { type: 5, d: 0.9, lp: 1500, g: 0.06, det: 0.005 }, { type: 2, lp: 1100, d: 0.9, g: 0.03 }];
 const CHORD = [[0], [0, 4], [0, 2], [0, 2, 4], [0, 1, 4], [0, 2, 4, 6], [0, 3, 5], [-3, 0], [-3, -1]];
 const SETS = { major: [0, 2, 4, 5, 7, 9, 11], harm: [0, 2, 3, 5, 7, 8, 11], mel: [0, 2, 3, 5, 7, 9, 11] };
 const KEYN = { major: "major", harm: "harmonic minor", mel: "melodic minor" };
@@ -37,7 +42,7 @@ const semi = (K, d, k) => { const x = d + k; return K.pc + K.S[((x % 7) + 7) % 7
 const tonic = (K, d) => pcOf(semi(K, d, 0));
 const modeName = (K, d) => `${NOTE[tonic(K, d)]} ${NAMES[K.set][((d % 7) + 7) % 7]}`;
 const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const MAXV = 40;
+const MAXV = 56;
 // ----- the counterweight damper, for order against chaos. A model learns what the band itself plays (which choice
 // tends to follow which). Each time, the candidates are ranked by how predictable they are, and a fact checker throws out
 // any that would leave the context. Of the rest it plays the one at its rank, which leans home to 1: the second most
@@ -73,6 +78,9 @@ const DRUMS = [
   ["poly hats", { k: [0, 8], s: [4, 12], poly: true }],
   ["sparse", { k: [0], s: [12], h: [4, 8] }],
 ];
+// arpeggio patterns: up, down, up and down, from the outside in, and a walk that steps one either way
+const ARP = [(k, n) => k, (k, n) => n - 1 - k, (k, n) => { const m = Math.max(1, 2 * n - 2); const x = k % m; return x < n ? x : m - x; },
+  (k, n) => (k % 2 ? n - 1 - (k >> 1) : k >> 1), (k, n, r, w) => w + (r() < 0.5 ? -1 : 1)];
 // a sine table, read with linear interpolation: far cheaper than Math.sin per voice per sample
 const SN = 4096, SIN = new Float32Array(SN + 1); for (let i = 0; i <= SN; i++) SIN[i] = Math.sin(2 * Math.PI * i / SN);
 const sine = ph => { const x = ph * SN, i = x | 0; return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - i); };
@@ -89,6 +97,12 @@ class Band extends AudioWorkletProcessor {
     this.lim = 1; this.meter = { n: 0, pk: 0, minLim: 1, maxV: 0 };
     const pr = mulberry32(77); this.mel = new Damper(12, (a, b) => 1 + (6 - circ(a, b)) * 0.35 + pr() * 0.4, 1.8); this.drum = new Damper(8, (a, b) => 1 + (b === 0 ? 1.5 : 0) + pr() * 0.3, 1.5); this.dvar = 0; this.lastMel = null;
     this.dv = [];
+    // the Reese, the constant: its own oscillators and filter; the bass line is queued as glide targets
+    this.rz = { f: fq(-12), ft: fq(-12), p1: 0, p2: 0, p3: 0, lph: 0, fph: 0, low: 0, band: 0, duck: 1, g: 0, base: 520, rq: [] };
+    // what the field is doing, from the page: complexity, live structures, how different the layers are, how stuck, the
+    // kind of structure most found
+    this.sim = { cx: 0.5, live: 12, div: 0.6, stuck: 0, kind: 0, seen: false };
+    this.wow = { a: 0, b: 0 }; this.lofi = { l: 0, r: 0, ck: 0 }; this.learnAt = 0;
     // the multiband delay: three bands, each echoing on its own beat-locked delay; the middle one's echo drives a resonant
     // filter over the live middle band, so the sound shapes its own formant
     const D = () => new Float32Array(Math.ceil(sampleRate * 2.2)); this.mb = { lo: 0, mi: 0, bl: D(), bm: D(), bh: D(), w: 0, env: 0, sl: 0, sb: 0 };
@@ -103,7 +117,9 @@ class Band extends AudioWorkletProcessor {
     else if (d.t === "level") this.levels[d.i] = d.v;
     else if (d.t === "jump") { if (this.st) this.st.jump = true; }
     else if (d.t === "room") this.rv.wetT = 0.25 + 0.17 * d.a;
-    else if (d.t === "div") this.dr.lpT = 260 + 900 * d.v;
+    else if (d.t === "div") this.sim.div = d.v;
+    else if (d.t === "sim") { Object.assign(this.sim, d.s, { seen: true }); this.mel.target = 1.3 + 1.1 * this.sim.cx; this.drum.target = 1.1 + 0.9 * this.sim.cx; }
+    else if (d.t === "brain") this.brain(d);
     else if (d.t === "pluck") this.pluck(d);
     else if (d.t === "stat") this.stat(d);
   }
@@ -121,17 +137,21 @@ class Band extends AudioWorkletProcessor {
   // shorter and quieter; hard comes in at once with a click, brighter, and rings on
   tone(t, f, o) {
     o = o || {}; const vel = o.vel != null ? o.vel : this.press(t, o.layer || 0);
-    this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * (o.hit != null ? o.hit : 1) });
+    this.q.push({ t, f, type: o.type || 0, a: (o.a || 0.004) * (0.6 + 3.4 * (1 - vel)), d: (o.d || 1) * (0.55 + 1.1 * vel), g: (o.g || 0.05) * (0.45 + 0.75 * vel), fm: o.fm || 0, fmi: o.fmi || 1.2, lp: (o.lp || 5000) * (0.45 + 0.9 * vel), glide: o.glide || 0, det: o.det || 0, close: o.close || 0, pan: Math.max(-1, Math.min(1, o.pan || 0)), hit: vel * vel * (o.hit != null ? o.hit : 1) });
   }
+  // the shared habits arrive: each row of the global table is scaled to this band's own row and blended in, so what every
+  // band has learnt nudges which choice counts as the most predictable here
+  brain(d) { for (const [D, G] of [[this.mel, d.mel], [this.drum, d.drum]]) { if (!G || G.length !== D.T.length) continue; const n = D.n;
+    for (let a = 0; a < n; a++) { let st = 0, sg = 0; for (let b = 0; b < n; b++) { st += D.T[a * n + b]; sg += G[a * n + b]; } if (sg <= 0) continue; for (let b = 0; b < n; b++) D.T[a * n + b] = 0.7 * D.T[a * n + b] + 0.3 * G[a * n + b] * st / sg; } } }
   drumAt(t, kind, vel) { const p = this.press(t, 4 + "kshog".indexOf(kind)); this.q.push({ t, drum: kind, vel: vel * (0.55 + 0.6 * p), dr: 0.6 + 0.8 * p }); }
   start(n) {
-    if (n.drum) { this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
+    if (n.drum) { if (n.drum === "k") this.rz.duck = 0.22 + 0.2 * (1 - n.vel); this.dv.push({ kind: n.drum, vel: n.vel, dr: n.dr || 1, a: 0, ph: 0, lp: 0, x1: 0 }); if (this.dv.length > 24) this.dv.shift(); return; }
     if (this.v.length >= MAXV) { let k = 0, lo = Infinity; for (let i = 0; i < this.v.length; i++) { const w = this.v[i], q = w.n < w.an ? Infinity : w.env; if (q < lo) { lo = q; k = i; } } this.v.splice(k, 1); }   // the quietest that has finished its attack gives way, so no loud note is cut off
     const p = (n.pan + 1) * Math.PI / 4;
     // envelopes, the FM depth and the glide all run as per-sample multipliers, so nothing costly happens per sample
     const sr = sampleRate, an = Math.max(1, Math.round(n.a * sr));
     this.v.push({ f: n.f, type: n.type, fm: n.fm, ph: 0, mph: 0, n: 0, an, ai: n.g / an, env: 0, dec: Math.exp(-6.9 / (n.d * sr)), idx: n.f * n.fmi, idec: Math.exp(-4 / ((n.a + n.d) * sr)),
-      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr) });
+      gf: n.glide ? Math.pow(n.glide, 1 / ((n.a + n.d) * sr)) : 1, y: 0, k: 1 - Math.exp(-2 * Math.PI * Math.min(n.lp, sr * 0.45) / sr), ph2: Math.random(), det: 1 + (n.det || 0), kd: n.close ? Math.exp(-1 / (n.close * sr)) : 1, kmin: 1 - Math.exp(-2 * Math.PI * 140 / sr), gl: Math.cos(p), gr: Math.sin(p), ck: n.hit * n.g * 0.9, ckd: Math.exp(-1 / (0.0035 * sr)), zp: 0, end: Math.round((n.a + n.d + 0.05) * sr) });
   }
   // ----- the composition (as on the page before, now here)
   // the motif's rhythm, its notes chosen one at a time through the damper. The fact checker: a strong beat must be a tone of
@@ -171,7 +191,7 @@ class Band extends AudioWorkletProcessor {
     return o;
   }
   lineFor(i, B) { if (B.lines[i]) return B.lines[i]; const anc = tonic(B.K, B.K.home), pcs = B.notes.map(pcOf), around = [12, 19, 24, 16][i % 4]; return (B.lines[i] = this.realise(this.turned(pcs, anc, ROLE[i % 4]), B.notes, B.K, false, near(semi(B.K, B.d, 0), around))); }
-  retune(K) { const h = near(semi(K, K.home, 0), -10), fifth = h + semi(K, K.home, 4) - semi(K, K.home, 0); this.dr.ft = [fq(h), fq(h) * 1.0045, fq(fifth)]; }
+  retune(K) { const h = near(semi(K, K.home, 0), -10); this.rz.ft = fq(h); this.rz.glk = 0.0005; }
   playBar(t) {
     const st = this.st;
     if (st.jump) { st.jump = false; st.bar = (Math.floor(st.bar / 8) + 1) * 8; }
@@ -215,7 +235,7 @@ class Band extends AudioWorkletProcessor {
     }
     M.forEach((m, i) => {
       const n = notes[i]; if (n == null) return; const at = t + m.t * SX;
-      this.tone(at, fq(n), { type: 4, a: 0.006, d: Math.max(0.3, m.len * SX * 1.5), g: 0.034, lp: 2800, pan, layer: 5 });
+      this.tone(at, fq(n), { type: 4, a: 0.006, d: Math.max(0.3, m.len * SX * 1.5), g: 0.1, lp: 2800, pan, layer: 5 });
       if (m.t % 8 === 0 && (b === 2 || b === 5 || b === 6)) { const j = K.S.indexOf(pcOf(n - K.pc)); if (j >= 0) ((b === 5) !== alt ? [1, 3, 5] : [2, 4, 6]).forEach((s, q) => this.tone(at + 0.035 * (q + 1), fq(n + semi(K, j, s) - semi(K, j, 0)), { type: 1, d: 0.9, g: 0.016, lp: 3000, pan: pan * 1.5, layer: 6 })); }
       if (b === 3 && i && m.t % 4 === 0) this.tone(at - SX * 0.5, fq(n - 1), { type: 4, d: 0.18, g: 0.016, lp: 2000, pan, layer: 5 });
     });
@@ -226,8 +246,22 @@ class Band extends AudioWorkletProcessor {
     const bass = near(semi(K, d, 0), -6);
     // the bass: root, root up an octave, the fifth, and a step into the next bar
     const fifth = bass + semi(K, d, 4) - semi(K, d, 0);
-    [[0, bass, 3, 0.085], [6, bass + 12, 2, 0.05], [8, fifth, 3, 0.07], [11, bass, 1, 0.04], [14, bass + (st.rnd() < 0.5 ? -1 : 2), 2, 0.055]].forEach(([p, nn, len, g]) => this.tone(t + p * SX, fq(nn), { type: 1, a: 0.004, d: len * SX * 1.4, g, lp: 640, layer: 7 }));
-    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.014, fq(ns[j]), { type: 1, a: 0.01, d: Math.max(0.4, (16 - pos) * SX), g: 0.02, lp: 2400, pan: (j - 1.5) * 0.25, layer: 8 }); });
+    // the Reese plays it, gliding from note to note (a slow slide into the bar, quick ones inside it); the line's shape
+    // comes from the field: alive fields walk more, stuck ones sit on the root
+    const S = this.sim, walk = S.live > 20 || S.cx > 0.6, line = walk ? [[0, bass], [6, bass + 12], [8, fifth], [11, bass], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]] : S.stuck > 0.5 ? [[0, bass], [8, bass]] : [[0, bass], [8, fifth], [14, bass + (st.rnd() < 0.5 ? -1 : 2)]];
+    for (const [p, nn] of line) this.rz.rq.push({ t: t + p * SX, f: fq(nn), gl: p ? 0.004 : 0.0012 });
+    this.rz.rq.sort((x, y) => x.t - y.t);
+    this.tone(t, fq(bass + 12), { type: 6, a: 0.002, d: SX * 3, g: 0.055, lp: 1400, close: 0.05, layer: 7 });
+    for (const [pos, ...idx] of P) idx.forEach((j, q) => { if (j < ns.length) this.tone(t + pos * SX + q * 0.018, fq(ns[j]), { type: 5, a: 0.025, d: Math.max(0.6, (16 - pos) * SX * 1.3), g: 0.12, lp: 1500, det: 0.006, pan: (j - 1.5) * 0.3, layer: 8 }); });
+    // the arpeggio: the chord's tones (with its seventh when the field is complex) over one to three octaves, in a
+    // pattern set by the kind of structure the field finds most, as dense as the field is alive; triplets over a polytempo
+    { const k7 = S.cx > 0.5 ? [0, 2, 4, 6] : [0, 2, 4], base = near(semi(K, d, 0), 26) - semi(K, d, 0), oct = 1 + Math.round(2 * Math.min(1, S.cx)), tones = [];
+      for (let o = 0; o < oct; o++) for (const k of k7) tones.push(base + semi(K, d, k) + 12 * o);
+      const n = tones.length, rate = st.poly && S.kind % 2 ? 12 : 16, dens = 0.35 + 0.6 * Math.min(1, S.live / 30), pat = ARP[S.kind % ARP.length]; let w = 0;
+      for (let k = 0; k < rate; k++) { if (st.rnd() > dens && k % 4) continue; const idx = pat(k, n, st.rnd, w); w = idx;
+        this.tone(t + k * BAR / rate, fq(tones[((idx % n) + n) % n]), { type: 6, a: 0.002, d: BAR / rate * 2.5, g: 0.09, lp: 5200, close: 0.03 + 0.05 * S.cx, pan: 0.55 * Math.sin(2 * Math.PI * k / rate), layer: 10 }); } }
+    // every eight bars the band hands what it has learnt to the page, to be pooled with every other band
+    if (b === 7) this.port.postMessage({ t: "learnt", mel: Array.from(this.mel.T), drum: Array.from(this.drum.T), bar: st.bar });
   }
   // a layer's light: the next note of its line, on the bar's next sixteenth, at most two a sixteenth
   pluck(p) {
@@ -265,29 +299,33 @@ class Band extends AudioWorkletProcessor {
     // notes due in this block start now (at their sample); the rest wait
     const due = []; const keep = []; for (const q of this.q) (q.t < t0 + n / sr ? due : keep).push(q); this.q = keep;
     const starts = due.map(q => ({ q, at: Math.max(0, Math.min(n - 1, Math.round((q.t - t0) * sr))) })).sort((a, b) => a.at - b.at); let si = 0;
-    const dt = 1 / sr, mT = this.on ? 0.9 : 0, dr = this.dr, rv = this.rv;
+    const dt = 1 / sr, mT = this.on ? 0.9 : 0, dr = this.dr, rv = this.rv, rz = this.rz, W = this.wow, S = this.sim, lo = this.lofi;
+    const wowD = 0.0016 + 0.004 * S.stuck;   // tape wow: deeper when the field is stuck
     for (let i = 0; i < n; i++) {
       while (si < starts.length && starts[si].at <= i) this.start(starts[si++].q);
       this.master += (mT - this.master) * 0.0004;
+      W.a += 0.55 * dt; W.a -= W.a | 0; W.b += 6.3 * dt; W.b -= W.b | 0; const wowF = 1 + wowD * sine(W.a) + 0.0005 * sine(W.b);
       let l = 0, r = 0;
       for (let k = this.v.length - 1; k >= 0; k--) {
         const v = this.v[k]; if (v.n > v.end || (v.n > v.an && v.env < 2e-5 && v.ck < 1e-6)) { this.v.splice(k, 1); continue; }   // gone below hearing: let it go early
         if (v.n < v.an) v.env += v.ai; else v.env *= v.dec;
         if (v.gf !== 1) v.f *= v.gf;
-        let f = v.f;
+        let f = v.f * wowF;
         if (v.fm) { v.mph += f * v.fm * dt; v.mph -= v.mph | 0; f += sine(v.mph) * v.idx; v.idx *= v.idec; }
         v.ph += f * dt; v.ph -= Math.floor(v.ph);
-        const ph = v.ph; let x; if (v.type === 4) { const p2 = 2 * ph, p3 = 3 * ph; x = (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } else x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
+        const ph = v.ph; let x; if (v.type === 5) { v.ph2 += f * v.det * dt; v.ph2 -= Math.floor(v.ph2); x = (ph + v.ph2 - 1) * 0.55 + 0.35 * sine(ph); }
+        else if (v.type === 6) { x = 2 * ph - 1; if (v.k > v.kmin) v.k *= v.kd; }
+        else if (v.type === 4) { const p2 = 2 * ph, p3 = 3 * ph; x = (sine(ph) + 0.3 * sine(p2 - (p2 | 0)) + 0.1 * sine(p3 - (p3 | 0))) * 0.8; } else x = v.type === 0 ? sine(ph) : v.type === 1 ? 1 - 4 * Math.abs(ph - 0.5) : v.type === 2 ? (ph < 0.5 ? 0.8 : -0.8) : 2 * ph - 1;
         v.y += (x - v.y) * v.k; let s = v.y * v.env;
-        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   // the key's click, as hard as the press l += s * v.gl; r += s * v.gr; v.n++;
+        if (v.ck > 1e-6) { const z = Math.random() * 2 - 1; s += (z - v.zp) * v.ck; v.zp = z; v.ck *= v.ckd; }   l += s * v.gl; r += s * v.gr; v.n++;   // the key's click, as hard as the press
       }
       // the drums
       for (let k = this.dv.length - 1; k >= 0; k--) {
         const D = this.dv[k], a = D.a * dt; let s2 = 0;
-        if (D.kind === "k") { const f = 46 + 115 * Math.exp(-a / 0.035); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / (0.24 * D.dr)) * 0.26 + (a < 0.003 ? (Math.random() * 2 - 1) * 0.06 * D.vel : 0); if (a > 0.9 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel; r += s2 * D.vel; }
+        if (D.kind === "k") { const f = 46 + 115 * Math.exp(-a / 0.035); D.ph += f * dt; D.ph -= Math.floor(D.ph); s2 = sine(D.ph) * Math.exp(-a / (0.24 * D.dr)) * 0.15 + (a < 0.003 ? (Math.random() * 2 - 1) * 0.06 * D.vel : 0); if (a > 0.9 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel; r += s2 * D.vel; }
         else { const nz = Math.random() * 2 - 1, hp = nz - D.x1; D.x1 = nz;
-          if (D.kind === "s" || D.kind === "g") { D.ph += 185 * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * 0.35; s2 = (D.lp - nz * 0.3) * Math.exp(-a / (0.12 * D.dr)) * 0.11 + sine(D.ph) * Math.exp(-a / 0.05) * 0.07; if (a > 0.5 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 1.1; r += s2 * D.vel * 0.9; }
-          else { s2 = hp * Math.exp(-a / ((D.kind === "o" ? 0.12 : 0.028) * D.dr)) * 0.035; if (a > 0.4 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 0.8; r += s2 * D.vel * 1.2; } }
+          if (D.kind === "s" || D.kind === "g") { D.ph += 185 * dt; D.ph -= Math.floor(D.ph); D.lp += (nz - D.lp) * 0.35; s2 = (D.lp - nz * 0.3) * Math.exp(-a / (0.12 * D.dr)) * 0.065 + sine(D.ph) * Math.exp(-a / 0.05) * 0.05; if (a > 0.5 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 1.1; r += s2 * D.vel * 0.9; }
+          else { D.lp += (hp - D.lp) * 0.55; s2 = D.lp * Math.exp(-a / ((D.kind === "o" ? 0.12 : 0.028) * D.dr)) * 0.04; if (a > 0.4 * D.dr) { this.dv.splice(k, 1); continue; } l += s2 * D.vel * 0.8; r += s2 * D.vel * 1.2; } }
         D.a++;
       }
       // the multiband delay: low, middle and high bands, each echoing on its own beat-locked time (a beat, a dotted
@@ -299,19 +337,32 @@ class Band extends AudioWorkletProcessor {
         M.env += (Math.abs(ym) - M.env) * 0.0015; const fc = 350 + 2600 * Math.min(1, M.env * 14), F = 2 * Math.sin(Math.PI * Math.min(fc, sampleRate / 6) / sampleRate);
         M.sl += F * M.sb; const shp = mid - M.sl - 0.35 * M.sb; M.sb += F * shp;
         l += ym * 0.2 + yl * 0.12 + M.sb * 0.22; r += yh * 0.22 + yl * 0.12 + M.sb * 0.22; }
-      // the drone
-      dr.g += ((this.on ? 0.018 : 0) - dr.g) * 0.0002; let dsum = 0;
+      // the Reese, the constant
+      rz.g += ((this.on ? 1 : 0) - rz.g) * 0.0002; const now = t0 + i * dt;
+      while (rz.rq.length && rz.rq[0].t <= now) { const e = rz.rq.shift(); rz.ft = e.f; rz.glk = e.gl; }
+      if (rz.g > 1e-4) {
+        rz.f += (rz.ft - rz.f) * (rz.glk || 0.002); rz.lph += dt / (BAR * 2); rz.lph -= rz.lph | 0; rz.fph += dt / (BAR * (S.cx > 0.6 ? 1 : 2)); rz.fph -= rz.fph | 0;
+        const det = (0.002 + 0.009 * S.div) * (0.55 + 0.45 * sine(rz.lph));   // the detune breathes over two bars: the beating slows and quickens
+        rz.p1 += rz.f * (1 - det) * dt; rz.p1 -= rz.p1 | 0; rz.p2 += rz.f * (1 + det) * dt; rz.p2 -= rz.p2 | 0; rz.p3 += rz.f * 0.5 * dt; rz.p3 -= rz.p3 | 0;
+        const x = (2 * rz.p1 - 1) + (2 * rz.p2 - 1), fc = rz.base * (1 - 0.35 * S.stuck) * (1 + (0.8 + 2.2 * S.cx) * (0.5 - 0.5 * Math.cos(2 * Math.PI * rz.fph))), F = 2 * Math.sin(Math.PI * Math.min(fc, sr / 7) / sr);
+        rz.low += F * rz.band; const hi = x - rz.low - 0.45 * rz.band; rz.band += F * hi;
+        rz.duck += (1 - rz.duck) * (1 - Math.exp(-dt / (BAR / 10)));
+        const out = (Math.tanh(rz.low * 1.6) * 0.04 + sine(rz.p3) * 0.022) * rz.g * rz.duck; l += out * (1 + 0.15 * (2 * rz.p1 - 1)); r += out * (1 + 0.15 * (2 * rz.p2 - 1));
+      }
+      dr.g += ((this.on ? 0.006 : 0) - dr.g) * 0.0002; let dsum = 0;
       // mains against mains-plus-the-beat: their sum swells and fades at exactly the tempo, peaking on the downbeat
-      const now = t0 + i * dt; if (dr.pend && now >= dr.pend.at) { dr.secT = dr.pend.at; dr.mainsF = dr.pend.F; dr.pend = null; }
+      if (dr.pend && now >= dr.pend.at) { dr.secT = dr.pend.at; dr.mainsF = dr.pend.F; dr.pend = null; }
       if (dr.g > 1e-5) { const tt = now - dr.secT, p1 = 50 * tt, p2 = dr.mainsF * tt, m = (sine(p1 - Math.floor(p1)) + sine(p2 - Math.floor(p2))) * dr.g * 0.6; l += m; r += m; }
-      if (dr.g > 1e-5) { for (let j = 0; j < 3; j++) { dr.f[j] += (dr.ft[j] - dr.f[j]) * 0.00002; dr.ph[j] += dr.f[j] * dt; dr.ph[j] -= Math.floor(dr.ph[j]); dsum += 2 * dr.ph[j] - 1; } dr.lp += (dr.lpT - dr.lp) * 0.00002; dr.y += (dsum - dr.y) * (1 - Math.exp(-2 * Math.PI * dr.lp / sr)); l += dr.y * dr.g; r += dr.y * dr.g; }
       // reverb on the sum
       rv.wet += (rv.wetT - rv.wet) * 0.00005; const inp = (l + r) * 0.5 * 0.2; let wl = 0, wr = 0;
       for (const c of rv.cl) { const o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; c.i = (c.i + 1) % c.b.length; wl += o; }
       for (const c of rv.cr) { const o = c.b[c.i]; c.f = o * 0.8 + c.f * 0.2; c.b[c.i] = inp + c.f * 0.84; c.i = (c.i + 1) % c.b.length; wr += o; }
       for (const a of rv.al) { const o = a.b[a.i]; a.b[a.i] = wl + o * 0.5; a.i = (a.i + 1) % a.b.length; wl = o - wl; }
       for (const a of rv.ar) { const o = a.b[a.i]; a.b[a.i] = wr + o * 0.5; a.i = (a.i + 1) % a.b.length; wr = o - wr; }
-      l = (l + wl * rv.wet) * 2.1 * this.master; r = (r + wr * rv.wet) * 2.1 * this.master;
+      l = (l + wl * rv.wet) * 1.7 * this.master; r = (r + wr * rv.wet) * 1.7 * this.master;
+      // lofi: a dark master (about 7 kHz) and vinyl crackle
+      lo.l += (l - lo.l) * 0.6; lo.r += (r - lo.r) * 0.6; l = lo.l; r = lo.r;
+      if (this.master > 0.01) { if (Math.random() < 3 / sr) lo.ck = (Math.random() * 0.5 + 0.5) * 0.05; if (lo.ck > 1e-4) { const c = lo.ck * (Math.random() * 2 - 1); l += c * this.master; r += c * this.master * 0.8; lo.ck *= 0.93; } }
       // the limiter: fast down, slow up, then a soft knee so nothing clips
       const pk = Math.max(Math.abs(l), Math.abs(r)), want = pk > 0.8 ? 0.8 / pk : 1; this.lim = want < this.lim ? want : this.lim + (1 - this.lim) * 0.0002;
       l *= this.lim; r *= this.lim; L[i] = Math.tanh(l * 1.1) * 0.92; if (R !== L) R[i] = Math.tanh(r * 1.1) * 0.92;
